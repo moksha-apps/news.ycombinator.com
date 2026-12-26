@@ -31,6 +31,7 @@ import computer.nirvana.moksha.sdk.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
+import org.json.JSONArray
 import org.json.JSONObject
 
 // Treat incoming links as public navigation only. Never pass through unknown paths or query parameters.
@@ -268,11 +269,26 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private fun control(key: String) = key == "voted" || key == "publicView" ||
         key.length > 3 && key.startsWith("can") && key[3] in 'A'..'Z'
 
-    private fun plain(value: Any?): Any? = when (value) {
-        is JSONObject -> JSONObject().apply {
-            for (key in value.keys()) if (!control(key)) put(key, plain(value.get(key)))
+    // Feed values are read-only. Copy each row, but share its text and link trees when
+    // no descendant needs filtering. A later live update replaces the entire row.
+    private fun plain(row: JSONObject): JSONObject = JSONObject().apply {
+        for (key in row.keys()) if (!control(key)) {
+            val value = row.get(key)
+            put(key, if (hasControls(value)) filtered(value) else value)
         }
-        is org.json.JSONArray -> org.json.JSONArray().apply { for (i in 0 until value.length()) put(plain(value.get(i))) }
+    }
+
+    private fun hasControls(value: Any): Boolean = when (value) {
+        is JSONObject -> value.keys().asSequence().any { control(it) || hasControls(value.get(it)) }
+        is JSONArray -> (0 until value.length()).any { hasControls(value.get(it)) }
+        else -> false
+    }
+
+    private fun filtered(value: Any): Any = when (value) {
+        is JSONObject -> JSONObject().apply {
+            for (key in value.keys()) if (!control(key)) put(key, filtered(value.get(key)))
+        }
+        is JSONArray -> JSONArray().apply { for (i in 0 until value.length()) put(filtered(value.get(i))) }
         else -> value
     }
 
@@ -281,7 +297,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (route in listOf("/hidden", "/upvoted", "/submit") || path.startsWith("@") && !searching) return null
         // Repeated visits to a page that never became live must not make it look newer.
         val saved = android.os.SystemClock.elapsedRealtime() - (previewAge ?: 0)
-        return Kept(path, known, saved, source.map { plain(it) as JSONObject }, detail?.let { plain(it) as JSONObject },
+        return Kept(path, known, saved, source.map(::plain), detail?.let(::plain),
             results, more, parts, collapsed.toMap())
     }
 
@@ -395,7 +411,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             pages.clear()
         }
         storyMenu = null
-        previousResults = rows?.take(60)?.map { plain(it) as JSONObject } ?: previousResults
+        previousResults = rows?.take(60)?.map(::plain) ?: previousResults
         results = null
         searchPosition = LazyListState()
         search = next
