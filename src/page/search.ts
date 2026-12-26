@@ -144,8 +144,13 @@ export function startSearch(page: PageRuntime) {
     batch.cancel();
   };
 
-  page.net.tap(TAP_PATTERNS, response => {
-    if (response.status !== 200) return;
+  if (page.net.supported) page.net.tap(TAP_PATTERNS, response => {
+    if (response.status !== 200 || response.method !== "POST") return;
+    const url = new URL(response.url);
+    if (url.protocol !== "https:" || url.port ||
+        !/^[a-z0-9-]+\.(?:algolia\.net|algolianet\.com)$/.test(url.hostname)) return;
+    const endpoint = /^\/1\/indexes\/(\*|Item_production(?:_sort_by_date)?)\/(query|queries)$/.exec(url.pathname);
+    if (!endpoint || (endpoint[1] === "*") !== (endpoint[2] === "queries")) return;
     const result = resultOf(response.body);
     const search = current();
     if (!result || !search || searchKey(search) !== documentKey) return;
@@ -161,7 +166,8 @@ export function startSearch(page: PageRuntime) {
     if (params.has("numericFilters")) return;
     const tags = (params.get("tags") ?? params.get("tagFilters") ?? "").split(/[^a-z]+/);
     if (!tags.includes(search.type) || tags.includes(search.type === "story" ? "comment" : "story")) return;
-    const index = result.index ?? response.url.match(/\/indexes\/([^/]+)\/query(?:\?|$)/)?.[1];
+    if (endpoint[1] !== "*" && result.index && result.index !== endpoint[1]) return;
+    const index = result.index ?? endpoint[1];
     if (index !== (search.sort === "byDate" ? "Item_production_sort_by_date" : "Item_production")) return;
     const key = searchKey(search);
     const now = Date.now();

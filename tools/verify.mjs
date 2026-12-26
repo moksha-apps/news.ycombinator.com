@@ -34,12 +34,16 @@ run('npm', ['run', 'verify:source']);
 const runtime = modes.length === 2 ? 'all' : modes[0];
 run('npm', ['run', 'build', '--', '--runtime', runtime]);
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+const expectedName = JSON.parse(readFileSync('package.json', 'utf8')).version;
+const gradle = readFileSync('android/build.gradle.kts', 'utf8');
+const expectedCode = Number(/^\s*versionCode\s*=\s*(\d+)\s*$/m.exec(gradle)?.[1]);
+if (!Number.isSafeInteger(expectedCode) || !expectedName) throw Error('Missing applet version');
 function inspect(flavor, id, buildType, artifact) {
   const checked = hash(readFileSync('android/build/generated/services/moksha-services/library.wasm'));
   const folder = resolve('android/build/outputs/apk', flavor, buildType);
   const metadata = JSON.parse(readFileSync(resolve(folder, 'output-metadata.json')));
   if (metadata.applicationId !== id + ({ developer: '.dev', fixture: '.fixture.dev', release: '' })[buildType] || metadata.elements.length !== 1 ||
-      metadata.elements[0].versionCode !== 1 || metadata.elements[0].versionName !== '0.7.1') throw Error('Unexpected applet identity or version');
+      metadata.elements[0].versionCode !== expectedCode || metadata.elements[0].versionName !== expectedName) throw Error('Unexpected applet identity or version');
   const apk = resolve(folder, metadata.elements[0].outputFile);
   const asset = name => execFileSync('unzip', ['-p', apk, 'assets/moksha-services/' + name], { maxBuffer: 32 * 1024 * 1024 });
   if (hash(asset('library.wasm')) !== checked || asset('library.wasm.sha256').toString() !== checked)

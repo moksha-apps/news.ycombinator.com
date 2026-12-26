@@ -94,7 +94,14 @@ class Actions(private val reader: Reader) {
         run(choice, false)
     }
 
-    private fun run(choice: Decision?, acknowledge: Boolean, undoHide: Boolean = false) {
+    fun scroll(command: String, args: JSONObject, current: () -> Boolean, show: (Boolean) -> Unit) {
+        run(Decision("", command, "scroll", args, reader.account), false, current = current, show = show)
+    }
+
+    private fun run(
+        choice: Decision?, acknowledge: Boolean, undoHide: Boolean = false,
+        current: () -> Boolean = { true }, show: ((Boolean) -> Unit)? = null
+    ) {
         if (busy) return
         val owner = reader.account.ifEmpty { return }
         val scope = reader.foreground() ?: return
@@ -103,33 +110,57 @@ class Actions(private val reader: Reader) {
             if (stamp != generation || owner != reader.account) throw CancellationException()
         }
         // Automatic receipt lookup should never hold the UI open.
-        val showUntil = if (choice != null || acknowledge) android.os.SystemClock.elapsedRealtime() + 800 else 0L
+        val showUntil = if (show == null && (choice != null || acknowledge)) android.os.SystemClock.elapsedRealtime() + 800 else 0L
         var pendingUndo: Decision? = null
         busy = true
-        quiet = choice == null && !acknowledge
+        quiet = show != null || (choice == null && !acknowledge)
         message = ""
         job = scope.launch {
+            var scrolled = false
+            val address = key(owner)
+            // Save the decision before releasing the receipt. Recovery retries only the acknowledgement.
+            suspend fun finish(operation: Submission, record: JSONObject, revision: String) {
+                val saved = if (record.optBoolean("reviewed")) revision else
+                    client.put("operations", address, record.put("reviewed", true), revision, Json)
+                ensureCurrent()
+                client.markReviewed(operation)
+                ensureCurrent()
+                client.put("operations", address, JSONObject(), saved, Json)
+                ensureCurrent()
+                review = null
+            }
             try {
-                val address = key(owner)
                 val stored = client.get("operations", address, Json)
                 ensureCurrent()
                 val old = stored?.value
                 if (old != null && old.has("submission")) {
-                    val previous = Submission("primary", old.getString("command"), old.getString("target"),
+                    val previous = Submission(old.optString("context", "primary"), old.getString("command"), old.getString("target"),
                         old.getString("submission"), old.getString("attempt"), old.getString("revision"))
+                    if (old.optBoolean("reviewed")) {
+                        finish(previous, old, stored.revision)
+                        return@launch
+                    }
                     val receipt = client.lookup(previous)
                     ensureCurrent()
+                    if (receipt == null) {
+                        client.put("operations", address, JSONObject(), stored.revision, Json)
+                        ensureCurrent()
+                        review = null
+                        return@launch
+                    }
+                    if (previous.target == "scroll") {
+                        // An interrupted reveal only moves the page. Never repeat the movement.
+                        if (receipt.status != "dispatched") finish(previous, old, stored.revision)
+                        return@launch
+                    }
                     val observed = previous.command == "signOut" && previous.submissionId == observedLogout
                     if (acknowledge && previous == review) {
                         if (undoHide && !verifiedHidden()) {
                             message = "Check Hidden before undoing."
                             return@launch
                         }
-                        if (receipt != null) client.markReviewed(previous)
-                        ensureCurrent()
-                        client.put("operations", address, JSONObject(), stored.revision, Json)
-                        ensureCurrent()
-                        review = null
+                        if (receipt.status == "dispatched") return@launch
+                        finish(previous, old, stored.revision)
                         if (observed) observedLogout = null
                         message = if (observed) "" else "Reviewed"
                         if (undoHide) {
@@ -143,7 +174,7 @@ class Actions(private val reader: Reader) {
                     } else {
                         review = previous
                         message = if (observed) "You signed out earlier. Review that session change."
-                            else outcome(receipt?.status, previous.command)
+                            else outcome(receipt.status, previous.command)
                     }
                     return@launch
                 }
@@ -162,17 +193,29 @@ class Actions(private val reader: Reader) {
                 }
                 val operation = Submission("primary", choice.command, choice.target, UUID.randomUUID().toString(),
                     UUID.randomUUID().toString(), baseline)
-                val record = JSONObject().put("submission", operation.submissionId).put("attempt", operation.attemptId)
+                if (!current()) return@launch
+                val record = JSONObject().put("context", operation.context)
+                    .put("submission", operation.submissionId).put("attempt", operation.attemptId)
                     .put("command", operation.command).put("target", operation.target).put("revision", baseline)
                 val revision = client.put("operations", address, record, stored?.revision, Json)
                 ensureCurrent()
-                review = operation
+                if (!current()) {
+                    client.put("operations", address, JSONObject(), revision, Json)
+                    return@launch
+                }
+                if (show == null) review = operation
                 if (operation.command == "signOut") {
                     logout = operation
                     logoutDeadline = android.os.SystemClock.elapsedRealtime() + 5000
                 }
-                val result = client.perform(operation, JSONObject(choice.args.toString()).put("account", owner), Json).await()
+                val args = if (show != null) choice.args else JSONObject(choice.args.toString()).put("account", owner)
+                val result = client.perform(operation, args, Json).await()
                 ensureCurrent()
+                if (show != null) {
+                    scrolled = result.status == "confirmed"
+                    if (result.status != "dispatched") finish(operation, record, revision)
+                    return@launch
+                }
                 message = outcome(result.status, operation.command)
                 if (result.status in listOf("rejected", "cancelled") && operation == logout) logout = null
                 if (choice.command == "prepareReply" && result.status != "confirmed") failedReply = choice.target
@@ -183,23 +226,20 @@ class Actions(private val reader: Reader) {
                         prepared = choice.target
                         message = "Draft copied. Nothing submitted."
                     }
-                    client.markReviewed(operation)
-                    ensureCurrent()
-                    client.put("operations", address, JSONObject(), revision, Json)
-                    ensureCurrent()
-                    review = null
+                    finish(operation, record, revision)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 if (stamp == generation && choice?.command == "prepareReply") failedReply = choice.target
-                if (stamp == generation) message = "Couldn’t verify this action. Check Hacker News before trying again."
+                if (stamp == generation && show == null) message = "Couldn’t verify this action. Check Hacker News before trying again."
             } finally {
                 try {
                     if (stamp == generation) delay(showUntil - android.os.SystemClock.elapsedRealtime())
                 } finally {
                     if (stamp == generation) {
                         busy = false
+                        if (show != null && current() && reader.account == owner) show(scrolled)
                         if (reader.path == "/hidden?id=$owner" && pendingUndo != null) decision = pendingUndo
                     }
                 }
