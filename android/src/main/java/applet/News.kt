@@ -74,7 +74,7 @@ fun News(reader: Reader, settings: Appearance) {
 @Composable
 private fun Header(reader: Reader) {
     // Only the old floating launcher needs space above the toolbar.
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(end = if (shortcutMenu == null) 60.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         if (reader.pushed || reader.reading) {
             Spacer(Modifier.width(4.dp))
             IconAction("Back") { reader.back() }

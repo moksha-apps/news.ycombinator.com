@@ -82,13 +82,6 @@ fun Personal(reader: Reader, settings: Appearance, end: Dp) {
     }
 }
 
-// Published 0.11.0 draws a launcher. Newer builds let the applet open the menu itself.
-internal val shortcutMenu = try {
-    DebugControls::class.java.getMethod("showSettings", Activity::class.java)
-} catch (_: NoSuchMethodException) {
-    null
-}
-
 @Composable
 private fun Settings(settings: Appearance) {
     val dark = isSystemInDarkTheme()
@@ -114,10 +107,10 @@ private fun Settings(settings: Appearance) {
         }
     }
     val activity = LocalContext.current as? Activity
-    if (shortcutMenu != null && activity != null) {
+    if (activity != null) {
         Group("Accessibility") {
             Entry("App shortcuts", symbol = "Settings", arrow = true) {
-                shortcutMenu.invoke(null, activity)
+                DebugControls.showSettings(activity)
             }
         }
     }

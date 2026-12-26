@@ -1,6 +1,6 @@
 {
   "name": "@nirvana-applets/hacker-news",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,10 +13,10 @@
     "verify:android": "node tools/verify.mjs"
   },
   "dependencies": {
-    "@nirvanacp/moksha": "0.11.0"
+    "@nirvanacp/moksha": "0.12.0"
   },
   "devDependencies": {
-    "@nirvanacp/cli": "0.11.0",
+    "@nirvanacp/cli": "0.12.0",
     "linkedom": "0.18.15",
     "typescript": "7.0.2"
   }
