@@ -868,19 +868,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         }
         leaving?.cancel()
         val request = Job().also { leaving = it }
-        active?.launch {
-            val scrolled = try {
-                if (!session.verifyAccount("primary") || stamp != generation || source != path) return@launch
-                val operation = computer.nirvana.moksha.runtime.Submission("primary", command, "scroll",
-                    java.util.UUID.randomUUID().toString(), java.util.UUID.randomUUID().toString(), "0")
-                val result = session.perform(operation, args, Json).await()
-                if (result.status == "confirmed") session.markReviewed(operation)
-                result.status == "confirmed"
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) { false }
-            if (request.isActive && stamp == generation && path == source) site(if (scrolled) null else fallback)
-        }
+        actions.scroll(command, args, current = {
+            request.isActive && stamp == generation && path == source
+        }) { scrolled -> site(if (scrolled) null else fallback) }
     }
 
     /** Opens another website over the applet. It shares nothing with the Hacker News session. */

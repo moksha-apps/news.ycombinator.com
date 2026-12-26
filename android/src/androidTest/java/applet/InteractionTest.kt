@@ -419,6 +419,7 @@ class InteractionTest {
             }
             val anonymous = java.util.concurrent.atomic.AtomicBoolean(false)
             val checkStory = java.util.concurrent.atomic.AtomicBoolean(false)
+            val feedHtml = java.util.concurrent.atomic.AtomicReference(html)
             lateinit var page: WebView
             waitFor("mount") { activity ->
                 page = browser(activity.window.decorView) ?: return@waitFor false
@@ -459,7 +460,7 @@ class InteractionTest {
                             WebResourceResponse("text/html", "UTF-8", html.replace("hide?id=", "unhide?id=")
                                 .replace(">hide</a>", ">unhide</a>").byteInputStream())
                         else if (request.isForMainFrame && request.url.path in listOf("/", "/upvoted"))
-                            WebResourceResponse("text/html", "UTF-8", html.byteInputStream())
+                            WebResourceResponse("text/html", "UTF-8", feedHtml.get().byteInputStream())
                         else if (request.isForMainFrame && request.url.path in listOf("/submit", "/item"))
                             WebResourceResponse("text/html", "UTF-8",
                                 (if (anonymous.get()) forms.replace("<a id=\"me\">writer</a>", "") else forms).byteInputStream())
@@ -599,7 +600,15 @@ class InteractionTest {
             scenario.onActivity {
                 check(it.reader.actions.message.startsWith("Outcome unknown")) { it.reader.actions.message }
                 check(it.reader.actions.review != null)
-                page.evaluateJavascript("document.querySelector('#me').textContent='other'", null)
+                // Moksha reloads the document on an owner change. Serve the same owner after reload.
+                feedHtml.set(html.replace("user?id=fixture\">fixture", "user?id=other\">other"))
+                page.evaluateJavascript("""
+                    (() => {
+                        const me = document.querySelector('#me');
+                        me.href = 'user?id=other';
+                        me.textContent = 'other';
+                    })()
+                """.trimIndent(), null)
             }
             waitFor("owner invalidation") { it.reader.account == "other" && it.reader.actions.review == null }
             fun prepare(path: String, command: String, target: String, args: JSONObject) {
