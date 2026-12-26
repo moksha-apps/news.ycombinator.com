@@ -8,10 +8,9 @@ Branch `feat/shared-bookmarks-and-ai`, from `develop`. Commit locally; never pus
 
 The interface stays as it is. This plan changes where saved stories are kept and adds four small things. Do the steps in order; where a step says **stop and report**, do not improvise.
 
-Related documents:
+This plan describes the earlier migration. For current setup use the [local build guide](../README.md#local-build).
 
-- The servelet contract: `applets/servelets/README.md` (repository `nirvana-applets/bookmark-servelet`) and its build plan `applets/servelets/.specs/plan-bookmarks-servelet.md`. The servelet must be built first.
-- The X plan, which uses the same servelet: `applets/xlet/.specs/plan-shared-bookmarks-and-ai.md`.
+- The servelet contract: `applets/servelets/README.md` (repository `moksha-apps/servelet.generic-bookmarks`) and its build plan `applets/servelets/.specs/plan-bookmarks-servelet.md`. The servelet must be built first.
 
 ## 1. What changes for the user
 
@@ -46,7 +45,7 @@ Nothing else moves: the tabs (Home, Search, Post, Saved, Me), the feed, the item
 Record each in `.specs/decisions.md`, numbered from 0018, before the code that depends on it.
 
 1. **Service.** `service.json` becomes `{ "serviceId": "library", "runtime": "local", "servelet": "bookmarks" }`, and `applet.json`'s `capabilities.services` entry becomes `{ "id": "library", "config": "service.json" }`. The service id is new so that the store starts with an empty database; the old database file stays on a device that had the old version until the user clears the applet's data. This replaces decision 0015 in part: the servelet is still local, but it is the shared one.
-2. **Servelets directory.** `hacker-news/servelets/` is deleted. The shared repository is cloned at `applets/servelets`, the nearest ancestor `servelets/` directory. Elsewhere, set `LET_SERVELETS_DIR` or pass `--servelets`.
+2. **Servelets directory.** `hacker-news/servelets/` is deleted. The shared repository is cloned at `applets/servelets`, the nearest ancestor `servelets/` directory. Elsewhere, set `MOKSHA_SERVELETS_DIR` or pass `--servelets`.
 3. **Namespace** `hn`, label `Hacker News`. Hacker News has one library on the phone whatever account is signed in, as today.
 4. **Item id**: the Hacker News item id as a decimal string, the value `bookmarkKey` returns today if that is the bare id. If `bookmarkKey` adds a prefix, drop the prefix.
 5. **Removing with Undo** (decision 0014) stays: Undo saves the story again with its old `savedAtMs`, folders and note.
@@ -86,8 +85,6 @@ This is today's `StorySnapshot` with `v` and `kind` added. The bookmark's `url` 
 
 1. **Switch the service.**
    - `git rm -r servelets`. Edit `service.json` and `applet.json` as decision 1 says.
-   - In `.github/workflows/genesis-check.yml` and `genesis-release.yml`, fill in the commented `with:` block (`servelets-repository: nirvana-applets/bookmark-servelet`, `servelets-ref: <full sha>`, `go-version: <exact version>`) and leave it commented, with one line saying the repository is private and CI needs it public or a token first.
-   - Compare `package.json` with `applets/xlet/package.json`: if `npm run check` fails because `@nirvanacp/applet-tools` is missing from `devDependencies`, add it at the version `xlet` uses and run `npm install`. Change nothing else there.
    - Done when `npm run check` finds the servelet `bookmarks`.
 
 2. **Rewrite `src/library.ts`** on the new routes. Keep the names the screens import, so the screens change little.
@@ -111,7 +108,7 @@ This is today's `StorySnapshot` with `v` and `kind` added. The bookmark's `url` 
    - Add a filled bookmark icon to the applet's icon set if it has only the outline.
    - States stay different from one another: skeleton while loading, "Nothing saved yet" for an empty library, "No stories in this folder", "No results", and a retry row for a failure.
 
-4. **Records.** Update `.specs/current.md` (service, servelet, namespace, labels, limits), `README.md` (operator setup: clone `nirvana-applets/bookmark-servelet` as the servelets directory, or set `LET_SERVELETS_DIR`), write `.specs/verification-shared-bookmarks.md` and the change record in `.changelog/`.
+4. **Records.** Update `.specs/current.md` (service, servelet, namespace, labels, limits), `README.md` (operator setup: clone `moksha-apps/servelet.generic-bookmarks` as the servelets directory, or set `MOKSHA_SERVELETS_DIR`), write `.specs/verification-shared-bookmarks.md` and the change record in `.changelog/`.
 
 5. **Verify** on the emulator, then commit.
 

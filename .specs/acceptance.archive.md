@@ -137,7 +137,7 @@ An Android phone on Android 11 showed six complete stories at revision 29 and ei
 
 Problem ID: hn-redesign-search · Spirit animal: 🦊 Fox
 
-The [implementation plan at c58c8cc](https://github.com/nirvana-applets/hacker-news/blob/c58c8cc/.specs/current.md#current-work-and-verification) records the original steps. Decisions 0047 and 0048 supersede the proposed second context and manual first profile tab. The [review](review-hn-redesign-search.md) covers the first implementation. The branch is `feat/hn-redesign-search` from `ac1e024`. Version 0.6.0 is prepared for review only. No release or tag was created.
+The [implementation plan at c58c8cc](https://github.com/moksha-apps/news.ycombinator.com/blob/c58c8cc/.specs/current.md#current-work-and-verification) records the original steps. Decisions 0047 and 0048 supersede the proposed second context and manual first profile tab. The [review](review-hn-redesign-search.md) covers the first implementation. The branch is `feat/hn-redesign-search` from `ac1e024`. Version 0.6.0 is prepared for review only. No release or tag was created.
 
 - Home uses ranked rows and a separate comments column. The + opens the existing Post form. The sliders menu offers refresh and settings. Hold a row to open actions. Swipe left to save or right to upvote an eligible unvoted story.
 - The discussion provides collapse, author and OP labels, focused replies and a next-root control. Reader handles HN text posts and information pages. External articles open under the host website bar. Reply drafts go to HN for final review and submission. A handed-off draft can be cleared or edited after checking HN.

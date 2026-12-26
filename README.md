@@ -8,7 +8,23 @@ Read [the current specification](.specs/current.md) for a screen-by-screen sourc
 
 ## Local build
 
-Use Node 24.15.0, npm 11.14.1, Go 1.26.2, JDK 17 and the Android SDK. Set ANDROID_HOME. The Moksha SDK and CLI come from npm and the Android libraries from Maven Central, at the versions in package.json and [the Gradle build](android/build.gradle.kts). Keep those versions the same. Check out the companion repository at the revision in [the service builder](tools/service.mjs). It must be clean. Set MOKSHA_SERVELETS_DIR to the directory that contains bookmarks, or keep both projects in the Moksha workspace, where it is found at ../../servelets. From this directory run
+Use Node 24.15.0, npm 11.14.1, Go 1.26.2, JDK 17 and the Android SDK. Set ANDROID_HOME. The Moksha SDK and CLI come from npm and the Android libraries from Maven Central, at the versions in package.json and [the Gradle build](android/build.gradle.kts). Keep those versions the same. Check out the companion repository at the revision in [the service builder](tools/service.mjs). It must be clean. Set MOKSHA_SERVELETS_DIR to the directory that contains bookmarks, or keep both projects in the Moksha workspace, where it is found at ../../servelets.
+
+### Prepare the bookmark service
+
+Clone [Generic bookmarks](https://github.com/moksha-apps/servelet.generic-bookmarks) once into a separate directory. Set `MOKSHA_SERVELETS_DIR` to the repository root containing `bookmarks/`. From the applet root, a fresh setup looks like this.
+
+```sh
+export MOKSHA_SERVELETS_DIR="$HOME/moksha-bookmarks"
+git clone https://github.com/moksha-apps/servelet.generic-bookmarks.git "$MOKSHA_SERVELETS_DIR"
+git -C "$MOKSHA_SERVELETS_DIR" switch --detach 420235b67d9574da7beefe202f899b95e004c58c
+```
+
+Already have a checkout? Point the variable at a clean worktree at the revision in [the packaging script](tools/service.mjs). If the check fails, compare `git -C "$MOKSHA_SERVELETS_DIR" rev-parse HEAD` with the pin. Keep local service edits in another worktree. The build verifies the source before packaging the module and digest.
+
+### Check and build
+
+From the applet root run
 
 ```sh
 npm ci
@@ -28,6 +44,10 @@ npm run verify:android -- --suite hn --device "$ANDROID_SERIAL" --application co
 
 Ordinary feature checks run Standalone. Append `--runtime shared` for Lite or `--runtime all` for integration. Lite tests require MOKSHA_RUNTIME_APK and an empty Moksha (Dev) slot. The verifier installs that APK for the fixture and removes it afterwards. For release verification append `--release` with MOKSHA_RUNTIME_RELEASE_SHA256 set to the digest of the public Moksha certificate. This runs both fixtures and builds unsigned release APKs. Signing and publication are separate.
 
-The fixture uses a separate application ID. Its WebView serves synthetic account and form pages for write tests. No login or real site mutation is required. The source workflow checks the adapter, manifest and tests without access to the private companion checkout. The APK and emulator gate runs locally before release.
+The fixture uses a separate application ID. Its WebView serves synthetic account and form pages for write tests. No login or real site mutation is required. The source workflow checks the adapter, manifest and tests without access to the companion checkout. The APK and emulator gate runs locally before release.
 
 The [acceptance ledger](.specs/acceptance.archive.md#native-migration-acceptance) tracks remaining comparisons. Historical bundles in published/ are immutable reference material. The old tag and publication automation has been retired. No workflow here signs or publishes a release.
+
+## Contributing
+
+Start with [the contribution guide](CONTRIBUTING.md). See [project instructions](AGENTS.md) for local conventions and [open follow-ups](TODO.md) for work that still needs verification.
