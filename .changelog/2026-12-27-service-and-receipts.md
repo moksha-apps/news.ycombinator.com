@@ -10,4 +10,6 @@ The primary context records the complete receipt key before moving the page to a
 
 All 31 source tests and 90 service checks passed. The default Dev APK built with the pinned SDK and included the checked Wasm and matching digest. On the Android 17 emulator with software rendering, public search returned results. A local bookmark survived a relaunch and removal emptied Saved.
 
-Eight of nine interaction cases passed. The account-switch case timed out at owner invalidation on this revision and the performance baseline `9a89c30`. A document reload returns the original synthetic owner. The remaining account, draft and sign-out assertions are unverified. No live website writes were made.
+The original account-switch fixture timed out at owner invalidation on both `989c025` and the performance baseline `9a89c30`. It changed the displayed name only in the current document. On reload the fixture served the original owner again.
+
+The fixture now changes both the profile link and the displayed name, and serves the same owner on subsequent feed requests. The original assertions and timeouts are unchanged. All nine Standalone interaction cases passed on Android 17 with SwiftShader, including owner invalidation, draft recovery and sign-out. No cases were skipped. No live website writes were made.
