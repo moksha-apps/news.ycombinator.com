@@ -7,13 +7,13 @@ Start with [current behavior](.specs/current.md), [the project manifest](android
 - Change screens and navigation in `android/src/main/java/applet`. Change website readers, guards and evidence in `src/page`. Keep the primary Hacker News and lazy Algolia contexts separate. The Android entry starts the page agent once.
 - Check the service pin in `tools/service.mjs` for Saved. Treat the companion checkout as a separate owner. Keep project decisions in .specs and record each change in .changelog. Preserve published artifacts byte for byte.
 - Run `npm ci` and the npm scripts at this repository root. They target android and use the installed `moksha` command. Builds need a clean companion checkout, found through MOKSHA_SERVELETS_DIR or the workspace layout. Lite developer builds and Lite device checks also need MOKSHA_RUNTIME_APK, the path of a Moksha (Dev) APK. Use [the build guide](README.md#local-build) for source checks and the assigned emulator. Use one provider for routine changes and both for distribution changes and releases. Exercise votes, moderation, submission and sign-out only on controlled fixtures.
-- Use the matching platform's device and branch rules. Keep verification separate from publication. Report the revision, provider, evidence and gaps. Treat archived comparisons and past decisions as history.
+- When inside a platform workspace, also follow its device and branch rules. Keep verification separate from publication. Report the revision, provider, evidence and gaps. Treat archived comparisons and past decisions as history.
 
 ## Private Android releases on macOS
 
-A Hacker News release prepares both Standalone and Lite with the same HN certificate. The platform uses a separate certificate for Moksha, which contains the renderer that Lite uses. Keep every APK private. No public registry, tag, GitHub Release or CI app publication is required. Only the developer chooses versions. Check the package version, Android versionName and versionCode, the bookmarks revision pinned in tools/service.mjs and the platform used for the build.
+The combined private archive prepares both Standalone and Lite with the same HN certificate. The platform uses a separate certificate for Moksha, which contains the renderer that Lite uses. Keep every APK private. A private archive needs no public binary upload. Follow the source tag steps below after merging a release. Only the developer chooses versions. Check the package version, Android versionName and versionCode, the bookmarks revision pinned in tools/service.mjs and the platform used for the build.
 
-Use the matching platform checkout's AGENTS.md and .agents/skills/moksha-release/SKILL.md. Use the workspace root three levels above this checkout for the standard layout. Read docs/building.md there. Get the directory of trusted signed APKs from the developer. For initial setup it contains Moksha.apk and HN-Standalone.apk. A completed private archive also works.
+Use the matching platform checkout's AGENTS.md and .agents/skills/moksha-release/SKILL.md. Locate the platform root explicitly. It can be a separate checkout. Read docs/building.md there. Get the directory of trusted signed APKs from the developer. For initial setup it contains Moksha.apk and HN-Standalone.apk. A completed private archive also works.
 
 1. Verify the source, service and both providers on controlled fixtures. Set HN_CHECKOUT to the absolute path of this applet checkout. From the platform root the agent may run `npm run release:private -- check "$HN_CHECKOUT" "$REFERENCES" HN` with REFERENCES set to that directory. The build checks the service, generates both release variants and verifies Lite against the reference Moksha certificate. Never use fixture outputs for installation.
 2. Report the actual revisions, IDs, versions and gaps. Resolve failures first. Always ask the developer to run the final commands personally in Terminal from the platform root. Substitute their real reference directory in the setup command. On first use provide `npm run release:private -- setup "$HN_CHECKOUT" "$REFERENCES" HN`. For each release provide `npm run release:private`.
@@ -27,3 +27,29 @@ Use the matching platform checkout's AGENTS.md and .agents/skills/moksha-release
 - Leave `main` untouched. Normally start a short task branch from `origin/develop` in a separate Git worktree and open a PR into `develop`. Work directly on `develop` only for a small change the maintainer explicitly requests there. Ask before publishing unless the request already covers it. Never force-push.
 - Run the smallest relevant check and report what you could not verify. Keep credentials, session data and personal content out of Git. Use synthetic data for writes.
 - Add concrete follow-ups to [TODO.md](TODO.md) with enough context to resume and a clear way to tell when each is done. Update existing entries before adding duplicates.
+
+## Independent checkout
+
+Run Git commands from this repository's root. Verify the remote, branch, commit and working tree before editing. Fetch `origin` before publishing and inspect the full outgoing range. Stop on divergence or a rejected push. Confirm the remote SHA after pushing. Leave merges to the maintainer.
+
+Before building or signing, install Go and export `MOKSHA_SERVELETS_DIR` as the absolute root of a clean bookmarks checkout at the full commit pinned in `tools/service.mjs`. Follow the README for setup. Verify the packaged Wasm and digest. Never substitute the latest service branch for the pin.
+
+For a clean clone, initialize the pinned submodule and leave `MOKSHA_HOME` unset for npm builds. Run `npm ci`, `npm run verify:source` and `npm run build` from the repository root. CI's source check does not verify the signed APK. Use the combined workflow above only when the Moksha and Lite archives are also requested. For Standalone, pass the repository root, not its `android/` directory.
+
+Use the default Dev APK on an assigned emulator. Select the serial explicitly and pass `--application computer.nirvana.moksha.dev` to applet device commands. Never rely on the default device or run scripts that use untargeted adb commands. Require an explicit request for production operations and separate approval for each phone install, upgrade or removal. Stop on a signer mismatch. Never uninstall or clear data to fix an upgrade without informed approval.
+
+## Version selection
+
+Ask the developer for the exact `versionName` and `versionCode` in `android/build.gradle.kts`. Compare with remote tags and prior signed builds. Require a fresh release name and a code above every distributed code for this package. Preserve the applet ID and production package. Change SDK pins and manifest or protocol revisions only with explicit values and a compatibility check. Match the app version in `package.json` and the root package metadata in `package-lock.json`.
+
+## Private Standalone release
+
+1. Use clean, reviewed commits. Set `APPLET` to this repository's absolute root and `MOKSHA_REFERENCE_APK` to a trusted signed production Moksha APK for Lite verification. Export both. From a matching [Moksha checkout](https://github.com/nirvanacp/moksha) with the release tool, run `npm run release:applet -- help` and `npm run release:applet -- check "$APPLET"`. This unsigned check covers both variants. Never install its outputs.
+2. Resolve failures before signing. Agents may run only the release tool’s help and check modes. Report the verified revisions. The developer runs `npm run release:applet -- sign "$APPLET"` personally in macOS Terminal from the same platform root with the same environment. The developer reviews the inputs and types `SIGN`. This app already has a signing identity. Never use `--first`. If enrollment is missing, the developer restores the existing key and runs `npm run release:applet -- setup "$APPLET" "$TRUSTED_APK"` with a trusted previous signed Standalone APK.
+3. Only the developer handles signing, credentials, Keychain, encrypted backups and publication. Keep passwords separate from backups. Ask only for the completed archive directory. Verify `SHA256SUMS` and compare the archive revisions, version and code with the reviewed build. Compare the package ID and signer with the prior APK. Keep APKs private. Signing grants no installation or upload permission. Open a release PR from `develop` to `main` only on request.
+
+## After the release merge
+
+1. Run `git fetch origin main` and identify the actual release merge, even if the branch has advanced. Confirm the merge belongs to that history and its Git tree matches the applet revision recorded in the signed archive. Stop on any mismatch.
+2. Check `git ls-remote --tags origin` for `v<versionName>` in this repository. Use the released app version. If missing, give the developer the exact annotated tag and single-tag push commands with the verified full merge SHA. Only the developer creates or pushes tags. Never move, delete or reuse a published tag.
+3. Verify the remote tag resolves to that SHA. For an annotated tag read the line ending in `^{}`. Report the version, code, merge SHA, tag target and any missing checks. Keep the release open if the tag is missing or points elsewhere. A merge or local tag alone is insufficient.
