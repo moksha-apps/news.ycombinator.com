@@ -1,5 +1,15 @@
 # Hacker News
 
+## Feature tracking
+
+Read [SPEC.md](SPEC.md) for the intended experience and [TODO.md](TODO.md) for the work list. Check current behavior and project constraints separately. A target feature alone grants no permission to change code or perform a site action.
+
+Whenever you implement a feature, discover existing support or reason through the spec, reconcile the affected tasks with the thread's decisions. Add missing items, split partial work, revise changed requirements and remove duplicates or superseded tasks. Preserve unrelated verification notes. If the task must stay read-only, report the proposed changes instead.
+
+Use status marks only in TODO.md. Mark a verified feature or completed note with ✅ and check its box. Leave ordinary open or unassessed work unchecked without a mark. For incomplete work use ❌ for a direct conflict with the applet's goals or ⚠️ for a partial or uncertain conflict. Give the reason and what would settle it. Revisit marks when decisions or evidence change. Keep the spec free of status marks.
+
+Keep the pinned kit for SDK and build instructions. For visual work also use the [theme skill](https://github.com/nirvanacp/mstack/blob/6e8c534ee06cfd0546659c1ca7c7777ede8da856/skills/mstack-theme/SKILL.md) and [journey guide](https://github.com/nirvanacp/mstack/blob/6e8c534ee06cfd0546659c1ca7c7777ede8da856/references/design/journeys.md) from MStack. Preserve existing themes for local UI fixes.
+
 Start with [current behavior](.specs/current.md), [the project manifest](android/moksha.json) and [MStack](mstack/START.md), the applet guidance pinned as a submodule. Run `git submodule update --init -- mstack` if the folder is empty. The Moksha SDK and CLI come from npm and the Android libraries from Maven Central. Keep their versions the same in package.json and [the Gradle build](android/build.gradle.kts). The [source workflow](.github/workflows/android-check.yml) installs the same npm packages and needs no Moksha checkout. Keep project decisions out of mstack/. Review its changes before moving the pin.
 
 ## Work by responsibility
