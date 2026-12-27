@@ -8,8 +8,8 @@ Run these commands from the repository root. Replace the example branch and fold
 
 ```sh
 git fetch origin
-git worktree add -b docs/local-setup ../hacker-news-local-setup origin/develop
-cd ../hacker-news-local-setup
+git worktree add -b docs/local-setup ../news.ycombinator.com-local-setup origin/develop
+cd ../news.ycombinator.com-local-setup
 ```
 
 Use a short lowercase name such as `feat/search`, `fix/restore-scroll` or `docs/local-setup`. In a paired Moksha workspace, put this worktree in the corresponding applet directory of the other checkout instead. Never copy a working tree or link one checkout into another.

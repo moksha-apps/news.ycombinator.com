@@ -1,5 +1,5 @@
 {
-  "name": "@nirvana-applets/hacker-news",
+  "name": "@moksha-apps/news.ycombinator.com",
   "version": "0.7.2",
   "private": true,
   "type": "module",
