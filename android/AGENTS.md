@@ -1,1 +1,1 @@
-Follow [the repository instructions](../AGENTS.md) and the [MStack Kotlin guide](../mstack/references/stacks/kotlin/overview.md).
+Follow [the repository instructions](../AGENTS.md). Read `references/stacks/kotlin/overview.md` in the same MStack guide.

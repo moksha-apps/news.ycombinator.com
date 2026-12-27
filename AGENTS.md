@@ -8,9 +8,11 @@ Whenever you implement a feature, discover existing support or reason through th
 
 Use status marks only in TODO.md. Mark a verified feature or completed note with ✅ and check its box. Leave ordinary open or unassessed work unchecked without a mark. For incomplete work use ❌ for a direct conflict with the applet's goals or ⚠️ for a partial or uncertain conflict. Give the reason and what would settle it. Revisit marks when decisions or evidence change. Keep the spec free of status marks.
 
-Keep the pinned kit for SDK and build instructions. For visual work also use the [theme skill](https://github.com/nirvanacp/mstack/blob/50b97f548e73650c530d08bb0300e5d7024ca530/skills/mstack-theme/SKILL.md) and [journey guide](https://github.com/nirvanacp/mstack/blob/6e8c534ee06cfd0546659c1ca7c7777ede8da856/references/design/journeys.md) from MStack. Preserve existing themes for local UI fixes.
+Follow the matching Moksha checkout's `mstack/START.md`. For new applets or requested theme changes, open `skills/mstack-theme/SKILL.md` in that guide. For redesigns use `workflows/redesign.md`. Preserve existing themes for local UI fixes.
 
-Start with [current behavior](.specs/current.md), [the project manifest](android/moksha.json) and [MStack](mstack/START.md), the applet guidance pinned as a submodule. Run `git submodule update --init -- mstack` if the folder is empty. The Moksha SDK and CLI come from npm and the Android libraries from Maven Central. Keep their versions the same in package.json and [the Gradle build](android/build.gradle.kts). The [source workflow](.github/workflows/android-check.yml) installs the same npm packages and needs no Moksha checkout. Keep project decisions out of mstack/. Review its changes before moving the pin.
+Read [current behavior](.specs/current.md) and [the project manifest](android/moksha.json). Keep project decisions in `.specs/`.
+
+The Moksha SDK and CLI come from npm and the Android libraries from Maven Central. Keep their versions the same in package.json and [the Gradle build](android/build.gradle.kts). The [source workflow](.github/workflows/android-check.yml) installs the same npm packages and needs no Moksha checkout.
 
 ## Work by responsibility
 
@@ -32,7 +34,7 @@ Use the matching platform checkout's AGENTS.md and .agents/skills/moksha-release
 
 ## Working agreements
 
-- Start with [README](README.md) and [Contributing](CONTRIBUTING.md). Follow the pinned MStack guide when available, otherwise use the matching Moksha checkout’s `mstack/START.md`. Keep site decisions here.
+- Start with [README](README.md) and [Contributing](CONTRIBUTING.md). Keep site decisions here.
 - Keep Saved local to the `hn` namespace. Verify the companion pin before packaging. A local save must never trigger a vote or favorite on the site.
 - Leave `main` untouched. Normally start a short task branch from `origin/develop` in a separate Git worktree and open a PR into `develop`. Work directly on `develop` only for a small change the maintainer explicitly requests there. Ask before publishing unless the request already covers it. Never force-push.
 - Run the smallest relevant check and report what you could not verify. Keep credentials, session data and personal content out of Git. Use synthetic data for writes.
@@ -44,7 +46,7 @@ Run Git commands from this repository's root. Verify the remote, branch, commit 
 
 Before building or signing, install Go and export `MOKSHA_SERVELETS_DIR` as the absolute root of a clean bookmarks checkout at the full commit pinned in `tools/service.mjs`. Follow the README for setup. Verify the packaged Wasm and digest. Never substitute the latest service branch for the pin.
 
-For a clean clone, initialize the pinned submodule and leave `MOKSHA_HOME` unset for npm builds. Run `npm ci`, `npm run verify:source` and `npm run build` from the repository root. CI's source check does not verify the signed APK. Use the combined workflow above only when the Moksha and Lite archives are also requested. For Standalone, pass the repository root, not its `android/` directory.
+For a clean clone, leave `MOKSHA_HOME` unset for npm builds. Run `npm ci`, `npm run verify:source` and `npm run build` from the repository root. CI's source check does not verify the signed APK. Use the combined workflow above only when the Moksha and Lite archives are also requested. For Standalone, pass the repository root, not its `android/` directory.
 
 Use the default Dev APK on an assigned emulator. Select the serial explicitly and pass `--application computer.nirvana.moksha.dev` to applet device commands. Never rely on the default device or run scripts that use untargeted adb commands. Require an explicit request for production operations and separate approval for each phone install, upgrade or removal. Stop on a signer mismatch. Never uninstall or clear data to fix an upgrade without informed approval.
 
