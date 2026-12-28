@@ -55,7 +55,8 @@ internal class People(private val reader: Reader) {
         val sent = reader.actions.saveProfile(changes, proof = {
             val now = profile(owner)
             val kept = now.optJSONObject("own")
-            changes.all { (name, value) -> kept != null && plain(kept.text(name)) == plain(value) }.also { if (it) mine = now }
+            // A field the site no longer shows proves nothing, not even an empty value.
+            changes.all { (name, value) -> kept != null && kept.has(name) && plain(kept.text(name)) == plain(value) }.also { if (it) mine = now }
         }) { saved ->
             sending.clear()
             if (saved) { reader.say("Profile saved"); done() }

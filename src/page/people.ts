@@ -1,7 +1,7 @@
 import type { CommandSteps, FeedLoad } from "@nirvanacp/moksha/page";
 import { account, comment, entityPage } from "../adapter/read.ts";
 import { head } from "../adapter/item.ts";
-import { OWN_FIELDS, ownControls, profile, storedValue, type OwnField } from "../adapter/user.ts";
+import { allowedValue, OWN_FIELDS, ownControls, profile, type OwnField } from "../adapter/user.ts";
 import { ORIGIN, validItemId, validUserName } from "../model.ts";
 
 async function pageOf(path: string, signal: AbortSignal) {
@@ -45,6 +45,16 @@ export const loadPerson: FeedLoad = async (key, signal, feed) => {
   } else throw Error("Unknown part");
 };
 
+/** Whether a control still holds what HN sent. */
+function untyped(control: Element) {
+  if (control.tagName === "SELECT") {
+    const options = [...(control as HTMLSelectElement).options];
+    return options.filter(option => option.defaultSelected).length === 1 && options.every(option => option.selected === option.defaultSelected);
+  }
+  const field = control as HTMLInputElement;
+  return field.value === field.defaultValue && field.checked === field.defaultChecked && !field.files?.length;
+}
+
 /** Changes only the given fields of the account's own profile, through the form HN shows there. */
 export function saveProfile(doc: Document, args: Record<string, unknown> | undefined): CommandSteps {
   const owner = args?.account;
@@ -55,19 +65,19 @@ export function saveProfile(doc: Document, args: Record<string, unknown> | undef
   const changes = (Object.keys(OWN_FIELDS) as OwnField[]).filter(field => args![field] !== undefined);
   for (const field of changes) {
     const value = args![field];
-    if (typeof value !== "string" || value.length > OWN_FIELDS[field] || !controls.has(field)) throw Error("Review your profile");
-    if ((field === "showdead" || field === "noprocrast") && value !== "yes" && value !== "no") throw Error("Review your profile");
-    if ((field === "maxvisit" || field === "minaway" || field === "delay") && !/^\d+$/.test(value)) throw Error("Review your profile");
+    if (typeof value !== "string" || !allowedValue(field, value) || !controls.has(field)) throw Error("Review your profile");
   }
   if (!changes.length) throw Error("Nothing to change");
   const css = (field: OwnField) => `#bigbox form [name="${CSS.escape(controls.get(field)!.getAttribute("name")!)}"]`;
   const unique = changes.every(field => doc.querySelectorAll(css(field)).length === 1);
   const current = () => account(doc) === owner && doc.location.origin === ORIGIN && doc.location.pathname === "/user" &&
     new URL(doc.location.href).searchParams.get("id") === owner && form.isConnected && form.method === "post" &&
-    new URL(form.action).origin === ORIGIN && doc.querySelectorAll("#bigbox form").length === 1;
-  // Whatever is not being changed must still be what HN sent, or the form would carry it along.
-  const untouched = () => [...controls].every(([field, control]) =>
-    changes.includes(field) || control.value.trim() === storedValue(control));
+    form.action === ORIGIN + "/xuser" && doc.querySelectorAll("#bigbox form").length === 1;
+  // Whatever is not being changed must still be what HN sent, or the form would carry it along. That includes
+  // fields this applet does not know.
+  const changing = new Set<Element>(changes.map(field => controls.get(field)!));
+  const untouched = () => [...form.elements].every(control =>
+    !["INPUT", "SELECT", "TEXTAREA"].includes(control.tagName) || changing.has(control) || untyped(control));
   if (!unique || !current() || !untouched()) throw Error("The profile form changed");
   return {
     steps: [
