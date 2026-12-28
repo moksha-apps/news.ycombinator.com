@@ -1,0 +1,74 @@
+import type { CommandSteps, FeedLoad } from "@nirvanacp/moksha/page";
+import { account, comment, entityPage } from "../adapter/read.ts";
+import { OWN_FIELDS, ownControls, profile, storedValue, type OwnField } from "../adapter/user.ts";
+import { ORIGIN, validUserName } from "../model.ts";
+
+async function pageOf(path: string, signal: AbortSignal) {
+  const response = await fetch(new URL(path, ORIGIN), { signal, mode: "same-origin", redirect: "error", cache: "no-store" });
+  if (!response.ok) throw Error("Page unavailable");
+  return new DOMParser().parseFromString(await response.text(), "text/html");
+}
+
+/**
+ * Reads about one person beside the page that is open: `["profile", name, visit]` is the
+ * signed-in account's own profile, `["latest", name, visit]` anybody's newest comment.
+ */
+export const loadPerson: FeedLoad = async (key, signal, feed) => {
+  const [part, name] = JSON.parse(key);
+  if (!validUserName(name) || location.origin !== ORIGIN) throw Error("Reopen Hacker News");
+  if (part === "profile") {
+    if (account(document) !== name) throw Error("Check the current account");
+    const page = await pageOf("/user?id=" + name, signal);
+    const box = page.querySelector("#bigbox");
+    const value = box && profile.read(box);
+    if (signal.aborted) return;
+    // The answer must still belong to the account that asked, on both sides.
+    if (!value || value.name !== name || account(page) !== name || account(document) !== name) throw Error("Check the current account");
+    feed.publish([{ key: name, value }], { complete: true });
+  } else if (part === "latest") {
+    const page = await pageOf("/threads?id=" + name, signal);
+    if (signal.aborted) return;
+    if (!page.querySelector("#hnmain")) throw Error("Page unavailable");
+    const rows = [...page.querySelectorAll("#hnmain tr.athing")].map(row => comment(row));
+    const latest = rows.find(row => row?.author === name);
+    feed.publish(latest ? [{ key: latest.id, value: latest }] : [], { complete: true });
+  } else throw Error("Unknown part");
+};
+
+/** Changes only the given fields of the account's own profile, through the form HN shows there. */
+export function saveProfile(doc: Document, args: Record<string, unknown> | undefined): CommandSteps {
+  const owner = args?.account;
+  const box = doc.querySelector("#bigbox");
+  const own = box && ownControls(box);
+  if (typeof owner !== "string" || !own || !entityPage(doc)) throw Error("No profile form");
+  const { form, controls } = own;
+  const changes = (Object.keys(OWN_FIELDS) as OwnField[]).filter(field => args![field] !== undefined);
+  for (const field of changes) {
+    const value = args![field];
+    if (typeof value !== "string" || value.length > OWN_FIELDS[field] || !controls.has(field)) throw Error("Review your profile");
+    if ((field === "showdead" || field === "noprocrast") && value !== "yes" && value !== "no") throw Error("Review your profile");
+    if ((field === "maxvisit" || field === "minaway" || field === "delay") && !/^\d+$/.test(value)) throw Error("Review your profile");
+  }
+  if (!changes.length) throw Error("Nothing to change");
+  const css = (field: OwnField) => `#bigbox form [name="${CSS.escape(controls.get(field)!.getAttribute("name")!)}"]`;
+  const unique = changes.every(field => doc.querySelectorAll(css(field)).length === 1);
+  const current = () => account(doc) === owner && doc.location.origin === ORIGIN && doc.location.pathname === "/user" &&
+    new URL(doc.location.href).searchParams.get("id") === owner && form.isConnected && form.method === "post" &&
+    new URL(form.action).origin === ORIGIN && doc.querySelectorAll("#bigbox form").length === 1;
+  // Whatever is not being changed must still be what HN sent, or the form would carry it along.
+  const untouched = () => [...controls].every(([field, control]) =>
+    changes.includes(field) || control.value.trim() === storedValue(control));
+  if (!unique || !current() || !untouched()) throw Error("The profile form changed");
+  return {
+    steps: [
+      ...changes.map(field => controls.get(field)!.tagName === "SELECT"
+        ? { op: "select" as const, target: { css: css(field) }, values: [args![field] as string] }
+        : { op: "fill" as const, target: { css: css(field) }, value: args![field] as string }),
+      { op: "submit", target: { css: "#bigbox form" } },
+    ],
+    guard: (target, index) => current() && untouched() &&
+      (index < changes.length ? target === controls.get(changes[index])
+        : target === form && changes.every(field => controls.get(field)!.value === args![field])),
+    navigates: true,
+  };
+}

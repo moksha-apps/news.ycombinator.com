@@ -91,7 +91,12 @@ export interface UserData {
   created: string | null;
   karma: string | null;
   about: TextPart[];
+  /** The fields only the account itself sees, on its own profile. */
+  own?: OwnSettings;
 }
+
+/** The account's own profile fields as HN stores them. A field HN does not show is left out. */
+export type OwnSettings = Partial<Record<"about" | "email" | "showdead" | "noprocrast" | "maxvisit" | "minaway" | "delay", string>>;
 
 export interface InfoData {
   title: string;

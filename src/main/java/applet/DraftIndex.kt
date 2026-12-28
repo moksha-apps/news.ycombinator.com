@@ -1,10 +1,6 @@
 package applet
 
 import android.content.Context
-import androidx.compose.foundation.layout.padding
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import org.json.JSONObject
 
 // Store only target identifiers here. Draft text belongs to the existing revisioned store.
@@ -16,27 +12,6 @@ internal class DraftIndex(context: Context, private val namespace: String) {
         if (!name.matches(target)) return
         val records = entries().toMutableSet()
         if (if (present) records.add(name) else records.remove(name)) store.edit().putStringSet(namespace, records).apply()
-    }
-}
-
-@Composable
-internal fun DraftList(reader: Reader, owner: String) {
-    val context = LocalContext.current
-    var expanded by remember(owner) { mutableStateOf(false) }
-    val items = remember(owner, expanded) { DraftIndex(context, reader.actions.draftKey(owner, "index")).entries() }
-    if (items.isEmpty()) return
-    Entry("Drafts", items.size.toString(), arrow = true) { expanded = !expanded }
-    if (expanded) for (name in items.sortedDescending()) key(owner, name) {
-        val draft = remember(owner, name) { reader.draft(reader.actions.draftKey(owner, name)) }
-        LaunchedEffect(draft) { draft.load() }
-        val body = draft.value
-        val post = name == "post"
-        val preview = body.text("title").ifBlank { body.text("text") }.ifBlank { body.text("url") }
-        if (draft.ready && preview.isNotBlank()) Entry(if (post) "Unfinished post" else "Reply to item " + name.substringAfter(':'),
-            preview.take(100), arrow = true) {
-            if (reader.account == owner) reader.open("@$name")
-        }
-        if (draft.failure.isNotEmpty()) Label(draft.failure, Modifier.padding(Gutter), color = muted)
     }
 }
 

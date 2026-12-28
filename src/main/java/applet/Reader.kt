@@ -173,6 +173,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         actions.invalidate()
         siteLists?.revoke()
         activityChecks?.revoke()
+        people.revoke()
         form = null
         if (route in listOf("/hidden", "/upvoted")) {
             rows = null
@@ -189,6 +190,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private var firstTextPost = false
     var storyMenu by mutableStateOf<JSONObject?>(null)
     internal val shelf = Shelf(this)
+    internal val people = People(this)
+    /** What to ask before the page is left with changes that were not saved. */
+    internal var unsaved by mutableStateOf<Question?>(null)
     internal val savedFiles = SavedFiles(this)
     /** Saves at once. A story that is already saved opens its categories instead. */
     fun keep(story: JSONObject) { storyMenu = null; shelf.keep(story) }
@@ -274,7 +278,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         }
     }
 
-    val personalScroll = ScrollState(0)
     var focusSearch by mutableIntStateOf(0)
         private set
 
@@ -287,7 +290,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                     else -> active?.launch(AndroidUiDispatcher.Main) { scroll.animateScrollToItem(0) }
                 }
                 // The session scope has no frame clock, which an animation needs.
-                "@me" -> active?.launch(AndroidUiDispatcher.Main) { personalScroll.animateScrollTo(0) }
                 else -> active?.launch(AndroidUiDispatcher.Main) { scroll.animateScrollToItem(0) }
             }
             return
@@ -322,8 +324,13 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
     internal var threadFilter by mutableStateOf(DiscussionFilter())
     internal fun displayedRows(source: List<JSONObject>): List<JSONObject> {
-        val entries = if (route == "/item") threadFilter.apply(source, collapsed) else source
-        val rules = preferences ?: return entries
+        val rules = preferences
+        if (route == "/item") return threadFilter.apply(source,
+            if (rules?.muted(Mute.AUTHOR).isNullOrEmpty()) collapsed else source.filter(::folded).associate { it.text("id") to true })
+        // The site shows the answers of others in between. This list is what one person wrote.
+        val entries = if (route == "/threads" && listOwner.isNotEmpty()) source.filter { it.text("author") == listOwner }
+            .map { if (it.optInt("depth") == 0) it else JSONObject(it.toString()).put("depth", 0) } else source
+        if (rules == null) return entries
         if (route == "/hidden") return entries.filter { actions.hidden(it.text("id")) != false }
         if (route in setOf("/upvoted", "/submitted", "/favorites", "/threads")) return entries
         return entries.filter { rules.accepts(it) && actions.hidden(it.text("id")) != true }
@@ -332,6 +339,15 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     var parts by mutableIntStateOf(1)
     var partsLoaded by mutableIntStateOf(0)
     val collapsed = mutableStateMapOf<String, Boolean>()
+    /** Comments of muted people that were opened all the same. */
+    private val opened = mutableStateMapOf<String, Boolean>()
+    internal fun folded(row: JSONObject): Boolean {
+        val id = row.text("id")
+        return collapsed.containsKey(id) || !opened.containsKey(id) && row.text("author").lowercase() in preferences?.muted(Mute.AUTHOR).orEmpty()
+    }
+    internal fun fold(id: String, on: Boolean) {
+        if (on) { collapsed[id] = true; opened.remove(id) } else { collapsed.remove(id); opened[id] = true }
+    }
     private val positions = linkedMapOf<String, LazyListState>()
     val scroll get() = if (searching) searchPosition else placeIn(path)
     internal fun placeIn(path: String) = positions.getOrPut(path) {
@@ -405,7 +421,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     var unreadable by mutableStateOf(false)
         private set
     /** Replies nobody has looked at yet, counted by the checks the person turned on. */
-    val newReplies get() = activityChecks?.notices?.count { it.reply } ?: 0
+    val newReplies get() = activityChecks?.unseen ?: 0
     var accountUnavailable by mutableStateOf(false)
         private set
     internal var siteNotice by mutableStateOf<JSONObject?>(null)
@@ -688,7 +704,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     /** True while Back would turn to the page before this one, so a gesture may show it. */
     val canPeel get() = website == null && actions.decision == null && storyMenu == null && !options && !(threadFilter.open && route == "/item") &&
-        shelf.ticked == null &&
+        shelf.ticked == null && unsaved == null &&
         (reading || searching && pages.isNotEmpty() || pushed)
 
     fun back(): Boolean {
@@ -704,6 +720,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         else if (storyMenu != null) storyMenu = null
         else if (shelf.ticked != null) shelf.ticked = null
         else if (options) options = false
+        else if (unsaved != null) asking = unsaved
         else if (threadFilter.open && route == "/item" && !threadFilter.jobs) threadFilter.closeSearch()
         else if (reading) closeArticle()
         else if (searching && typing) typing = false
@@ -758,6 +775,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             if (path == "@post") sharedPost = null
             form = null
             collapsed.clear()
+            opened.clear()
             pointed = ""
             firstTextPost = false
             threadFilter = DiscussionFilter()
@@ -765,8 +783,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         }
         profile?.let { profiles[it.text("name")] = it }
         if (profiles.size > 48) profiles.remove(profiles.keys.first())
-        profile = if (next.substringBefore('?') in listOf("/submitted", "/threads", "/favorites"))
-            profiles[next.substringAfter("id=", "").substringBefore('&')] else null
+        profile = if (next.startsWith("/user?")) profiles[next.substringAfter("id=")] else null
         if (!push && history.isEmpty() && feeds.any { it.path == next }) home = next
         val leftInfo = route in listOf("/newsfaq.html", "/newsguidelines.html", "/formatdoc")
         path = next
@@ -997,7 +1014,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 if (key.startsWith("@") && !searching) {
                     // Only replace documents known to lack a top bar. On resume the
                     // mounted page can contain an unsaved form or a rejection.
-                    if (load && leftInfo && key in listOf("@me", "@post")) {
+                    if (load && leftInfo && (key == "@post" || personal)) {
                         if (inWebsite || path != key) return@launch
                         // FAQ, guidelines and formatting help have no account bar.
                         // Do not let a late signal from the previous page skip the live read.
@@ -1010,7 +1027,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         }
                     }
                     if (load && (pendingAccountRecovery || accountUnavailable) &&
-                        key in listOf("@me", "@post") && account.isEmpty() && !signedOut) {
+                        (key == "@post" || personal) && account.isEmpty() && !signedOut) {
                         // Restart the fallback on re-entry if navigating away cancelled it.
                         // A quiet page may never send a second update after a failed proof.
                         // Replace only the account subscription, never reload a form or retry a write.
@@ -1063,11 +1080,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         "/user" -> {
                             observe("user_profile", key, 1) { values ->
                                 val user = values.firstOrNull()?.optJSONObject("value")
-                                val name = user?.text("name")
-                                if (name != null && name == key.substringAfter("id=") && validUser(name)) {
-                                    profile = user
-                                    go("/submitted?id=" + name, false, null)
-                                } else rows = emptyList()
+                                    ?.takeIf { validUser(it.text("name")) && it.text("name") == key.substringAfter("id=") }
+                                user?.remove("own")
+                                profile = user
+                                rows = emptyList()
+                                failure = ""
                             }
                             return@coroutineScope
                         }
@@ -1096,7 +1113,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                                         if (current()) more = nextPage(key, link)
                                     }
                                 }
-                                observe("list_stories", key, 60) {
+                                observe(if (listsComments) "list_comments" else "list_stories", key, 60) {
                                     if (current()) {
                                         rows = it
                                         failure = ""
@@ -1113,7 +1130,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         }
                     }
                     val feed = when {
-                        route in commentLists -> "list_comments"
+                        listsComments -> "list_comments"
                         feeds.any { it.path == key } && older.isEmpty() -> "front_stories"
                         else -> "list_stories"
                     }
@@ -1167,13 +1184,13 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         closeArticle()
         threadFilter.clear()
         var depth = comments[target].optInt("depth")
-        collapsed.remove(id)
+        fold(id, false)
         for (index in target - 1 downTo 0) {
             if (depth == 0) break
             val row = comments[index]
             if (row.optInt("depth") < depth) {
                 depth = row.optInt("depth")
-                collapsed.remove(row.text("id"))
+                fold(row.text("id"), false)
             }
         }
         return pointAt(id)

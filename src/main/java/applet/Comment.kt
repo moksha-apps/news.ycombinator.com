@@ -34,7 +34,7 @@ fun Comment(row: JSONObject, reader: Reader, head: Boolean = false) {
     val depth = (row.optInt("depth") + if (alone && !head) 1 else 0).coerceIn(0, DEEPEST)
     val inset = Gutter + (depth * STEP).dp
     val foldable = thread && !head && reader.threadFilter.term.isBlank()
-    val closed = foldable && reader.collapsed.containsKey(id)
+    val closed = foldable && reader.folded(row)
     val pointed = head || reader.pointed == id
     if (reader.pointed == id && !finding) LaunchedEffect(id) {
         kotlinx.coroutines.delay(2400)
@@ -53,7 +53,7 @@ fun Comment(row: JSONObject, reader: Reader, head: Boolean = false) {
     }.then(if (thread) Modifier else Modifier.clickable { reader.item(id) })) {
         if (depth == 0 && !head) Divider()
         val fold = if (!foldable) Modifier else Modifier.clickable(role = Role.Button,
-            onClickLabel = if (closed) "Unfold" else "Fold") { if (closed) reader.collapsed.remove(id) else reader.collapsed[id] = true }
+            onClickLabel = if (closed) "Unfold" else "Fold") { reader.fold(id, !closed) }
         Row(fold.fillMaxWidth().heightIn(min = 44.dp).padding(start = inset, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Name(row, reader, Modifier.weight(1f), if (closed) hidden(reader, id) else 0)
             if (closed) Box(Modifier.size(44.dp), Alignment.Center) { Symbol("Down", muted, 20) }
@@ -151,7 +151,7 @@ private fun Belongs(row: JSONObject, reader: Reader) {
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(Corner).clickable(role = Role.Button) { reader.item(story.text("id")) },
         Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
         Symbol("Discussion", accent, 14)
-        Label(story.text("title"), 13f, Modifier.weight(1f), accent, FontWeight.Medium, 1)
+        Label("on " + story.text("title"), 13f, Modifier.weight(1f), accent, FontWeight.Bold, 1)
     }
 }
 
@@ -200,8 +200,7 @@ internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.co
             Entry(if (downvoted) "Take back your downvote" else "Downvote", symbol = "Downvote") { close(); actions.set(CommentMark.DOWNVOTE, row, !downvoted) }
         reader.preferences?.let { rules ->
             Entry("Mute $author", symbol = "Mute") {
-                close(); rules.mute(Mute.AUTHOR, author)
-                reader.say("$author is muted", "Undo") { rules.mute(Mute.AUTHOR, author, true) }
+                close(); reader.mutePerson(author)
             }
         }
         val flagged = actions.has(CommentMark.FLAG, row)

@@ -1,9 +1,7 @@
 package applet
 
 import android.content.SharedPreferences
-import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import org.json.JSONObject
 
 internal enum class Mute(val label: String) { AUTHOR("Person"), DOMAIN("Domain"), TITLE("Title word") }
@@ -99,36 +97,5 @@ internal class Reading(private val store: SharedPreferences) {
             edit.remove("visited:$oldest")
         }
         edit.putString("recentStories", order.joinToString(",") { it + ":" + history[it] }).apply()
-    }
-}
-
-@Composable
-internal fun ReadingPreferences(settings: Reading) {
-    @Composable fun toggle(label: String, state: Boolean, change: (Boolean) -> Unit) {
-        Entry(label, if (state) "On" else "Off") { change(!state); settings.persist() }
-    }
-    Group("Reading") {
-        toggle("Dim read titles", settings.dim) { settings.dim = it }
-        toggle("New comment counts", settings.showReplies) { settings.showReplies = it }
-        toggle("Open links in the system browser", settings.external) { settings.external = it }
-        toggle("Read text posts first", settings.readerFirst) { settings.readerFirst = it }
-        toggle("Show story context over links", settings.showSource) { settings.showSource = it }
-        var clearing by remember { mutableStateOf(false) }
-        if (!clearing) Entry("Clear reading history") { clearing = true }
-        else {
-            Entry("Clear read marks and reply counts", tint = accent) { settings.clearHistory(); clearing = false }
-            Entry("Cancel") { clearing = false }
-        }
-    }
-    Group("Muted on this device") {
-        var kind by remember { mutableStateOf(Mute.AUTHOR) }
-        var text by remember { mutableStateOf("") }
-        Segments(Mute.entries.map { it.label }, kind.label) { label ->
-            kind = Mute.entries.first { it.label == label }
-            text = ""
-        }
-        Input(text, kind.label, Modifier.fillMaxWidth().padding(horizontal = Gutter)) { text = it.take(253) }
-        Entry("Mute", tint = accent) { settings.mute(kind, text); text = "" }
-        for (word in settings.muted(kind).sorted()) Entry(word, "Unmute") { settings.mute(kind, word, true) }
     }
 }

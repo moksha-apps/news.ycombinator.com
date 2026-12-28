@@ -208,7 +208,7 @@ internal fun SearchHome(reader: Reader, end: Dp) {
 private fun Search.brief() = listOf(searchTypes.getValue(type), searchOrders.getValue(sort).lowercase(),
     if (period == "all") "" else dateLabel().replaceFirstChar { it.lowercase() }).filter { it.isNotEmpty() }.joinToString(", ")
 
-private fun sinceDay(seconds: Long): String {
+internal fun sinceDay(seconds: Long): String {
     val day = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()).toLocalDate()
     return when (day) {
         LocalDate.now() -> "earlier today"

@@ -1,24 +1,16 @@
 package applet
 
-import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
@@ -36,10 +28,11 @@ fun Reader.screenTitle() = chosen?.title ?: when {
     path == "@search-years" -> "This week in another year"
     path in extraLists -> extraLists.getValue(path)
     route in extraLists -> extraLists.getValue(route)
-    path == "@settings" -> "Settings"
+    personal -> "Settings"
     path.startsWith("@saved") -> "Saved"
     searching -> "Search"
-    profile != null || route == "/user" -> "Profile"
+    route == "/user" -> "User"
+    listOwner.isNotEmpty() -> listName().first
     route == "/item" -> "Discussion"
     route == "/from" -> path.substringAfter("site=")
     else -> detail?.text("title") ?: "Hacker News"
@@ -52,7 +45,7 @@ internal fun nativeList(url: java.net.URI): String? {
     if (path == "/news" && query == "account=1") return "@me"
     if (path == "/news" && query == null) return "/"
     if (path in listOf("/submitted", "/threads", "/favorites")) {
-        return if (query?.matches(Regex("id=[A-Za-z0-9_-]{1,64}")) == true) "$path?$query" else null
+        return if (query?.matches(Regex("id=[A-Za-z0-9_-]{1,64}(&comments=t)?")) == true) "$path?$query" else null
     }
     if (path == "/from") return if (query?.matches(Regex("site=[A-Za-z0-9.-]{1,253}")) == true) "$path?$query" else null
     if (feeds.none { it.path == path } && path !in extraLists && path != "/news") return null
@@ -158,33 +151,6 @@ internal fun visibleThread(rows: List<JSONObject>, collapsed: Map<String, Boolea
             true
         }
     }
-}
-
-@Composable
-fun Profile(user: JSONObject, reader: Reader) {
-    val name = user.text("name")
-    val context = LocalContext.current
-    Column(Modifier.fillMaxWidth().background(paper).padding(Gutter), Arrangement.spacedBy(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Portrait(name)
-            Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                Label(name, size = 20, weight = FontWeight.Bold, lines = 1)
-                Label(user.text("karma") + " karma · joined " + user.text("created"), size = 14, color = muted)
-            }
-            IconAction("Share", "Share profile") { share(context, "https://news.ycombinator.com/user?id=" + Uri.encode(name)) }
-        }
-        Rich(user.optJSONArray("about"), reader)
-        val sections = linkedMapOf("Posts" to "/submitted", "Comments" to "/threads", "Favorites" to "/favorites")
-        Segments(sections.keys.toList(), sections.entries.firstOrNull { it.value == reader.route }?.key ?: "Posts") {
-            if (sections[it] != reader.route) reader.open(sections[it] + "?id=" + name, false)
-        }
-    }
-    Divider()
-}
-
-@Composable
-internal fun Portrait(name: String) = Box(Modifier.size(56.dp).background(accent.copy(alpha = .16f), CircleShape), Alignment.Center) {
-    Label(name.take(1).uppercase(), size = 24, color = accent, weight = FontWeight.Bold)
 }
 
 @Composable

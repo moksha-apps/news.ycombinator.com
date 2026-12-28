@@ -245,15 +245,15 @@ private fun Job(story: JSONObject, head: JSONObject, reader: Reader) {
 private fun CountRow(story: JSONObject, reader: Reader) {
     val rows = reader.rows.orEmpty()
     if (rows.isEmpty()) return
-    val tops = remember(rows) { rows.filter { it.optInt("depth") == 0 }.map { it.text("id") } }
-    val folded = tops.isNotEmpty() && tops.all { it in reader.collapsed }
+    val tops = remember(rows) { rows.filter { it.optInt("depth") == 0 } }
+    val folded = tops.isNotEmpty() && tops.all(reader::folded)
     val fresh = rows.count(reader.threadFilter::fresh)
     val total = maxOf(count(story.text("comments")).toIntOrNull() ?: 0, rows.size)
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = Gutter, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Label(if (folded) plural(tops.size, "top comment") else plural(total, "comment") + if (fresh > 0) " · $fresh new" else "",
             13.5f, Modifier.weight(1f), muted, FontWeight.Medium)
         Action(if (folded) "Unfold all" else "Fold all", tone = Tone.PLAIN, small = true) {
-            if (folded) reader.collapsed.clear() else for (id in tops) reader.collapsed[id] = true
+            for (row in if (folded) rows.filter(reader::folded) else tops) reader.fold(row.text("id"), !folded)
         }
     }
 }
@@ -305,7 +305,7 @@ internal fun NothingSaid(reader: Reader) {
             Action("Search all of Hacker News") { reader.findStories(filter.term.trim()) }
         }
         reader.rows.orEmpty().isNotEmpty() -> Empty(Art.STILL, "Nothing to show here", "People you muted wrote every comment on this page.") {
-            Action("Look at the mute list") { reader.open("@settings") }
+            Action("Look at the mute list") { reader.open("@settings/muted") }
         }
         head?.optJSONObject("story") == null && head?.optJSONObject("comment") == null ->
             Empty(Art.STILL, "There’s nothing here", "This item was deleted, or the link has a wrong number.") {

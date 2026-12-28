@@ -36,6 +36,13 @@ class DraftStore : androidx.lifecycle.ViewModel() {
     }
 }
 
+/** A draft with its fields in one order, so two copies can be compared as text. */
+private fun canonical(source: JSONObject) = JSONObject().apply {
+    for (field in listOf("title", "url", "text")) put(field, source.text(field))
+    if (source.optBoolean("reviewed")) put("reviewed", true)
+    if (source.text("to").isNotEmpty()) put("to", source.text("to"))
+}
+
 class Draft(private val address: String) {
     private var client: Session? = null
     private var scope: CoroutineScope? = null
@@ -82,9 +89,7 @@ class Draft(private val address: String) {
             val record = requireNotNull(client).get("drafts", address, Json)
             revision = record?.revision
             val source = record?.value ?: JSONObject()
-            value = JSONObject().put("title", source.text("title")).put("url", source.text("url"))
-                .put("text", source.text("text"))
-            .apply { if (source.optBoolean("reviewed")) put("reviewed", true) }
+            value = canonical(source)
             saved = value.toString()
             ready = true
             failure = ""
@@ -94,19 +99,31 @@ class Draft(private val address: String) {
 
     fun edit(field: String, text: String) {
         if (!ready) return
-        value = JSONObject(value.toString()).put(field, text)
+        value = canonical(JSONObject(value.toString()).put(field, text))
         save()
     }
 
     suspend fun markReviewed(): Boolean {
         if (!ready || conflict || pending) return false
-        value = JSONObject(value.toString()).put("reviewed", true)
+        value = canonical(JSONObject(value.toString()).put("reviewed", true))
         finishWrite()
         return !pending && !conflict && value.optBoolean("reviewed")
     }
 
     fun resumeEditing() {
         value = JSONObject(value.toString()).apply { remove("reviewed") }
+        save()
+    }
+
+    /** Remembers whom a reply is for, so the list of drafts can say it. */
+    fun address(author: String) {
+        if (author.isNotEmpty() && value.text("to") != author) edit("to", author)
+    }
+
+    /** Brings back what [discard] took away. */
+    fun restore(earlier: JSONObject) {
+        if (!ready) return
+        value = canonical(earlier)
         save()
     }
 
@@ -128,9 +145,7 @@ class Draft(private val address: String) {
         currentCoroutineContext().ensureActive()
         // Storage may reorder object fields. Compare a canonical draft, never raw JSON.
         val source = record?.value ?: JSONObject()
-        val stored = JSONObject().put("title", source.text("title")).put("url", source.text("url"))
-            .put("text", source.text("text"))
-            .apply { if (source.optBoolean("reviewed")) put("reviewed", true) }
+        val stored = canonical(source)
         val encoded = stored.toString()
         revision = record?.revision
         if (encoded != saved && encoded != value.toString() && encoded != inFlight && encoded != interrupted) {

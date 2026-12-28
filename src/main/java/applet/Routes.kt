@@ -35,7 +35,7 @@ internal fun nextPage(key: String, url: String?): String {
     if (page.scheme != "https" || page.rawAuthority != "news.ycombinator.com" ||
         page.rawPath !in setOf(key.substringBefore('?'), "/news".takeIf { key == "/" })) return ""
     val query = page.rawQuery ?: return ""
-    if (query.split('&').any { it.substringBefore('=') !in setOf("p", "next", "n", "day", "id", "site") }) return ""
+    if (query.split('&').any { it.substringBefore('=') !in setOf("p", "next", "n", "day", "id", "site", "comments") }) return ""
     return page.rawPath + "?" + query
 }
 

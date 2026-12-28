@@ -12,7 +12,11 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 
 internal data class Decision(val label: String, val command: String, val target: String, val args: JSONObject, val owner: String,
-                    val wish: Wish? = null, val page: String? = null, val undo: (() -> Unit)? = null)
+                    val wish: Wish? = null, val page: String? = null, val undo: (() -> Unit)? = null,
+                    val proof: Proof? = null)
+
+/** For an action that leaves the page: [seen] reads the site to find out whether it took hold, [told] hears the answer. */
+internal class Proof(val seen: suspend () -> Boolean, val told: (Boolean) -> Unit)
 
 /** A mark turned on or off, with the state and score it had before. */
 internal class Wish(val key: String, val on: Boolean, val was: Boolean, val score: Int?, val done: String)
@@ -176,6 +180,15 @@ class Actions(private val reader: Reader) {
         busy = false
     }
 
+    /** Fills and sends the site's own profile form. [told] hears whether the site shows the new values. */
+    internal fun saveProfile(changes: Map<String, String>, proof: suspend () -> Boolean, told: (Boolean) -> Unit): Boolean {
+        if (busy || review != null || reader.account.isEmpty()) return false
+        val args = JSONObject().apply { changes.forEach { (name, value) -> put(name, value) } }
+        run(Decision("Save profile", "saveProfile", "profile", args, reader.account, page = "/user?id=" + reader.account,
+            proof = Proof(proof, told)), false)
+        return true
+    }
+
     fun ask(label: String, command: String, target: String, args: JSONObject = JSONObject()) {
         if (busy || review != null || reader.account.isEmpty()) return
         reader.storyMenu = null
@@ -215,6 +228,7 @@ class Actions(private val reader: Reader) {
         // Automatic receipt lookup should never hold the UI open.
         val showUntil = if (show == null && choice?.wish == null && (choice != null || acknowledge)) android.os.SystemClock.elapsedRealtime() + 800 else 0L
         var pendingUndo: Decision? = null
+        var proved = false
         busy = true
         quiet = show != null || choice?.wish != null || (choice == null && !acknowledge)
         message = ""
@@ -329,6 +343,18 @@ class Actions(private val reader: Reader) {
                     if (result.status != "dispatched") finish(operation, record, revision)
                     return@launch
                 }
+                if (choice.proof != null && result.status !in listOf("rejected", "cancelled")) {
+                    for (attempt in 0..2) {
+                        if (attempt > 0) delay(1500)
+                        proved = try { choice.proof.seen() } catch (stopped: CancellationException) { throw stopped } catch (_: Exception) { false }
+                        ensureCurrent()
+                        if (proved) break
+                    }
+                    if (proved && result.status != "dispatched") {
+                        finish(operation, record, revision)
+                        return@launch
+                    }
+                }
                 val wish = choice.wish
                 if (wish != null) {
                     if (result.status == "confirmed") { if (wishes[wish.key] === wish) reader.say(wish.done, if (choice.undo == null) "" else "Undo") { choice.undo?.invoke() } }
@@ -345,6 +371,7 @@ class Actions(private val reader: Reader) {
                 message = if (wish != null && result.status == "confirmed") "" else outcome(result.status, operation.command)
                 if (result.status in listOf("rejected", "cancelled") && operation == logout) logout = null
                 if (choice.command == "prepareReply" && result.status != "confirmed") failedReply = choice.target
+                if (choice.proof != null && result.status in listOf("rejected", "cancelled")) finish(operation, record, revision)
                 if (result.status == "confirmed") {
                     if (choice.command == "preparePost" || choice.command == "prepareReply") {
                         failedReply = ""
@@ -366,6 +393,7 @@ class Actions(private val reader: Reader) {
                 } finally {
                     if (stamp == generation) {
                         busy = false
+                        choice?.proof?.told?.invoke(proved)
                         if (show != null && current() && reader.account == owner) show(scrolled)
                         if (reader.path == "/hidden?id=$owner" && pendingUndo != null) decision = pendingUndo
                         next()
@@ -381,6 +409,7 @@ class Actions(private val reader: Reader) {
         "rejected" -> "Hacker News rejected the action."
         else -> when (command) {
             "submit" -> "Posting isn’t confirmed. A redirect can lead to an existing story. Your draft is saved."
+            "saveProfile" -> "Hacker News hasn’t shown the change yet. Look at your profile there before saving again."
             "signOut" -> "Sign-out isn’t confirmed. Check your account before trying again."
             "setHidden" -> if (review?.target?.startsWith("unhide:") == true)
                 "Check the story to verify Unhide. A missing row alone cannot confirm a change."

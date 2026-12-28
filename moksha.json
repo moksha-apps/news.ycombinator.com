@@ -73,6 +73,9 @@
     "library_source": {
       "context": "primary"
     },
+    "person_source": {
+      "context": "primary"
+    },
     "search_hits": {
       "context": "search"
     },
@@ -178,6 +181,11 @@
       "accountReader": "account"
     },
     "signOut": {
+      "context": "primary",
+      "actionClass": "once",
+      "accountReader": "account"
+    },
+    "saveProfile": {
       "context": "primary",
       "actionClass": "once",
       "accountReader": "account"

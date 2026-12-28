@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -142,11 +141,10 @@ internal fun Listing(reader: Reader, end: Dp) = Column(Modifier.fillMaxSize()) {
                     }
                     if (reader.searching && reader.typing) item(key = "suggestions") { Suggestions(reader) }
                     if (reader.searching && reader.results != null && !rows.isNullOrEmpty()) item(key = "total") { ResultLine(reader) }
-                    reader.profile?.let { item(key = "profile") { Profile(it, reader) } }
                     if (reader.detail == null) reader.openingStory?.let { item(key = "opening") { Head(it, null, reader) } }
                     if (!reader.threadFilter.open || reader.isHiring) reader.detail?.let { item(key = "detail") { Detail(it, reader) } }
                     if (reader.failure.isNotEmpty()) item(key = "failure") {
-                        Centred(rows == null && reader.detail == null && reader.profile == null) { if (reader.searching) SearchFailure(reader) else Failure(reader) }
+                        Centred(rows == null && reader.detail == null) { if (reader.searching) SearchFailure(reader) else Failure(reader) }
                     }
                     val list = rows
                     if (list == null) {
@@ -227,6 +225,7 @@ private fun Record(row: JSONObject, reader: Reader) {
     when {
         reader.route == "/item" && reader.threadFilter.jobs -> JobSummary(row, reader)
         row.has("parts") -> Comment(row, reader)
+        reader.route == "/hidden" -> HiddenStory(row, reader)
         else -> Story(row, reader)
     }
 }
@@ -234,7 +233,7 @@ private fun Record(row: JSONObject, reader: Reader) {
 // ---- Nothing to list ------------------------------------------------------
 
 @Composable
-private fun Failure(reader: Reader) {
+internal fun Failure(reader: Reader) {
     if (!reader.rows.isNullOrEmpty()) {
         val time = DateFormat.getTimeFormat(LocalContext.current).format(Date(reader.readAt - (reader.previewAge ?: 0)))
         return Note(if (reader.route == "/item") "Couldn’t load more. This is the thread from $time."
@@ -266,7 +265,7 @@ internal fun Interruption(reader: Reader) {
                 Empty(Art.ARCH, "Get back to work", if (until > now) "You set a limit on your visits. Stories come back in ${span(until - now)}."
                     else "You set a limit on your visits. The break is over.", tone = 4) {
                     if (until <= now) Action("Back to the stories", tone = Tone.MAIN) { reader.refresh() }
-                    if (reader.account.isNotEmpty()) Action("Change the limit") { reader.site("/user?id=" + reader.account) }
+                    if (reader.account.isNotEmpty()) Action("Change the limit") { reader.open("@settings/limit") }
                 }
             }
             "rate" -> {
@@ -293,15 +292,10 @@ private fun Nothing(reader: Reader) {
     when {
         reader.route == "/item" -> NothingSaid(reader)
         reader.rows.orEmpty().isNotEmpty() -> Empty(Art.STILL, "Everything here is hidden", "Your muted people and sites cover this whole page.") {
-            Action("Look at the mute list") { reader.open("@settings") }
+            Action("Look at the mute list") { reader.open("@settings/muted") }
         }
-        reader.route == "/user" -> Empty(Art.ORBIT, "No such user")
         reader.searching -> NoResults(reader)
-        reader.route == "/submitted" -> Empty(Art.STRATA, "No posts yet")
-        reader.route == "/threads" -> Empty(Art.DUNES, "No comments yet")
-        reader.route == "/favorites" -> Empty(Art.ARCH, "No favorites yet", "Stories marked as favorite on Hacker News appear here.")
-        reader.route == "/upvoted" -> Empty(Art.PEAK, "No upvoted stories yet")
-        reader.route == "/hidden" -> Empty(Art.STILL, "No hidden stories")
+        reader.listOwner.isNotEmpty() -> NothingListed(reader)
         reader.detail == null -> Empty(Art.STILL, "Nothing here now", "This list fills up a few times a week.")
     }
 }
@@ -316,8 +310,7 @@ private fun Waiting(reader: Reader) {
             if (reader.detail == null) HeadBones(reader.openingStory == null)
             repeat(6) { CommentBones(intArrayOf(0, 1, 2, 0, 1, 0)[it]) }
         }
-        route == "/user" -> Loading { ProfileBones(); repeat(6) { StoryBones(it) } }
-        route in commentLists || reader.searching && reader.search.type == "comment" -> Loading { repeat(6) { CommentBones(0) } }
+        reader.listsComments || reader.searching && reader.search.type == "comment" -> Loading { repeat(6) { CommentBones(0) } }
         route in listOf("/leaders", "/topcolors") -> Loading {
             repeat(9) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
@@ -364,15 +357,4 @@ private fun HeadBones(title: Boolean) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { repeat(3) { BoneShape(86.dp, 44.dp) } }
     }
-}
-
-@Composable
-private fun ProfileBones() {
-    Column(Modifier.padding(Gutter)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BoneShape(56.dp, 56.dp, shape = CircleShape)
-            Column(Modifier.padding(start = 14.dp)) { Bone(.5f, size = 20); Bone(.7f, size = 14) }
-        }
-    }
-    Divider()
 }

@@ -10,7 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -52,6 +51,8 @@ private fun ColumnScope.Screen(reader: Reader, settings: Appearance, end: Dp) {
     val body = Modifier.weight(1f).fillMaxWidth()
     if (reader.onMainList) return Feed(reader, body)
     if (reader.path.startsWith("@saved")) return SavedPages(reader, end)
+    if (reader.personal) return PersonalPages(reader, settings, end)
+    if (reader.route == "/user" && reader.siteNotice == null) return PersonPage(reader, end)
     Top(reader)
     Status(reader)
     Box(body) {
@@ -64,7 +65,6 @@ private fun ColumnScope.Screen(reader: Reader, settings: Appearance, end: Dp) {
             reader.path == "@search-years" -> OtherYears(reader, end)
             reader.searching && reader.search.idle && !reader.typing -> SearchHome(reader, end)
             reader.path in listOf("/submit", "@post") || reader.path.startsWith("@reply:") -> Composer(reader, end)
-            reader.path == "@me" || reader.path == "@settings" -> Personal(reader, settings, end)
             else -> Listing(reader, end)
         }
     }
@@ -77,11 +77,12 @@ private fun Top(reader: Reader) {
     if (reader.searching) return SearchTop(reader)
     val back: (() -> Unit)? = if (reader.pushed || reader.reading) ({ reader.back() }) else null
     val place = placeOf(reader.path)
-    val title = if (reader.reading) "Reader view" else place?.heading ?: reader.screenTitle()
+    val listed = if (reader.listOwner.isNotEmpty() && !reader.reading) reader.listName() else null
+    val title = if (reader.reading) "Reader view" else listed?.first ?: place?.heading ?: reader.screenTitle()
     val detail = when {
         reader.route == "/front" -> dayOf(reader.path).let(::longDay)
         reader.route == "/from" -> "Stories from this site"
-        else -> place?.sub.orEmpty()
+        else -> listed?.second ?: place?.sub.orEmpty()
     }
     Bar(title, detail = detail, back = back, big = back == null) {
         if (reader.route == "/from") IconAction("Search", "Search this site") { reader.findStories(reader.path.substringAfter("site=")) }
@@ -89,6 +90,7 @@ private fun Top(reader: Reader) {
         if (!reader.reading && !local && reader.path != "/submit") IconAction("More", "Page options") { reader.options = true }
     }
     if (reader.route == "/front") DayBar(reader)
+    ListKinds(reader)
 }
 
 /** What is going on with the page or the account, directly under the header. */
@@ -130,7 +132,7 @@ private fun PageOptions(reader: Reader) = Sheet(if (reader.options) reader else 
 /** The four places. The line above them slides to the one you are in. */
 @Composable
 private fun Navigation(reader: Reader) {
-    val places = listOf(Triple("Stories", "Stories", reader.home), Triple("Search", "Search", "@search"),
+    val places = listOf(Triple("Stories", "Stories", reader.home.takeIf { it.startsWith("/") } ?: "/"), Triple("Search", "Search", "@search"),
         Triple("Saved", "Saved", "@saved"), Triple("Me", "You", "@me"))
     val current = places.indexOfFirst { it.third == reader.path.substringBefore('/') && it.third.startsWith("@") }.let { if (it < 0) 0 else it }
     val glide = animateFloatAsState(current.toFloat(), Motion.quick(), label = "place")

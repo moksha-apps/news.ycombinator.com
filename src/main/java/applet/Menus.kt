@@ -9,7 +9,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import org.json.JSONObject
 
 // The sheets and questions that any page can open.
 
@@ -64,8 +63,7 @@ private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMe
     }
     reader.preferences?.let { rules ->
         if (author.isNotBlank()) Entry("Mute $author", symbol = "Mute") {
-            close(); rules.mute(Mute.AUTHOR, author)
-            reader.say("$author is muted", "Undo") { rules.mute(Mute.AUTHOR, author, true) }
+            close(); reader.mutePerson(author)
         }
         val site = domain.substringBefore('/')
         if (site.isNotBlank()) Entry("Mute $site", symbol = "Mute") {

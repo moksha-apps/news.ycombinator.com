@@ -1,6 +1,7 @@
 import { mark } from "../adapter/itemActions.ts";
 import { toggleEvidence, voteControl } from "./evidence.ts";
 import { preparePost, formEvidence } from "./forms.ts";
+import { saveProfile } from "./people.ts";
 import { moderate } from "../adapter/moderation.ts";
 import { definePageModule, value } from "@nirvanacp/moksha/page";
 import { ORIGIN } from "../model.ts";
@@ -51,7 +52,7 @@ export default definePageModule({
     signedOut: value(doc => accountEvidence(doc) === false),
   },
   allowCommand(doc, name, args) {
-    if (!["setFavorite", "setDownvoted", "setCommentFlagged", "setVouched", "setHidden", "setFlagged", "prepareReply", "preparePost", "setField", "setVoted", "submit", "signOut"].includes(name)) return true;
+    if (!["setFavorite", "setDownvoted", "setCommentFlagged", "setVouched", "setHidden", "setFlagged", "prepareReply", "preparePost", "setField", "setVoted", "submit", "signOut", "saveProfile"].includes(name)) return true;
     const owner = (args as { account?: unknown } | null)?.account;
     return typeof owner === "string" && owner.length > 0 && accountEvidence(doc) === owner;
   },
@@ -102,6 +103,7 @@ export default definePageModule({
       if (!matches()) throw new Error("The form changed");
       return { ...submit(document), guard: matches };
     },
+    saveProfile: ({ document }, args) => saveProfile(document, args),
     signOut: ({ document }, args) => {
       const result = signOut(document);
       if (!("steps" in result) || args === undefined) return result;
