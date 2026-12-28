@@ -13,6 +13,9 @@ export function voteControl(doc: Document, id: string) {
     const link = links[0];
     if (!link || link.closest(".nosee,[hidden]")) continue;
     if (offered || !link.closest("#hnmain")) return null;
+    // It has to stand in the row it names, or in the line under that row. Elsewhere it is about something else.
+    const row = link.closest("tr.athing") ?? link.closest("tr")?.previousElementSibling;
+    if (row?.id !== id) return null;
     // The same link takes back a downvote. It says nothing about an upvote.
     if (direction === "un" && link.textContent?.trim() === "undown") return null;
     let url: URL;
