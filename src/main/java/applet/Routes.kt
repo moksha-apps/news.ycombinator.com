@@ -1,0 +1,40 @@
+package applet
+
+import android.content.Intent
+import org.json.JSONObject
+
+data class Feed(val label: String, val title: String, val path: String)
+val feeds = listOf(
+    Feed("Top", "Top stories", "/"), Feed("New", "New stories", "/newest"),
+    Feed("Best", "Best stories", "/best"), Feed("Ask", "Ask HN", "/ask"),
+    Feed("Show", "Show HN", "/show"), Feed("Jobs", "Jobs", "/jobs"),
+    Feed("Past", "Past stories", "/front"), Feed("Comments", "Comments", "/newcomments")
+)
+
+fun JSONObject.text(name: String): String = if (isNull(name)) "" else optString(name)
+
+// Treat incoming links as public navigation only. Never pass through unknown paths or query parameters.
+internal fun publicDestination(intent: Intent): String? {
+    if (intent.action != Intent.ACTION_VIEW) return null
+    val value = intent.dataString ?: return null
+    if (value.length > 256) return null
+    val origin = "https://news.ycombinator.com"
+    if (!value.startsWith(origin)) return null
+    val path = value.removePrefix(origin)
+    return when {
+        path.matches(Regex("/item[?]id=[1-9][0-9]{0,19}(#[1-9][0-9]{0,19})?")) -> path.substringBefore('#')
+        path.matches(Regex("/user[?]id=[A-Za-z0-9_-]{1,64}")) -> path
+        else -> null
+    }
+}
+
+internal fun validUser(name: String) = name.matches(Regex("[A-Za-z0-9_-]{1,64}"))
+
+internal fun nextPage(key: String, url: String?): String {
+    val page = runCatching { java.net.URI(url ?: return "") }.getOrNull() ?: return ""
+    if (page.scheme != "https" || page.rawAuthority != "news.ycombinator.com" ||
+        page.rawPath !in setOf(key.substringBefore('?'), "/news".takeIf { key == "/" })) return ""
+    val query = page.rawQuery ?: return ""
+    if (query.split('&').any { it.substringBefore('=') !in setOf("p", "next", "n", "day", "id", "site") }) return ""
+    return page.rawPath + "?" + query
+}

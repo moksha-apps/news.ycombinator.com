@@ -1,0 +1,198 @@
+package applet
+
+import android.os.Bundle
+import android.content.Intent
+import android.widget.FrameLayout
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
+import androidx.activity.OnBackPressedCallback
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.graphics.toArgb
+import computer.nirvana.moksha.client.Pages
+import computer.nirvana.moksha.runtime.DebugControls
+import computer.nirvana.moksha.sdk.*
+import kotlinx.coroutines.*
+
+open class MainActivity : ComponentActivity() {
+    protected open val configurationHash: String get() = Bindings.CONFIG
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var session: Session? = null
+    private val drafts by lazy { androidx.lifecycle.ViewModelProvider(this)[DraftStore::class.java] }
+    internal val reader by lazy { Reader(drafts, packageName) }
+    private var started = false
+    private var foreground: Job? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val restored = savedInstanceState?.getBundle("reader")
+        if (restored != null) reader.restore(restored)
+        else publicDestination(intent)?.let { reader.startAt(it) }
+        val settings = Appearance(getSharedPreferences("appearance", MODE_PRIVATE))
+        val nightMode = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        val palette = settings.palette(nightMode == android.content.res.Configuration.UI_MODE_NIGHT_YES)
+        val background = palette.paper.toArgb()
+        val bars = if (palette.dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
+        enableEdgeToEdge(bars, bars)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(background))
+        DebugControls.install(this)
+        val root = Pages(this, 0x1f000000).apply { setBackgroundColor(background) }
+        setContentView(root)
+        val primary = FrameLayout(this)
+        val search = FrameLayout(this).apply { visibility = View.INVISIBLE }
+        root.addView(primary)
+        root.addView(search)
+        fun screen(searching: Boolean) = ComposeView(this).apply {
+            setContent { if (searching == (reader.searching && !reader.lent)) ThemedNews(reader, settings) }
+        }
+        val view = screen(false)
+        // Show the screen's shape while the session opens. Nothing in it reacts until then.
+        startingUp = restored == null
+        if (restored == null) {
+            view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            primary.descendantFocusability = FrameLayout.FOCUS_BLOCK_DESCENDANTS
+            primary.addView(view)
+            primary.addView(View(this).apply { isClickable = true })
+        }
+        var results: View? = null
+        reader.turn = { move -> root.turn(move, results?.takeIf { reader.searching && !reader.lent } ?: view) }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            private var closing = false
+            override fun handleOnBackPressed() {
+                if (closing || reader.back()) return
+                closing = true
+                scope.launch {
+                    val progress = launch {
+                        delay(250)
+                        android.widget.Toast.makeText(this@MainActivity, "Saving draft…", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    val saved = try { drafts.flush() } finally { progress.cancel() }
+                    if (saved) finish()
+                    else if (!isDestroyed && !isFinishing) {
+                        android.app.AlertDialog.Builder(this@MainActivity)
+                            .setMessage("A draft has unsaved changes. Leaving now will lose them.")
+                            .setNegativeButton("Stay", null)
+                            .setOnDismissListener { closing = false }
+                            .setPositiveButton("Leave anyway") { _, _ -> finish() }
+                            .show()
+                    }
+                }
+            }
+        })
+        scope.launch {
+            try {
+                val opened = Session.open(this@MainActivity, configurationHash, Bindings.MODULE)
+                session = opened
+                drafts.bind(opened, scope)
+                primary.removeAllViews()
+                primary.descendantFocusability = FrameLayout.FOCUS_BEFORE_DESCENDANTS
+                view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                opened.mount("primary", primary, view, background) {
+                    if (!reader.searching) reader.failure = "Couldn’t read the website"
+                }
+                reader.raise = { searching ->
+                    // Keep the covered primary browser eligible for account checks.
+                    // The opaque search layer is above it and owns accessibility focus.
+                    primary.importantForAccessibility = if (searching) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                        else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                    search.visibility = if (searching) View.VISIBLE else View.INVISIBLE
+                }
+                reader.surface = { searching ->
+                    if (searching && search.childCount == 0) {
+                        opened.mount("search", search, screen(true).also { results = it }, background) {
+                            if (reader.searching) reader.failure = "Couldn’t read search results"
+                        }
+                    }
+                    reader.raise(searching)
+                }
+                resumeReader()
+                opened.failure.collect { error ->
+                    if (error != null && !isDestroyed) {
+                        reader.turn = {}
+                        reader.detach()
+                        foreground?.cancel()
+                        root.post {
+                            if (!isDestroyed && session === opened) {
+                                root.removeAllViews()
+                                view.disposeComposition()
+                                root.addView(ComposeView(this@MainActivity).apply {
+                                    setContent {
+                                        Recovery(error.code.name) { recreate() }
+                                    }
+                                })
+                            }
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (!isDestroyed) {
+                    root.removeAllViews()
+                    view.disposeComposition()
+                    root.addView(ComposeView(this@MainActivity).apply {
+                        setContent { Recovery("Startup failed") { recreate() } }
+                    })
+                }
+            }
+        }
+    }
+
+    private var incoming: Job? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val destination = publicDestination(intent) ?: return
+        incoming?.cancel()
+        incoming = scope.launch {
+            val source = reader.path
+            if (reader.canFollowLink() && drafts.flush() && reader.path == source && reader.canFollowLink()) {
+                if (source != destination) reader.followLink(destination)
+            } else if (!isFinishing && !isDestroyed) {
+                android.widget.Toast.makeText(this@MainActivity, "Finish the current edit or action before opening this link.",
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun resumeReader() {
+        val client = session ?: return
+        // A failed session shows Recovery. Attaching it again would let Back wait on a closed website.
+        if (!started || foreground != null || client.failure.value != null) return
+        foreground = scope.launch {
+            reader.attach(client, this)
+            awaitCancellation()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBundle("reader", reader.snapshot())
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        started = true
+        resumeReader()
+    }
+
+    override fun onStop() {
+        started = false
+        foreground?.cancel()
+        foreground = null
+        reader.detach()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        drafts.unbind()
+        scope.cancel()
+        reader.close()
+        session?.close()
+        super.onDestroy()
+    }
+}

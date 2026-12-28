@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "moksha applet check android",
-    "build": "moksha applet build android",
+    "check": "node tools/moksha.mjs applet check .",
+    "build": "node tools/moksha.mjs applet build .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test test/*.test.mjs",
     "prebuild": "node tools/service.mjs",

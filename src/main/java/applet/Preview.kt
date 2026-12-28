@@ -1,0 +1,31 @@
+package applet
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Runs for every field of a long discussion while the person waits for the next page. */
+private fun control(key: String) = key == "voted" || key == "publicView" ||
+    key.length > 3 && key.startsWith("can") && key[3] in 'A'..'Z'
+
+// Feed values are read-only. Copy each row, but share its text and link trees when
+// no descendant needs filtering. A later live update replaces the entire row.
+internal fun previewRow(row: JSONObject): JSONObject = JSONObject().apply {
+    for (key in row.keys()) if (!control(key)) {
+        val value = row.get(key)
+        put(key, if (hasControls(value)) filtered(value) else value)
+    }
+}
+
+private fun hasControls(value: Any): Boolean = when (value) {
+    is JSONObject -> value.keys().asSequence().any { control(it) || hasControls(value.get(it)) }
+    is JSONArray -> (0 until value.length()).any { hasControls(value.get(it)) }
+    else -> false
+}
+
+private fun filtered(value: Any): Any = when (value) {
+    is JSONObject -> JSONObject().apply {
+        for (key in value.keys()) if (!control(key)) put(key, filtered(value.get(key)))
+    }
+    is JSONArray -> JSONArray().apply { for (i in 0 until value.length()) put(filtered(value.get(i))) }
+    else -> value
+}

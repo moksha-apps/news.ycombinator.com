@@ -1,28 +1,17 @@
 package applet
 
 import android.os.Bundle
-import android.content.Intent
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.ScrollState
-import android.widget.FrameLayout
-import android.view.View
-import androidx.activity.ComponentActivity
-import androidx.activity.enableEdgeToEdge
-import androidx.activity.SystemBarStyle
-import androidx.activity.OnBackPressedCallback
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import computer.nirvana.moksha.client.PageMove
-import computer.nirvana.moksha.client.Pages
-import computer.nirvana.moksha.client.SessionSignal
-import computer.nirvana.moksha.runtime.WebsiteSheet
 import computer.nirvana.moksha.contracts.Bounds
 import computer.nirvana.moksha.contracts.Query
-import computer.nirvana.moksha.runtime.DebugControls
+import computer.nirvana.moksha.client.SessionSignal
+import computer.nirvana.moksha.runtime.WebsiteSheet
 import computer.nirvana.moksha.runtime.DebugLayer
 import computer.nirvana.moksha.runtime.DebugRuns
 import computer.nirvana.moksha.runtime.DebugStage
@@ -31,213 +20,7 @@ import computer.nirvana.moksha.sdk.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
-import org.json.JSONArray
 import org.json.JSONObject
-
-// Treat incoming links as public navigation only. Never pass through unknown paths or query parameters.
-internal fun publicDestination(intent: Intent): String? {
-    if (intent.action != Intent.ACTION_VIEW) return null
-    val value = intent.dataString ?: return null
-    if (value.length > 256) return null
-    val origin = "https://news.ycombinator.com"
-    if (!value.startsWith(origin)) return null
-    val path = value.removePrefix(origin)
-    return when {
-        path.matches(Regex("/item[?]id=[1-9][0-9]{0,19}(#[1-9][0-9]{0,19})?")) -> path.substringBefore('#')
-        path.matches(Regex("/user[?]id=[A-Za-z0-9_-]{1,64}")) -> path
-        else -> null
-    }
-}
-
-open class MainActivity : ComponentActivity() {
-    protected open val configurationHash: String get() = Bindings.CONFIG
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var session: Session? = null
-    private val drafts by lazy { androidx.lifecycle.ViewModelProvider(this)[DraftStore::class.java] }
-    internal val reader by lazy { Reader(drafts, packageName) }
-    private var started = false
-    private var foreground: Job? = null
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val restored = savedInstanceState?.getBundle("reader")
-        if (restored != null) reader.restore(restored)
-        else publicDestination(intent)?.let { reader.startAt(it) }
-        val settings = Appearance(getSharedPreferences("appearance", MODE_PRIVATE))
-        val nightMode = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
-        val palette = settings.palette(nightMode == android.content.res.Configuration.UI_MODE_NIGHT_YES)
-        val background = palette.paper.toArgb()
-        val bars = if (palette.dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
-        enableEdgeToEdge(bars, bars)
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(background))
-        DebugControls.install(this)
-        val root = Pages(this, 0x1f000000).apply { setBackgroundColor(background) }
-        setContentView(root)
-        val primary = FrameLayout(this)
-        val search = FrameLayout(this).apply { visibility = View.INVISIBLE }
-        root.addView(primary)
-        root.addView(search)
-        fun screen(searching: Boolean) = ComposeView(this).apply {
-            setContent { if (searching == (reader.searching && !reader.lent)) ThemedNews(reader, settings) }
-        }
-        val view = screen(false)
-        // Show the screen's shape while the session opens. Nothing in it reacts until then.
-        startingUp = restored == null
-        if (restored == null) {
-            view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            primary.descendantFocusability = FrameLayout.FOCUS_BLOCK_DESCENDANTS
-            primary.addView(view)
-            primary.addView(View(this).apply { isClickable = true })
-        }
-        var results: View? = null
-        reader.turn = { move -> root.turn(move, results?.takeIf { reader.searching && !reader.lent } ?: view) }
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            private var closing = false
-            override fun handleOnBackPressed() {
-                if (closing || reader.back()) return
-                closing = true
-                scope.launch {
-                    val progress = launch {
-                        delay(250)
-                        android.widget.Toast.makeText(this@MainActivity, "Saving draft…", android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                    val saved = try { drafts.flush() } finally { progress.cancel() }
-                    if (saved) finish()
-                    else if (!isDestroyed && !isFinishing) {
-                        android.app.AlertDialog.Builder(this@MainActivity)
-                            .setMessage("A draft has unsaved changes. Leaving now will lose them.")
-                            .setNegativeButton("Stay", null)
-                            .setOnDismissListener { closing = false }
-                            .setPositiveButton("Leave anyway") { _, _ -> finish() }
-                            .show()
-                    }
-                }
-            }
-        })
-        scope.launch {
-            try {
-                val opened = Session.open(this@MainActivity, configurationHash, Bindings.MODULE)
-                session = opened
-                drafts.bind(opened, scope)
-                primary.removeAllViews()
-                primary.descendantFocusability = FrameLayout.FOCUS_BEFORE_DESCENDANTS
-                view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-                opened.mount("primary", primary, view, background) {
-                    if (!reader.searching) reader.failure = "Couldn’t read the website"
-                }
-                reader.raise = { searching ->
-                    // Keep the covered primary browser eligible for account checks.
-                    // The opaque search layer is above it and owns accessibility focus.
-                    primary.importantForAccessibility = if (searching) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                        else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-                    search.visibility = if (searching) View.VISIBLE else View.INVISIBLE
-                }
-                reader.surface = { searching ->
-                    if (searching && search.childCount == 0) {
-                        opened.mount("search", search, screen(true).also { results = it }, background) {
-                            if (reader.searching) reader.failure = "Couldn’t read search results"
-                        }
-                    }
-                    reader.raise(searching)
-                }
-                resumeReader()
-                opened.failure.collect { error ->
-                    if (error != null && !isDestroyed) {
-                        reader.turn = {}
-                        reader.detach()
-                        foreground?.cancel()
-                        root.post {
-                            if (!isDestroyed && session === opened) {
-                                root.removeAllViews()
-                                view.disposeComposition()
-                                root.addView(ComposeView(this@MainActivity).apply {
-                                    setContent {
-                                        Recovery(error.code.name) { recreate() }
-                                    }
-                                })
-                            }
-                        }
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                if (!isDestroyed) {
-                    root.removeAllViews()
-                    view.disposeComposition()
-                    root.addView(ComposeView(this@MainActivity).apply {
-                        setContent { Recovery("Startup failed") { recreate() } }
-                    })
-                }
-            }
-        }
-    }
-
-    private var incoming: Job? = null
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        val destination = publicDestination(intent) ?: return
-        incoming?.cancel()
-        incoming = scope.launch {
-            val source = reader.path
-            if (reader.canFollowLink() && drafts.flush() && reader.path == source && reader.canFollowLink()) {
-                if (source != destination) reader.followLink(destination)
-            } else if (!isFinishing && !isDestroyed) {
-                android.widget.Toast.makeText(this@MainActivity, "Finish the current edit or action before opening this link.",
-                    android.widget.Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
-    private fun resumeReader() {
-        val client = session ?: return
-        // A failed session shows Recovery. Attaching it again would let Back wait on a closed website.
-        if (!started || foreground != null || client.failure.value != null) return
-        foreground = scope.launch {
-            reader.attach(client, this)
-            awaitCancellation()
-        }
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        outState.putBundle("reader", reader.snapshot())
-        super.onSaveInstanceState(outState)
-    }
-
-    override fun onStart() {
-        super.onStart()
-        started = true
-        resumeReader()
-    }
-
-    override fun onStop() {
-        started = false
-        foreground?.cancel()
-        foreground = null
-        reader.detach()
-        super.onStop()
-    }
-
-    override fun onDestroy() {
-        drafts.unbind()
-        scope.cancel()
-        reader.close()
-        session?.close()
-        super.onDestroy()
-    }
-}
-
-data class Feed(val label: String, val title: String, val path: String)
-val feeds = listOf(
-    Feed("Top", "Top stories", "/"), Feed("New", "New stories", "/newest"),
-    Feed("Best", "Best stories", "/best"), Feed("Ask", "Ask HN", "/ask"),
-    Feed("Show", "Show HN", "/show"), Feed("Jobs", "Jobs", "/jobs"),
-    Feed("Past", "Past stories", "/front"), Feed("Comments", "Comments", "/newcomments")
-)
-
-fun JSONObject.text(name: String): String = if (isNull(name)) "" else optString(name)
 
 class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwner: String? = null) {
     private fun recordFailure(error: Exception) {
@@ -265,39 +48,12 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     /** The kept page on screen, until live rows replace it. */
     private var displayed: Kept? = null
 
-    /** Runs for every field of a long discussion while the person waits for the next page. */
-    private fun control(key: String) = key == "voted" || key == "publicView" ||
-        key.length > 3 && key.startsWith("can") && key[3] in 'A'..'Z'
-
-    // Feed values are read-only. Copy each row, but share its text and link trees when
-    // no descendant needs filtering. A later live update replaces the entire row.
-    private fun plain(row: JSONObject): JSONObject = JSONObject().apply {
-        for (key in row.keys()) if (!control(key)) {
-            val value = row.get(key)
-            put(key, if (hasControls(value)) filtered(value) else value)
-        }
-    }
-
-    private fun hasControls(value: Any): Boolean = when (value) {
-        is JSONObject -> value.keys().asSequence().any { control(it) || hasControls(value.get(it)) }
-        is JSONArray -> (0 until value.length()).any { hasControls(value.get(it)) }
-        else -> false
-    }
-
-    private fun filtered(value: Any): Any = when (value) {
-        is JSONObject -> JSONObject().apply {
-            for (key in value.keys()) if (!control(key)) put(key, filtered(value.get(key)))
-        }
-        is JSONArray -> JSONArray().apply { for (i in 0 until value.length()) put(filtered(value.get(i))) }
-        else -> value
-    }
-
     private fun keep(): Kept? {
         val source = rows?.takeIf { it.isNotEmpty() || detail != null } ?: return null
         if (route in listOf("/hidden", "/upvoted", "/submit") || path.startsWith("@") && !searching) return null
         // Repeated visits to a page that never became live must not make it look newer.
         val saved = android.os.SystemClock.elapsedRealtime() - (previewAge ?: 0)
-        return Kept(path, known, saved, source.map(::plain), detail?.let(::plain),
+        return Kept(path, known, saved, source.map(::previewRow), detail?.let(::previewRow),
             results, more, parts, collapsed.toMap())
     }
 
@@ -411,7 +167,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             pages.clear()
         }
         storyMenu = null
-        previousResults = rows?.take(60)?.map(::plain) ?: previousResults
+        previousResults = rows?.take(60)?.map(::previewRow) ?: previousResults
         results = null
         searchPosition = LazyListState()
         search = next
@@ -937,9 +693,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     private suspend fun observe(name: String, key: String, limit: Int, update: (List<JSONObject>) -> Unit) {
         val context = if (name.startsWith("search_")) "search" else "primary"
-        val policy = if (name == "front_stories") "public" else "memory"
-        val query = Query(context, name, mapOf("feedKey" to key), policy, emptyList(), policy)
-        session.observe(query, Bounds(0, limit)) { JSONObject(it) }.use { sub ->
+        session.readerRows(context, name, key, limit).use { sub ->
             sub.states.collect { state ->
                 when (state) {
                     is FeedState.Rows -> {
@@ -1166,8 +920,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (validUser(name)) open("/user?id=" + name)
     }
 
-    private fun validUser(name: String) = name.matches(Regex("[A-Za-z0-9_-]{1,64}"))
-
     fun nextRoot() {
         val comments = visibleThread(rows ?: return, collapsed)
         val roots = comments.indices.filter { comments[it].optInt("depth") == 0 }
@@ -1252,12 +1004,5 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         }
     }
 
-    private fun nextPage(key: String, url: String?): String {
-        val page = runCatching { java.net.URI(url ?: return "") }.getOrNull() ?: return ""
-        if (page.scheme != "https" || page.rawAuthority != "news.ycombinator.com" ||
-            page.rawPath !in setOf(key.substringBefore('?'), "/news".takeIf { key == "/" })) return ""
-        val query = page.rawQuery ?: return ""
-        if (query.split('&').any { it.substringBefore('=') !in setOf("p", "next", "n", "day", "id", "site") }) return ""
-        return page.rawPath + "?" + query
-    }
+
 }

@@ -5,3 +5,8 @@ dist/
 *.sqlite3
 *.sqlite3-*
 *.pem
+.moksha/sdk/
+.gradle/
+.kotlin/
+build/
+local.properties

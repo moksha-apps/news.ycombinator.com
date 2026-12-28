@@ -1,3 +1,4 @@
+import { cli, gradle as gradleCommand, workspace } from './moksha.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -10,7 +11,7 @@ const { values } = parseArgs({ options: {
   runtime: { type: 'string' }, release: { type: 'boolean' },
 }});
 const { MOKSHA_RUNTIME_APK: runtimeApk, ANDROID_HOME: sdk, ANDROID_SERIAL: serial } = process.env;
-const cli = resolve('node_modules/@nirvanacp/cli');
+
 if (!sdk || !serial || !/^emulator-\d+$/.test(serial) || values.device !== serial ||
     values.application !== 'computer.nirvana.moksha.dev' || values.suite !== 'hn') {
   throw Error('Use the assigned emulator, Dev application, hn suite and Android SDK path.');
@@ -35,12 +36,12 @@ const runtime = modes.length === 2 ? 'all' : modes[0];
 run('npm', ['run', 'build', '--', '--runtime', runtime]);
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const expectedName = JSON.parse(readFileSync('package.json', 'utf8')).version;
-const gradle = readFileSync('android/build.gradle.kts', 'utf8');
+const gradle = readFileSync('build.gradle.kts', 'utf8');
 const expectedCode = Number(/^\s*versionCode\s*=\s*(\d+)\s*$/m.exec(gradle)?.[1]);
 if (!Number.isSafeInteger(expectedCode) || !expectedName) throw Error('Missing applet version');
 function inspect(flavor, id, buildType, artifact) {
-  const checked = hash(readFileSync('android/build/generated/services/moksha-services/library.wasm'));
-  const folder = resolve('android/build/outputs/apk', flavor, buildType);
+  const checked = hash(readFileSync('build/generated/services/moksha-services/library.wasm'));
+  const folder = resolve('build/outputs/apk', flavor, buildType);
   const metadata = JSON.parse(readFileSync(resolve(folder, 'output-metadata.json')));
   if (metadata.applicationId !== id + ({ developer: '.dev', fixture: '.fixture.dev', release: '' })[buildType] || metadata.elements.length !== 1 ||
       metadata.elements[0].versionCode !== expectedCode || metadata.elements[0].versionName !== expectedName) throw Error('Unexpected applet identity or version');
@@ -50,9 +51,9 @@ function inspect(flavor, id, buildType, artifact) {
     throw Error('The APK must include the checked service and its digest');
   if (artifact && (artifact.apk !== apk || artifact.sha256 !== hash(readFileSync(apk)) ||
       artifact.applicationId !== id || artifact.buildType !== buildType ||
-      artifact.runtimeCertificateSha256 !== (flavor === 'lite' ? process.env.MOKSHA_RUNTIME_RELEASE_SHA256 : null))) throw Error('Release report and APK differ');
+      artifact.runtimeCertificateSha256 !== (workspace || flavor === 'lite' ? process.env.MOKSHA_RUNTIME_RELEASE_SHA256 : null))) throw Error('Release report and APK differ');
 }
-const tests = [...readFileSync('android/src/androidTest/java/applet/InteractionTest.kt', 'utf8')
+const tests = [...readFileSync('src/androidTest/java/applet/InteractionTest.kt', 'utf8')
   .matchAll(/@Test\s+fun\s+(\w+)\(/g)].map(match => match[1]).sort();
 if (!tests.length) throw Error('No product interaction tests found');
 for (const mode of modes) {
@@ -71,10 +72,10 @@ for (const mode of modes) {
   let failure;
   try {
     const start = Date.now();
-    run(resolve(cli, 'android/gradlew'), ['-p', 'android', '--max-workers=2',
+    run(gradleCommand, ['-p', '.', '--max-workers=2',
       'connected' + (shared ? 'Lite' : 'Standalone') + 'FixtureAndroidTest']);
     inspect(flavor, id, 'fixture');
-    const results = 'android/build/outputs/androidTest-results/connected';
+    const results = 'build/outputs/androidTest-results/connected';
     const files = readdirSync(results, { recursive: true }).filter(name => name.endsWith('.xml') &&
       name.includes('TEST-') && statSync(resolve(results, name)).mtimeMs >= start);
     if (files.length !== 1) throw Error('Expected one fresh fixture report');
@@ -100,7 +101,7 @@ for (const mode of modes) {
 if (values.release) {
   run('npm', ['run', 'prebuild']);
   const output = execFileSync(process.execPath, [resolve(cli, 'bin/moksha.mjs'),
-    'applet', 'build', 'android', '--release', '--json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+    'applet', 'build', '.', '--release', '--json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
   const { artifacts } = JSON.parse(output).result;
   if (artifacts.length !== modes.length) throw Error('Wrong release artifact count');
   for (const mode of modes) {
