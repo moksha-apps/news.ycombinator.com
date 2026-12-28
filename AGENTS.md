@@ -17,7 +17,7 @@ The Moksha SDK and CLI come from npm and the Android libraries from Maven Centra
 ## Work by responsibility
 
 - Change screens and navigation in `android/src/main/java/applet`. Change website readers, guards and evidence in `src/page`. Keep the primary Hacker News and lazy Algolia contexts separate. The Android entry starts the page agent once.
-- Check the service pin in `tools/service.mjs` for Saved. Treat the companion checkout as a separate owner. Keep project decisions in .specs and record each change in .changelog. Preserve published artifacts byte for byte.
+- Check the service pin in `tools/service.mjs` for Saved. Treat the companion checkout as a separate owner. Preserve published artifacts byte for byte.
 - Run `npm ci` and the npm scripts at this repository root. They target android and use the installed `moksha` command. Builds need a clean companion checkout, found through MOKSHA_SERVELETS_DIR or the workspace layout. Lite developer builds and Lite device checks also need MOKSHA_RUNTIME_APK, the path of a Moksha (Dev) APK. Use [the build guide](README.md#local-build) for source checks and the assigned emulator. Use one provider for routine changes and both for distribution changes and releases. Exercise votes, moderation, submission and sign-out only on controlled fixtures.
 - When inside a platform workspace, also follow its device and branch rules. Keep verification separate from publication. Report the revision, provider, evidence and gaps. Treat archived comparisons and past decisions as history.
 
@@ -31,6 +31,10 @@ Use the matching platform checkout's AGENTS.md and .agents/skills/moksha-release
 2. Report the actual revisions, IDs, versions and gaps. Resolve failures first. Always ask the developer to run the final commands personally in Terminal from the platform root. Substitute their real reference directory in the setup command. On first use provide `npm run release:private -- setup "$HN_CHECKOUT" "$REFERENCES" HN`. For each release provide `npm run release:private`.
 3. Stop before setup and signing. Never execute these commands, read release keys, signing settings or Keychain, enter confirmations, publish, or arrange for another tool to do so. Even developer approval in chat does not delegate the final action. Ask only for the finished archive directory.
 4. Verify the archive checksums, manifests, both signed applet identities, the Moksha certificate pinned in Lite and embedded bookmarks digest. Obtain separate device approvals before any phone changes. Report unresolved performance or upgrade checks. A signed archive alone does not approve release or installation.
+
+## Applet commits
+
+For every applet commit follow `skills/mstack-commit/SKILL.md` in the selected MStack guide. For a standalone checkout see the [shared commit skill](https://github.com/nirvanacp/mstack/blob/b239d5b85543328c68567f7d34f4dfd35c94af77/skills/mstack-commit/SKILL.md). The detailed commit body replaces new changelog files. Keep earlier records as history.
 
 ## Working agreements
 

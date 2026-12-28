@@ -108,7 +108,7 @@ This is today's `StorySnapshot` with `v` and `kind` added. The bookmark's `url` 
    - Add a filled bookmark icon to the applet's icon set if it has only the outline.
    - States stay different from one another: skeleton while loading, "Nothing saved yet" for an empty library, "No stories in this folder", "No results", and a retry row for a failure.
 
-4. **Records.** Update `.specs/current.md` (service, servelet, namespace, labels, limits), `README.md` (operator setup: clone `moksha-apps/servelet.generic-bookmarks` as the servelets directory, or set `MOKSHA_SERVELETS_DIR`), write `.specs/verification-shared-bookmarks.md` and the change record in `.changelog/`.
+4. **Records.** Update `.specs/current.md` (service, servelet, namespace, labels, limits), `README.md` (operator setup: clone `moksha-apps/servelet.generic-bookmarks` as the servelets directory, or set `MOKSHA_SERVELETS_DIR`), write `.specs/verification-shared-bookmarks.md` and follow the [applet commit instructions](../AGENTS.md#applet-commits) for the change record.
 
 5. **Verify** on the emulator, then commit.
 

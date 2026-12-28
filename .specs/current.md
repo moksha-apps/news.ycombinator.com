@@ -28,4 +28,4 @@ On Back, the applet can show a previously read page at its old position while it
 
 Run [source and device checks](../README.md#local-build) for the affected journeys. Distinguish a source check, a controlled fixture, a live public read and a signed upgrade. Use controlled pages for all writes. Include a changed account, interrupted action, offline refresh and large text where applicable.
 
-The [comparison ledger](acceptance.archive.md#native-migration-acceptance) preserves case IDs, observations and open comparisons. Use its original evidence for historical comparisons only. New decisions belong in [decisions](decisions.md). Record results and remaining gaps in .changelog. Do not change published artifacts or generated kit files by hand.
+The [comparison ledger](acceptance.archive.md#native-migration-acceptance) preserves case IDs, observations and open comparisons. Use its original evidence for historical comparisons only. New decisions belong in [decisions](decisions.md). Follow the [applet commit instructions](../AGENTS.md#applet-commits) for the change record. Do not change published artifacts or generated kit files by hand.
