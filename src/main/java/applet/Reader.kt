@@ -149,6 +149,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         editing = story
         open("@save")
     }
+    internal var sharedPost by mutableStateOf<SharedPost?>(null)
     var home = "/"
     private class Visit(val page: Int, val position: LazyListState, var kept: Kept? = null)
     private val pages = mutableListOf<Visit>()
@@ -156,6 +157,13 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     var previousResults by mutableStateOf<List<JSONObject>>(emptyList())
         private set
+
+    fun findStories(query: String) {
+        search = Search(query.take(200), prefix = false)
+        pages.clear()
+        searchPosition = LazyListState()
+        open("@search")
+    }
 
     fun searchFor(next: Search, push: Boolean = false) {
         if (!searching || next == search) return
@@ -322,7 +330,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     internal fun canFollowLink() = !inWebsite && !actions.busy && actions.decision == null &&
         actions.review == null && actions.prepared.isEmpty() && actions.failedReply.isEmpty() &&
-        path != "/submit" && !path.startsWith("@reply:")
+        path !in listOf("/submit", "@post") && !path.startsWith("@reply:")
 
     internal fun followLink(destination: String) {
         storyMenu = null
@@ -453,7 +461,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         accountWatch = scope.launch {
             val query = Query("primary", "session", emptyMap(), "memory", emptyList(), "memory")
             try {
-                session.observe(query, Bounds(0, 1)) { JSONObject(it) }.use { subscription ->
+                session.observeObjects(query, Bounds(0, 1)).use { subscription ->
                     subscription.states.collect { state ->
                         signedOut = false
                         // A failed watch will never produce another account. Close it
@@ -587,6 +595,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         prepare()
         resumeArticle(-1)
         if (next != path) {
+            if (path == "@post") sharedPost = null
             form = null
             collapsed.clear()
             parts = 1
@@ -905,7 +914,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         }
                     }
                     val feed = when {
-                        route in listOf("/newcomments", "/threads") -> "list_comments"
+                        route in listOf("/newcomments", "/threads", "/bestcomments", "/noobcomments") -> "list_comments"
                         feeds.any { it.path == key } -> "front_stories"
                         else -> "list_stories"
                     }

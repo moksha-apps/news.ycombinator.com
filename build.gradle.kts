@@ -13,6 +13,7 @@ android {
         versionCode = 2
         versionName = "0.7.2"
         minSdk = 26
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         targetSdk = 37
         manifestPlaceholders["labelSuffix"] = ""
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -22,12 +23,13 @@ android {
         create("standalone") { dimension = "runtime" }
         create("lite") { dimension = "runtime"; applicationIdSuffix = ".lite" }
     }
-    for (variant in listOf("liteDeveloper", "liteFixture", "liteRelease")) {
-        val channel = if (variant == "liteRelease") "Release" else "Developer"
-        sourceSets.maybeCreate(variant).assets.srcDir("build/generated/moksha/lite${channel}Assets")
-        // The fixture build also uses Moksha (Dev), so it needs the same badge colours.
-        if (variant == "liteFixture") sourceSets.getByName(variant).res.srcDir("src/liteDeveloper/res")
+    for (variant in listOf("standaloneDeveloper", "standaloneRelease", "liteDeveloper", "liteRelease")) {
+        sourceSets.maybeCreate(variant).assets.srcDir("build/generated/moksha/${variant}Assets")
     }
+    for (flavor in listOf("standalone", "lite")) {
+        sourceSets.maybeCreate("${flavor}Fixture").assets.srcDir("build/generated/moksha/${flavor}DeveloperAssets")
+    }
+    sourceSets.getByName("liteFixture").res.srcDir("src/liteDeveloper/res")
     testBuildType = "fixture"
     buildTypes {
         create("fixture") {

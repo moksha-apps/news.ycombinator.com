@@ -38,3 +38,19 @@ internal fun nextPage(key: String, url: String?): String {
     if (query.split('&').any { it.substringBefore('=') !in setOf("p", "next", "n", "day", "id", "site") }) return ""
     return page.rawPath + "?" + query
 }
+
+internal data class SharedPost(val url: String, val title: String)
+
+internal fun sharedPost(intent: Intent): SharedPost? {
+    if (intent.action != Intent.ACTION_SEND || intent.type != "text/plain") return null
+    val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.length <= 4096 } ?: return null
+    val link = text.split(Regex("\\s+")).firstOrNull {
+        it.length <= 2048 && runCatching {
+            val uri = java.net.URI(it)
+            uri.scheme in setOf("http", "https") && uri.host != null && uri.rawUserInfo == null
+        }.getOrDefault(false)
+    } ?: return null
+    val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.take(256)?.trim().orEmpty()
+    val title = subject.ifBlank { text.substringBefore(link).trim() }.lineSequence().first().take(80)
+    return SharedPost(link, title)
+}

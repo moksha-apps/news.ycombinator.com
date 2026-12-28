@@ -1,6 +1,8 @@
 package applet
 
 import android.os.Bundle
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBarsPadding
 import android.content.Intent
 import android.widget.FrameLayout
 import android.view.View
@@ -29,11 +31,15 @@ open class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val restored = savedInstanceState?.getBundle("reader")
-        if (restored != null) reader.restore(restored)
-        else publicDestination(intent)?.let { reader.startAt(it) }
         val settings = Appearance(getSharedPreferences("appearance", MODE_PRIVATE))
-        val nightMode = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
-        val palette = settings.palette(nightMode == android.content.res.Configuration.UI_MODE_NIGHT_YES)
+        if (restored != null) reader.restore(restored)
+        else {
+            reader.home = settings.openingList
+            reader.sharedPost = sharedPost(intent)
+            val destination = if (reader.sharedPost != null) "@post" else publicDestination(intent) ?: reader.home
+            if (destination != "/") reader.startAt(destination)
+        }
+        val palette = settings.palette
         val background = palette.paper.toArgb()
         val bars = if (palette.dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
         enableEdgeToEdge(bars, bars)
@@ -58,6 +64,17 @@ open class MainActivity : ComponentActivity() {
             primary.addView(view)
             primary.addView(View(this).apply { isClickable = true })
         }
+        val startupSettings = ComposeView(this).apply {
+            setContent {
+                Themed(palette) {
+                    androidx.compose.foundation.layout.Box(
+                        androidx.compose.ui.Modifier.fillMaxWidth().statusBarsPadding(),
+                        contentAlignment = androidx.compose.ui.Alignment.TopEnd
+                    ) { BrowserSettingsButton() }
+                }
+            }
+        }
+        root.addView(startupSettings, FrameLayout.LayoutParams(-1, -2))
         var results: View? = null
         reader.turn = { move -> root.turn(move, results?.takeIf { reader.searching && !reader.lent } ?: view) }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -109,6 +126,7 @@ open class MainActivity : ComponentActivity() {
                     }
                     reader.raise(searching)
                 }
+                root.removeView(startupSettings)
                 resumeReader()
                 opened.failure.collect { error ->
                     if (error != null && !isDestroyed) {
@@ -121,7 +139,7 @@ open class MainActivity : ComponentActivity() {
                                 view.disposeComposition()
                                 root.addView(ComposeView(this@MainActivity).apply {
                                     setContent {
-                                        Recovery(error.code.name) { recreate() }
+                                        Themed(settings.palette) { Recovery(error.code.name) { recreate() } }
                                     }
                                 })
                             }
@@ -135,7 +153,7 @@ open class MainActivity : ComponentActivity() {
                     root.removeAllViews()
                     view.disposeComposition()
                     root.addView(ComposeView(this@MainActivity).apply {
-                        setContent { Recovery("Startup failed") { recreate() } }
+                        setContent { Themed(settings.palette) { Recovery("Startup failed") { recreate() } } }
                     })
                 }
             }
@@ -146,11 +164,13 @@ open class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val destination = publicDestination(intent) ?: return
+        val shared = sharedPost(intent)
+        val destination = if (shared != null) "@post" else publicDestination(intent) ?: return
         incoming?.cancel()
         incoming = scope.launch {
             val source = reader.path
             if (reader.canFollowLink() && drafts.flush() && reader.path == source && reader.canFollowLink()) {
+                reader.sharedPost = shared
                 if (source != destination) reader.followLink(destination)
             } else if (!isFinishing && !isDestroyed) {
                 android.widget.Toast.makeText(this@MainActivity, "Finish the current edit or action before opening this link.",

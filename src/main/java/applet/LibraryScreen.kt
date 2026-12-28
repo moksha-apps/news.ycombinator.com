@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -45,6 +46,9 @@ fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMenu = nul
         Entry("Share article", symbol = "Share") { close(); share(context, article) }
         Entry("Copy article link", symbol = "Copy") { copy("article", article) }
     }
+    val domain = row.text("domain")
+    if (domain.matches(Regex("[A-Za-z0-9.-]{1,253}"))) Entry("More from $domain") { close(); reader.open("/from?site=$domain") }
+    if (article != null) Entry("Previous discussions") { close(); reader.findStories(article) }
     Entry("Share discussion", symbol = "Share") { close(); share(context, link) }
     Entry("Copy discussion link", symbol = "Copy") { copy("discussion", link) }
 }
@@ -61,6 +65,7 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
     var entry by remember { mutableStateOf<JSONObject?>(null) }
     var note by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(emptySet<String>()) }
+    var folderColor by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf<JSONObject?>(null) }
     var name by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf(false) }
@@ -91,7 +96,7 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
             library.load()
             if (editing) {
                 entry = library.find(requireNotNull(story).getString("id"))
-                note = entry?.text("note").orEmpty()
+                note = entry?.savedNote().orEmpty()
                 selected = entry?.folderIds().orEmpty()
             }
             loaded = true
@@ -131,7 +136,12 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
                     if (error.isEmpty()) Loading { BoneShape(400.dp, 48.dp, shape = RoundedCornerShape(14.dp)); repeat(3) { EntryBones() } }
                     return@Column
                 }
-                Column { Heading("Note"); Input(note, "Add a note", Modifier.fillMaxWidth(), "Edit") { note = it } }
+                Column {
+                    val length = note.codePointCount(0, note.length)
+                    Heading("Note")
+                    Input(note, "Add a note", Modifier.fillMaxWidth(), "Edit") { note = it }
+                    Label("$length of $NOTE_LIMIT", color = if (length > NOTE_LIMIT) accent else muted)
+                }
                 Column {
                     Heading("Folders")
                     if (library.folders.isNotEmpty()) Group(modifier = Modifier.padding(bottom = 12.dp)) {
@@ -140,7 +150,7 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
                             Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).toggleable(id in selected, role = Role.Checkbox) {
                                 selected = if (id in selected) selected - id else selected + id
                             }.padding(horizontal = Gutter), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                                Symbol("Folder", if (id in selected) accent else muted, 20, id in selected)
+                                Symbol("Folder", folderColors[f.text("color")] ?: if (id in selected) accent else muted, 20, id in selected)
                                 Label(f.text("name"), Modifier.weight(1f), 16)
                                 if (id in selected) Symbol("Check", accent, 20)
                             }
@@ -149,14 +159,13 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
                     NewFolder(name, { name = it }) {
                         change {
                             val title = name.trim()
-                            library.folder(null, title)
-                            selected += library.folders.first { it.text("name") == title }.getString("id")
+                            selected += library.folder(null, title)
                             name = ""
                         }
                     }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Action("Save", Modifier.fillMaxWidth(), Tone.MAIN) { change { library.save(story, entry, note, selected); reader.back() } }
+                    Action("Save", Modifier.fillMaxWidth(), Tone.MAIN, enabled = !busy && note.codePointCount(0, note.length) <= NOTE_LIMIT) { change { library.save(story, entry, note, selected); reader.back() } }
                     if (entry != null) Action("Remove bookmark", Modifier.fillMaxWidth(), Tone.DANGER) {
                         change { library.remove(requireNotNull(entry)); reader.back() }
                     }
@@ -190,7 +199,7 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
                             val row = remember(record) { runCatching { record.story() }.getOrNull() }
                             val names = record.folderIds().let { ids -> library.folders.filter { it.text("id") in ids }.map { it.text("name") } }
                             Box(Modifier.animateItem()) {
-                                if (row != null) Story(row, reader, listOf(names.joinToString(", "), record.text("note"))
+                                if (row != null) Story(row, reader, listOf(names.joinToString(", "), record.savedNote())
                                     .filter { it.isNotBlank() }.joinToString(" · ")) { change { library.remove(record); library.list() } }
                                 else Label("Unsupported bookmark", Modifier.padding(Gutter), color = muted)
                             }
@@ -210,7 +219,7 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
                     for (item in library.folders) {
                         val count = library.counts.optInt(item.text("id"), item.optInt("count"))
                         Entry(item.text("name"), "$count " + if (count == 1) "story" else "stories", "Folder", arrow = true) {
-                            folder = item; name = item.text("name"); deleting = false
+                            folder = item; name = item.text("name"); folderColor = item.text("color"); deleting = false
                         }
                     }
                 }
@@ -222,15 +231,22 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
         SheetTitle(item.text("name"))
         Column(Modifier.padding(horizontal = Gutter), Arrangement.spacedBy(12.dp)) {
             if (deleting) Label("Delete this folder? Its stories stay in Saved.")
-            else Input(name, "Folder name", Modifier.fillMaxWidth(), "Folder") { name = it }
+            else {
+                Input(name, "Folder name", Modifier.fillMaxWidth(), "Folder") { name = it }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(folderColors.keys.toList()) { choice ->
+                        Chip(choice.replaceFirstChar { it.titlecase() }, folderColor == choice) { folderColor = choice }
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (deleting) {
                     Action("Keep", Modifier.weight(1f)) { deleting = false }
                     Action("Confirm delete", Modifier.weight(1f), Tone.MAIN) { change { library.folder(item, null); close() } }
                 } else {
                     Action("Delete", Modifier.weight(1f), Tone.DANGER) { deleting = true }
-                    Action("Rename", Modifier.weight(1f), Tone.MAIN, enabled = name.isNotBlank() && name.trim() != item.text("name")) {
-                        change { library.folder(item, name.trim()); close() }
+                    Action("Save changes", Modifier.weight(1f), Tone.MAIN, enabled = name.isNotBlank() && (name.trim() != item.text("name") || folderColor != item.text("color"))) {
+                        change { library.folder(item, name.trim(), folderColor); close() }
                     }
                 }
             }
@@ -253,3 +269,8 @@ private fun EntryBones() {
         Bone(.45f, size = 16)
     }
 }
+
+private val folderColors = mapOf(
+    "red" to Color(0xffc64345), "orange" to Color(0xffb85d20), "yellow" to Color(0xffa57a15),
+    "green" to Color(0xff36865c), "blue" to Color(0xff3976bf), "purple" to Color(0xff9058b3)
+)

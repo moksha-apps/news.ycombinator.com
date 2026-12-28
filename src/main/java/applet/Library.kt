@@ -93,15 +93,24 @@ class Library {
         request("GET", "/bookmarks/" + Uri.encode(id), optional = true)
     }
 
-    suspend fun folder(old: JSONObject?, name: String?) = gate.withLock {
+    suspend fun folder(old: JSONObject?, name: String?, color: String = old?.text("color").orEmpty()) = gate.withLock {
         val path = "/folders"
+        val clean = name?.trim()?.replace(Regex("\\s+"), " ")
+        if (clean != null) {
+            if (clean.isBlank() || clean.codePointCount(0, clean.length) > 80)
+                throw LibraryError("Choose a name between 1 and 80 characters.")
+            if (folders.any { it.text("id") != old?.text("id") && it.text("name").equals(clean, ignoreCase = true) })
+                throw LibraryError("A folder already has this name.")
+        }
+        val id = old?.getString("id") ?: UUID.randomUUID().toString()
         when {
-            old == null -> request("POST", path, JSONObject().put("name", name).put("id", UUID.randomUUID().toString()))
+            old == null -> request("POST", path, JSONObject().put("name", clean).put("color", color).put("id", id))
             name == null -> request("DELETE", path + "/" + Uri.encode(old.getString("id")) + "?revision=" + old.getLong("revision"))
             else -> request("PUT", path + "/" + Uri.encode(old.getString("id")), JSONObject()
-                .put("name", name).put("color", old.text("color")).put("revision", old.getLong("revision")))
+                .put("name", clean).put("color", color).put("revision", old.getLong("revision")))
         }
         refresh()
+        id
     }
 
     suspend fun remove(entry: JSONObject) = gate.withLock {
@@ -121,9 +130,16 @@ class Library {
             .put("kind", "hn.story").put("v", 1).put("itemId", id).put("discussionUrl", discussion)
             .put("articleUrl", story.opt("articleUrl") ?: JSONObject.NULL).put("submitter", story.opt("submitter") ?: JSONObject.NULL)
             .put("title", story.getString("title")).put("truncated", false).put("capturedAtMs", System.currentTimeMillis())
-        val body = JSONObject().put("url", discussion).put("snapshot", snapshot)
-            .put("searchText", snapshot.text("title") + " " + snapshot.text("submitter") + " " + snapshot.text("articleUrl"))
-            .put("folderIds", JSONArray(folderIds.toList())).put("note", note)
+        val length = note.codePointCount(0, note.length)
+        if (length > NOTE_LIMIT) throw LibraryError("Shorten your note to $NOTE_LIMIT characters.")
+        // Older records use the service note field. Keep larger notes in the same atomic snapshot.
+        val extended = length > 280
+        val updated = JSONObject(snapshot.toString()).put("longNote", if (extended) note else null)
+        val metadata = listOf("title", "submitter", "articleUrl").joinToString(" ") { updated.text(it) }
+        val searchable = if (extended) "$note $metadata" else metadata
+        val body = JSONObject().put("url", discussion).put("snapshot", updated)
+            .put("searchText", searchable.utf8Prefix(4096))
+            .put("folderIds", JSONArray(folderIds.toList())).put("note", if (extended) "" else note)
             .put("revision", previous?.getLong("revision") ?: JSONObject.NULL)
         if (restore != null) body.put("savedAtMs", restore.getLong("savedAtMs"))
         request("PUT", "/bookmarks/" + id, body)
@@ -135,7 +151,7 @@ class Library {
     suspend fun undo() {
         val old = removed ?: return
         val valid = folders.map { it.text("id") }.toSet()
-        save(old.story(), null, old.text("note"), old.folderIds().intersect(valid), old)
+        save(old.story(), null, old.savedNote(), old.folderIds().intersect(valid), old)
     }
 }
 
@@ -144,6 +160,7 @@ fun JSONObject.story(): JSONObject {
     val snapshot = getJSONObject("snapshot")
     require(snapshot.text("kind") == "hn.story" && snapshot.optInt("v") == 1 && snapshot.text("itemId") == text("itemId"))
     val story = JSONObject(snapshot.toString()).put("id", getString("itemId"))
+    story.remove("longNote")
     // Snapshots keep the link but not its domain.
     if (story.text("domain").isEmpty()) runCatching { java.net.URI(story.text("articleUrl")).host }.getOrNull()
         ?.let { story.put("domain", it.removePrefix("www.")) }
@@ -151,3 +168,16 @@ fun JSONObject.story(): JSONObject {
 }
 
 class LibraryError(message: String) : Exception(message)
+
+internal const val NOTE_LIMIT = 1000
+
+internal fun JSONObject.savedNote(): String =
+    optJSONObject("snapshot")?.text("longNote")?.takeIf { it.isNotEmpty() } ?: text("note")
+
+private fun String.utf8Prefix(limit: Int): String {
+    val bytes = toByteArray()
+    if (bytes.size <= limit) return this
+    var end = limit
+    while (end > 0 && (bytes[end].toInt() and 0xc0) == 0x80) end--
+    return String(bytes, 0, end, Charsets.UTF_8)
+}

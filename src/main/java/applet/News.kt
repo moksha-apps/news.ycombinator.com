@@ -65,6 +65,8 @@ fun News(reader: Reader, settings: Appearance) {
     StoryMenu(reader)
     Sheet(if (reader.options) reader else null, { reader.options = false }) {
         SheetTitle(reader.screenTitle())
+        if (reader.route == "/show") Entry("Show HN guidelines") { reader.options = false; reader.site("/showhn.html") }
+        if (reader.route == "/jobs") Entry("Who is hiring?") { reader.open("/submitted?id=whoishiring") }
         Entry("Refresh", symbol = "Refresh") { reader.refresh() }
         Entry("View website", symbol = "Website") { reader.options = false; reader.site() }
         Entry("Settings", symbol = "Settings") { reader.open("@settings") }
@@ -73,7 +75,6 @@ fun News(reader: Reader, settings: Appearance) {
 
 @Composable
 private fun Header(reader: Reader) {
-    // Only the old floating launcher needs space above the toolbar.
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         if (reader.pushed || reader.reading) {
             Spacer(Modifier.width(4.dp))
@@ -87,6 +88,7 @@ private fun Header(reader: Reader) {
             val minutes = (reader.previewAge ?: 0) / 60000
             if (minutes > 0) Label("Saved " + (if (minutes < 60) "${minutes}m" else "${minutes / 60}h") + " ago", size = 12, color = muted)
         }
+        if (!reader.pushed) BrowserSettingsButton()
         if (!reader.pushed && !reader.path.startsWith("@") && !reader.reading) IconAction("Post") { reader.open("@post") }
         if (!reader.reading && reader.path != "/submit" && (!reader.path.startsWith("@") || reader.searching))
             IconAction("Options", if (reader.route == "/item") "Page options" else "Feed options") { reader.options = true }
@@ -95,13 +97,16 @@ private fun Header(reader: Reader) {
 
 @Composable
 private fun Feeds(reader: Reader) {
+    var directory by remember { mutableStateOf(false) }
+    if (directory) StoryDirectory(reader) { directory = false }
     val state = rememberLazyListState(feeds.indexOf(reader.chosen).coerceAtLeast(0).let { if (it > 2) it - 1 else 0 })
     LazyRow(Modifier.fillMaxWidth().padding(vertical = 4.dp), state, PaddingValues(horizontal = Gutter),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(feeds, key = { it.path }) { feed ->
+        items(feeds.take(6), key = { it.path }) { feed ->
             val active = reader.chosen == feed
             Chip(feed.label, active) { if (!active) reader.open(feed.path, false) }
         }
+        item { Chip("More lists", menu = true, role = Role.Button) { directory = true } }
     }
 }
 
@@ -459,9 +464,16 @@ internal fun Story(row: JSONObject, reader: Reader, note: String = "", remove: (
 }
 
 @Composable
+internal fun BrowserSettingsButton() {
+    val activity = LocalContext.current as? android.app.Activity ?: return
+    IconAction("Settings", "Moksha Settings") { computer.nirvana.moksha.runtime.MokshaSettings.show(activity) }
+}
+
+@Composable
 fun Recovery(reason: String, retry: () -> Unit) {
     Column(Modifier.fillMaxSize().background(paper).safeDrawingPadding(), Arrangement.Center) {
         Empty("Refresh", "Connection interrupted", "Couldn’t keep the page open ($reason).") {
+            BrowserSettingsButton()
             Action("Reopen Hacker News", tone = Tone.MAIN, action = retry)
         }
     }

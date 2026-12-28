@@ -3,7 +3,7 @@ package applet
 import android.app.Activity
 import android.content.SharedPreferences
 import androidx.compose.ui.platform.LocalContext
-import computer.nirvana.moksha.runtime.DebugControls
+import computer.nirvana.moksha.runtime.MokshaSettings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -24,29 +24,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 
 private val light = Palette(false, 0xfff8f6f2, 0xffffffff, 0xffefece6, 0xff1c1b18, 0xff656159, 0xffe8e2d7, 0xffc53f05)
-private val solar = Palette(false, 0xfffdf6e3, 0xfffffbf0, 0xffeee8d5, 0xff073642, 0xff4f666d, 0xffe0d9c3, 0xffb5410f)
-private val night = Palette(true, 0xff002b36, 0xff073642, 0xff0b3d4a, 0xffeee8d5, 0xff9fadad, 0xff164855, 0xfff08a55)
+private val moksha = Palette(false, 0xfffbf7ef, 0xffffffff, 0xfff1e8da, 0xff1e1419, 0xff65585e, 0x1f3c1828, 0xff5e1a14)
 private val black = Palette(true, 0xff000000, 0xff000000, 0xff1c1d21, 0xfff3f4f6, 0xffa3a7b0, 0xff2a2c31, 0xffff6600)
-private val dim = Palette(true, 0xff18212b, 0xff1d2935, 0xff304052, 0xffeff3f7, 0xffb6c3d0, 0xff394b5b, 0xffff8955)
+private val themes = linkedMapOf("Moksha theme" to moksha, "Classic Light" to light, "Classic Dark" to black)
 internal val readingScale = staticCompositionLocalOf { 1f }
 class Appearance(private val prefs: SharedPreferences) {
-    var theme by mutableStateOf(prefs.getString("theme", "Light") ?: "Light")
-    var mode by mutableStateOf(prefs.getString("mode", "Auto") ?: "Auto")
+    var theme by mutableStateOf(when (val saved = prefs.getString("theme", null)) {
+        "Light" -> "Classic Light"
+        "Lights out", "Dimmed" -> "Classic Dark"
+        else -> saved?.takeIf { it in themes } ?: "Moksha theme"
+    })
+    var openingList by mutableStateOf(prefs.getString("openingList", "/")?.takeIf { path -> feeds.any { it.path == path } } ?: "/")
     var size by mutableStateOf(prefs.getString("size", "Default") ?: "Default")
     fun persist() {
-        prefs.edit().putString("theme", theme).putString("mode", mode).putString("size", size).apply()
+        prefs.edit().putString("theme", theme).putString("openingList", openingList).putString("size", size).apply()
     }
-    internal fun palette(dark: Boolean) = when (theme) {
-        "Solarized" -> if (mode == "Dark" || mode == "Auto" && dark) night else solar
-        "Lights out" -> black
-        "Dimmed" -> dim
-        else -> light
-    }
+    internal val palette get() = themes.getValue(theme)
 }
 
 @Composable
 internal fun ComponentActivity.ThemedNews(reader: Reader, settings: Appearance) {
-    val palette = settings.palette(isSystemInDarkTheme())
+    val palette = settings.palette
     val scale = when (settings.size) { "Large" -> 1.2f; "Small" -> 0.9f; else -> 1f }
     LaunchedEffect(palette) {
         val bars = if (palette.dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
@@ -84,33 +82,26 @@ fun Personal(reader: Reader, settings: Appearance, end: Dp) {
 
 @Composable
 private fun Settings(settings: Appearance) {
-    val dark = isSystemInDarkTheme()
-    val previews = listOf("Light" to light,
-        "Solarized" to if (settings.mode == "Dark" || settings.mode == "Auto" && dark) night else solar,
-        "Lights out" to black, "Dimmed" to dim)
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Heading("Theme")
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            for (pair in previews.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                for ((name, preview) in pair) Swatch(name, preview, name == settings.theme, Modifier.weight(1f)) {
-                    settings.theme = name
-                    settings.persist()
-                }
+        for ((name, preview) in themes) {
+            Swatch(name, preview, name == settings.theme, Modifier.fillMaxWidth()) {
+                settings.theme = name
+                settings.persist()
             }
         }
-        AnimatedVisibility(settings.theme == "Solarized", enter = expandVertically(Motion.quick()) + fadeIn(Motion.quick()),
-            exit = shrinkVertically(Motion.quick()) + fadeOut(Motion.quick())) {
-            Column(Modifier.padding(top = 24.dp)) {
-                Heading("Solarized appearance")
-                Segments(listOf("Auto", "Light", "Dark"), settings.mode) { settings.mode = it; settings.persist() }
-            }
+    }
+    Group("Opening list") {
+        for (feed in feeds) Entry(feed.title, chosen = feed.path == settings.openingList) {
+            settings.openingList = feed.path
+            settings.persist()
         }
     }
     val activity = LocalContext.current as? Activity
     if (activity != null) {
-        Group("Accessibility") {
-            Entry("App shortcuts", symbol = "Settings", arrow = true) {
-                DebugControls.showSettings(activity)
+        Group("Browser and diagnostics") {
+            Entry("Moksha Settings", symbol = "Settings", arrow = true) {
+                MokshaSettings.show(activity)
             }
         }
     }

@@ -86,6 +86,17 @@ fun Composer(reader: Reader, end: Dp) {
                 val text = editor.value.text("text")
                 val encoded = editor.value.toString()
                 val saved = editor.saved
+                if (post) reader.sharedPost?.let { shared ->
+                    Group("Shared link") {
+                        Label(shared.url, Modifier.padding(Gutter), lines = 3)
+                        Entry(if (url.isBlank()) "Use this link" else "Replace draft link") {
+                            editor.edit("url", shared.url)
+                            if (title.isBlank() && shared.title.isNotBlank()) editor.edit("title", shared.title)
+                            reader.sharedPost = null
+                        }
+                        Entry("Dismiss") { reader.sharedPost = null }
+                    }
+                }
                 if (!post) ReplyContext(reader.detail?.optJSONObject("head"), parent)
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
                     Label(if (guest) "Guest draft on this device" else "Writing as $owner", Modifier.weight(1f), 13, muted)
@@ -113,6 +124,12 @@ fun Composer(reader: Reader, end: Dp) {
                     uri.scheme in listOf("https", "http") && uri.host != null && uri.userInfo == null
                 }.getOrDefault(false)
                 if (!validUrl) Label("Enter an http or https URL.", size = 14, color = accent)
+                if (post) {
+                    if (url.isNotBlank() && validUrl) Entry("Check previous submissions") {
+                        reader.findStories(url.trim())
+                    }
+                    Entry("Submission guidelines") { reader.open("/newsguidelines.html") }
+                }
                 val live = reader.form?.takeIf { it.text("owner") == owner }
                 val identical = live != null && title.isNotBlank() && live.text("title") == title &&
                     live.text("url") == url && live.text("text") == text

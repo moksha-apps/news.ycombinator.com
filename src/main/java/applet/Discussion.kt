@@ -29,7 +29,8 @@ import org.json.JSONObject
 fun Reader.screenTitle() = chosen?.title ?: when {
     path == "/submit" || path == "@post" -> "Post"
     path.startsWith("@reply:") -> "Reply"
-    path == "@me" -> "Me"
+    path == "@me" -> "You"
+    route in extraLists -> extraLists.getValue(route)
     path == "@settings" -> "Settings"
     path == "@save" -> "Save story"
     path == "@saved" -> "Saved"
@@ -51,7 +52,7 @@ internal fun nativeList(url: java.net.URI): String? {
         return if (query?.matches(Regex("id=[A-Za-z0-9_-]{1,64}")) == true) "$path?$query" else null
     }
     if (path == "/from") return if (query?.matches(Regex("site=[A-Za-z0-9.-]{1,253}")) == true) "$path?$query" else null
-    if (feeds.none { it.path == path } && path !in listOf("/news", "/shownew", "/asknew", "/active")) return null
+    if (feeds.none { it.path == path } && path !in extraLists && path != "/news") return null
     if (query == null) return path
     if (!query.split('&').all { it.matches(Regex("(p|next|n)=[0-9]{1,20}|day=[0-9]{4}-[0-9]{2}-[0-9]{2}")) }) return null
     return "$path?$query"
