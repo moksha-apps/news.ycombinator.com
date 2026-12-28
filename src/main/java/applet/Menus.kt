@@ -20,6 +20,13 @@ internal fun Overlays(reader: Reader) {
     OrderSheet(reader)
     ShareSheet(reader)
     AccountSheet(reader)
+    SavedSheets(reader)
+    val activity = LocalContext.current as? MainActivity
+    LaunchedEffect(activity?.files?.result) {
+        val chosen = activity?.files?.result ?: return@LaunchedEffect
+        activity.files.result = null
+        reader.savedFiles.take(chosen, activity.contentResolver)
+    }
     Asking(reader.asking) { reader.asking = null }
 }
 

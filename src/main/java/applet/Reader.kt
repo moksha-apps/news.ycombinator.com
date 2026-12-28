@@ -188,32 +188,15 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     internal var browse: (String) -> Unit = {}
     private var firstTextPost = false
     var storyMenu by mutableStateOf<JSONObject?>(null)
-    var editing by mutableStateOf<JSONObject?>(null)
-    /** Saves at once. A story that is already saved opens its bookmark instead. */
-    fun keep(story: JSONObject) {
-        if (preferences?.prompt == true || story.text("id") in library.ids) return save(story)
-        storyMenu = null
-        active?.launch {
-            try {
-                library.load()
-                if (story.text("id") !in library.ids) library.save(story, null, "", defaultFolders())
-                say("Saved", "Add to category") { save(story) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                say("Couldn’t save this story. Try again.")
-            }
-        }
-    }
+    internal val shelf = Shelf(this)
+    internal val savedFiles = SavedFiles(this)
+    /** Saves at once. A story that is already saved opens its categories instead. */
+    fun keep(story: JSONObject) { storyMenu = null; shelf.keep(story) }
+    /** Asks which categories a story goes to. */
+    fun save(story: JSONObject) { storyMenu = null; shelf.choose(story) }
     internal fun defaultFolders() = library.folders.map { it.text("id") }
         .filter { it == preferences?.defaultFolder }.toSet()
 
-    fun save(story: JSONObject) {
-        storyMenu = null
-        said = null
-        editing = story
-        open("@save")
-    }
     internal var sharedPost by mutableStateOf<SharedPost?>(null)
     var home = "/"
     private class Visit(val page: Int, val position: LazyListState, var kept: Kept? = null)
@@ -455,7 +438,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private fun restorable(key: String) = when (key.substringBefore('?')) {
         "/hidden", "/upvoted" -> "@me"
         "/submit" -> "@post"
-        "@save" -> "@saved"
         else -> key
     }
 
@@ -706,6 +688,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     /** True while Back would turn to the page before this one, so a gesture may show it. */
     val canPeel get() = website == null && actions.decision == null && storyMenu == null && !options && !(threadFilter.open && route == "/item") &&
+        shelf.ticked == null &&
         (reading || searching && pages.isNotEmpty() || pushed)
 
     fun back(): Boolean {
@@ -719,6 +702,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         }
         else if (actions.decision != null) actions.decision = null
         else if (storyMenu != null) storyMenu = null
+        else if (shelf.ticked != null) shelf.ticked = null
         else if (options) options = false
         else if (threadFilter.open && route == "/item" && !threadFilter.jobs) threadFilter.closeSearch()
         else if (reading) closeArticle()
@@ -770,6 +754,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (!push && history.isEmpty() && returning == null) returning = lists[next]
         resumeArticle(-1)
         if (next != path) {
+            shelf.ticked = null
             if (path == "@post") sharedPost = null
             form = null
             collapsed.clear()

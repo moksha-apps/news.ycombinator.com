@@ -1,6 +1,7 @@
 package applet
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
@@ -40,28 +41,42 @@ internal fun facts(story: JSONObject): String {
 }
 internal fun plural(number: Int, word: String) = grouped(number) + " " + word + if (number == 1) "" else "s"
 
+/** What a saved story adds to its row. A long press on it starts choosing several. */
+internal class SavedLook(val categories: List<String>, val note: String, val menu: () -> Unit, val choose: () -> Unit, val hold: () -> Unit)
+
 /** The title opens the discussion, the icon beside it opens the link, and the line below acts on the story. */
 @Composable
-internal fun Story(row: JSONObject, reader: Reader, note: String = "", remove: (() -> Unit)? = null) {
+internal fun Story(row: JSONObject, reader: Reader, kept: SavedLook? = null) {
     val id = row.text("id")
     val linked = row.text("articleUrl").isNotBlank()
-    Column(Modifier.fillMaxWidth().background(page).held("Story options") { reader.storyMenu = row }) {
+    Column(Modifier.fillMaxWidth().background(page).held(if (kept == null) "Story options" else "Select") {
+        if (kept == null) reader.storyMenu = row else kept.hold()
+    }) {
         Column(Modifier.padding(start = Gutter, end = 4.dp, top = 4.dp)) {
             Row {
                 Column(Modifier.weight(1f).clickable(role = Role.Button) { reader.item(id) }.padding(top = 9.dp, bottom = 2.dp)) {
                     Title(row, reader)
                     if (reader.searching && row.text("excerpt").isNotBlank())
                         SearchMatch(row.text("excerpt"), reader.search.query, Modifier.padding(top = 4.dp), excerpt = true)
-                    if (note.isNotEmpty()) Label(note, 14f, Modifier.padding(top = 4.dp), muted, lines = 3)
+                    if (kept != null && kept.categories.isNotEmpty()) Row(Modifier.padding(top = 5.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                        Symbol("Folder", accent, 14)
+                        Label(kept.categories.joinToString(", "), 13f, color = accent, weight = FontWeight.Bold, lines = 1)
+                    }
                 }
                 if (linked) IconAction("Website", "Open link", accent) { reader.article(row) }
                 else Spacer(Modifier.width(44.dp))
             }
-            Marks(row, reader, remove)
+            if (kept != null && kept.note.isNotEmpty()) SavedNote(kept.note, Modifier.padding(top = 6.dp, bottom = 2.dp, end = Gutter - 4.dp))
+            Marks(row, reader, kept)
         }
         Divider()
     }
 }
+
+/** Someone's own words about a story. */
+@Composable
+internal fun SavedNote(text: String, modifier: Modifier = Modifier) =
+    Label(text, 14f, modifier.fillMaxWidth().background(palettes.current.tint, Corner).border(1.dp, line, Corner).padding(horizontal = 12.dp, vertical = 9.dp), height = 1.4f, lines = 6)
 
 @Composable
 private fun Title(row: JSONObject, reader: Reader) {
@@ -86,12 +101,12 @@ private fun Title(row: JSONObject, reader: Reader) {
 
 /** Upvote, comments, save, share and the rest. The columns keep their places in every row. */
 @Composable
-private fun Marks(row: JSONObject, reader: Reader, remove: (() -> Unit)?) {
+private fun Marks(row: JSONObject, reader: Reader, kept: SavedLook?) {
     val id = row.text("id")
     val vote = reader.actions.voteOf(row)
     val score = vote.score
     val comments = row.text("comments")
-    val job = score == null && comments.isBlank() && remove == null
+    val job = score == null && comments.isBlank() && kept == null
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
         if (job) Row(Modifier.weight(2.2f), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
             Symbol("Job", muted, 17)
@@ -107,11 +122,11 @@ private fun Marks(row: JSONObject, reader: Reader, remove: (() -> Unit)?) {
             val total = count(comments).toIntOrNull() ?: 0
             Discussion(total.takeIf { comments.isNotBlank() }, fresh, Modifier.weight(1.2f)) { reader.item(id) }
         }
-        val saved = remove != null || id in reader.library.ids
+        val saved = kept != null || id in reader.library.ids
         Mark("Saved", "", if (saved) "Saved, change categories" else "Save",
-            Modifier.weight(.8f).held("Choose categories") { reader.save(row) }, saved) { reader.keep(row) }
+            Modifier.weight(.8f).held("Choose categories") { kept?.choose?.invoke() ?: reader.save(row) }, saved) { kept?.choose?.invoke() ?: reader.keep(row) }
         Mark("Share", "", "Share", Modifier.weight(.8f)) { reader.sharing = row }
-        IconAction("More", "Story options", muted) { reader.storyMenu = row }
+        IconAction("More", "Story options", muted) { if (kept == null) reader.storyMenu = row else kept.menu() }
     }
 }
 

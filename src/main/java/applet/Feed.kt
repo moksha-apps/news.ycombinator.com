@@ -15,13 +15,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -154,9 +154,7 @@ internal fun Listing(reader: Reader, end: Dp) = Column(Modifier.fillMaxSize()) {
                         else if (reader.failure.isEmpty() && !(reader.searching && reader.search.idle)) item(key = "loading") { Waiting(reader) }
                     } else if (list.isEmpty()) item(key = "empty") {
                         // Under a story's head it takes what the head leaves, on its own page the whole of it.
-                        val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
-                        Box(Modifier.fillMaxWidth().heightIn(min = window * if (reader.detail == null || reader.threadStory == null) .72f else .46f),
-                            Alignment.CenterStart) { Nothing(reader) }
+                        Middle(if (reader.detail == null || reader.threadStory == null) .72f else .46f) { Nothing(reader) }
                     }
                     else items(list, key = { it.getString("id") }, contentType = { it.has("parts") }) {
                         Box(Modifier.animateItem(Motion.quick(), Motion.page(), Motion.quickOut())

@@ -309,6 +309,8 @@ internal fun NothingSaid(reader: Reader) {
         }
         head?.optJSONObject("story") == null && head?.optJSONObject("comment") == null ->
             Empty(Art.STILL, "There’s nothing here", "This item was deleted, or the link has a wrong number.") {
+                val id = reader.path.substringAfter("id=").substringBefore('&')
+                if (id in reader.library.ids) Action("Read your saved copy") { reader.open("@saved-copy/$id") }
                 Action("Back to stories", tone = Tone.MAIN) { reader.tab(reader.home) }
             }
         head.optJSONObject("story")?.isJob == true -> Unit

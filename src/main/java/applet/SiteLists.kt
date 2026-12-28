@@ -1,10 +1,7 @@
 package applet
 
 import android.content.SharedPreferences
-import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import computer.nirvana.moksha.sdk.FeedState
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -14,20 +11,30 @@ import java.util.UUID
 
 internal data class ListBatch(val next: String, val items: List<JSONObject>)
 
+/** How far a copy of someone's lists has come. */
+internal data class Bringing(val stage: Stage, val added: Int = 0, val here: Int = 0, val failed: Int = 0, val reason: String = "") {
+    enum class Stage { RUNNING, DONE, STOPPED, FAILED }
+}
+/** Stands for a category that is made when the first story arrives. */
+internal const val ARRIVALS = "new"
+private const val ARRIVALS_NAME = "From Hacker News"
+
 internal class SiteLists(private val reader: Reader, private val store: SharedPreferences) {
     private var running: Job? = null
     private var lastOwner = ""
-    var status by mutableStateOf("")
+    /** The copy that someone asked for. Null when there is none to show. */
+    var progress by mutableStateOf<Bringing?>(null)
         private set
     var busy by mutableStateOf(false)
         private set
 
     fun stop() { running?.cancel() }
+    fun forget() { if (!busy) progress = null }
     fun revoke() {
         stop()
         running = null
         busy = false
-        status = ""
+        progress = null
     }
 
     private fun key(owner: String, list: String) = reader.actions.draftKey(owner, "list:$list")
@@ -50,7 +57,7 @@ internal class SiteLists(private val reader: Reader, private val store: SharedPr
             session.readerRows("primary", "library_source", token, 101).use { stream ->
                 stream.states.first { it is FeedState.Failed || it is FeedState.Rows && it.complete && it.items.size == it.total }
             }
-        } ?: throw LibraryError("Timed out. Resume to try this page again.")
+        } ?: throw LibraryError("Hacker News took too long to answer.")
         if (response !is FeedState.Rows || response.cached || reader.account != owner) throw LibraryError("Check this list on Hacker News.")
         val header = response.items.first().value
         val items = response.items.drop(1).map { it.value }
@@ -65,29 +72,40 @@ internal class SiteLists(private val reader: Reader, private val store: SharedPr
         if (sources.isNotEmpty()) start(owner, sources, launch = true)
     }
 
+    /** The category that arrivals go to, made when there is none yet. */
+    private suspend fun arrivals(choice: String): Set<String> {
+        val library = reader.library
+        if (choice.isEmpty()) return emptySet()
+        library.folders.find { if (choice == ARRIVALS) it.text("name").equals(ARRIVALS_NAME, true) else it.text("id") == choice }
+            ?.let { return setOf(it.text("id")) }
+        if (choice == ARRIVALS) return setOf(library.folder(null, ARRIVALS_NAME, hues[1].stored))
+        // The chosen category is gone. The stories still belong in the saved list.
+        return emptySet()
+    }
+
     fun start(owner: String, sources: List<String>, launch: Boolean = false) {
         val scope = reader.foreground() ?: return
         if (busy || reader.account != owner || owner.isBlank()) return
         val library = reader.library
         val job = scope.launch(start = CoroutineStart.LAZY) {
             var added = 0
-            var duplicates = 0
+            var here = 0
             var failed = 0
-            fun progress(message: String) {
-                if (reader.account == owner && running === coroutineContext.job)
-                    status = "$message · $added added · $duplicates already saved · $failed failed"
+            fun tell(stage: Bringing.Stage, reason: String = "") {
+                if (!launch && reader.account == owner && running === coroutineContext.job)
+                    progress = Bringing(stage, added, here, failed, reason)
             }
             try {
-                progress("Checking lists")
+                tell(Bringing.Stage.RUNNING)
                 if (launch) delay(1800)
                 library.load()
                 for (source in sources) {
                     val prefix = key(owner, source)
-                    val folder = destination(owner, source)
-                    if (folder.isNotEmpty() && library.folders.none { it.text("id") == folder })
-                        throw LibraryError("Choose a new import folder.")
+                    var folder: Set<String>? = null
                     val first = "/$source?id=$owner"
                     var path = if (launch) first else store.getString(prefix, first) ?: first
+                    // A finished list is not read again when the other one stopped half way.
+                    if (!launch && path == FINISHED) continue
                     val visited = mutableSetOf<String>()
                     do {
                         ensureActive()
@@ -97,75 +115,43 @@ internal class SiteLists(private val reader: Reader, private val store: SharedPr
                         for (story in batch.items) {
                             ensureActive()
                             check(reader.account == owner)
-                            if (story.text("id") in library.ids) duplicates++
+                            if (story.text("id") in library.ids) here++
                             else try {
-                                library.save(story, null, "", if (folder.isEmpty()) emptySet() else setOf(folder), refreshAfter = false)
+                                val into = folder ?: arrivals(destination(owner, source)).also { folder = it }
+                                library.save(story, null, "", into, refreshAfter = false)
                                 added++
                             } catch (cancel: CancellationException) { throw cancel }
                             catch (_: Exception) { failed++ }
-                            progress("Importing $source")
+                            tell(Bringing.Stage.RUNNING)
                         }
                         ensureActive()
                         if (launch) break
                         path = batch.next
-                        if (path.isEmpty()) store.edit().remove(prefix).apply()
-                        else { store.edit().putString(prefix, path).apply(); delay(900) }
+                        store.edit().putString(prefix, path.ifEmpty { FINISHED }).apply()
+                        if (path.isNotEmpty()) delay(900)
                     } while (path.isNotEmpty())
                 }
-                library.load()
-                progress(if (launch) "Checked latest items" else "Import finished")
+                if (!launch) store.edit().apply { sources.forEach { remove(key(owner, it)) } }.apply()
+                tell(Bringing.Stage.DONE)
+                if (!launch) reader.say("Added ${grouped(added)}." + (if (here > 0) " ${grouped(here)} ${if (here == 1) "was" else "were"} already here." else "") +
+                    if (failed > 0) " ${grouped(failed)} couldn’t be saved." else "", "See them") { reader.open("@saved/all") }
             } catch (e: CancellationException) {
-                progress("Stopped. Completed saves are kept")
+                tell(Bringing.Stage.STOPPED)
                 throw e
             } catch (e: Exception) {
-                progress((e as? LibraryError)?.message ?: "Import paused. Check the account and try again")
+                tell(Bringing.Stage.FAILED, (e as? LibraryError)?.message.orEmpty())
             } finally {
                 if (running === coroutineContext.job) {
                     busy = false
                     running = null
                 }
+                if (added > 0) withContext(NonCancellable) { runCatching { library.reload() } }
             }
         }
         running = job
         busy = true
         job.start()
     }
-}
 
-@Composable
-internal fun ImportLists(reader: Reader) {
-    val owner = reader.account
-    val lists = reader.siteLists ?: return
-    if (owner.isBlank()) return
-    var menu by remember(owner) { mutableStateOf("") }
-    var revision by remember { mutableIntStateOf(0) }
-    Group("Copy from Hacker News") {
-        Label("Saved is shared on this phone, even after sign-out. Importing never changes the website. Existing saves and notes are kept.",
-            Modifier.padding(Gutter), size = 14, color = muted)
-        if (lists.status.isNotEmpty()) Label(lists.status, Modifier.padding(Gutter))
-        if (lists.busy) Entry("Stop import") { lists.stop() }
-        else {
-            Entry("Public favorites", arrow = true) { menu = "favorites" }
-            Entry("Private upvotes", arrow = true) { menu = "upvoted" }
-        }
-    }
-    Sheet(menu.takeIf { it.isNotEmpty() }, { menu = "" }) { list ->
-        val current = remember(owner, list, revision) { lists.destination(owner, list) }
-        val auto = remember(owner, list, revision) { lists.automatic(owner, list) }
-        SheetTitle(if (list == "upvoted") "Copy private upvotes" else "Copy public favorites",
-            "Choose a folder. Copies remain in Saved when you sign out.")
-        Entry("Check first page on launch", if (auto) "On" else "Off") {
-            lists.options(owner, list, current, !auto)
-            revision++
-        }
-        Entry("Unfiled", chosen = current.isEmpty()) { lists.options(owner, list, "", auto); revision++ }
-        for (folder in reader.library.folders) {
-            val id = folder.text("id")
-            Entry(folder.text("name"), chosen = current == id) { lists.options(owner, list, id, auto); revision++ }
-        }
-        Entry(if (lists.resume(owner, list)) "Resume import" else "Import stories", tint = accent) {
-            menu = ""
-            lists.start(owner, listOf(list))
-        }
-    }
+    private companion object { const val FINISHED = "done" }
 }

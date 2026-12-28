@@ -59,6 +59,8 @@ class Palette(val dark: Boolean, canvas: Long, background: Long, chip: Long,
     val message = if (dark) Color(0xfff3f3f1) else Color(0xff22100c)
     val onMessage = if (dark) Color(0xff1b1b1d) else Color(0xfff7f1e6)
     val messageAction = if (dark) Color(0xff8f3500) else Color(0xffecc6a0)
+    /** A band or a box that asks for a little attention. */
+    val tint = surface.copy(alpha = if (dark) 1f else .6f)
     /** Behind the one comment that a link, a jump or a search points at. */
     val marked = surface.copy(alpha = .6f)
     val newcomer = if (dark) Color(0xff8fc98f) else Color(0xff3c7a3c)

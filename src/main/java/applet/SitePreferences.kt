@@ -36,8 +36,8 @@ internal fun AppletStorage(reader: Reader) {
     var cleared by remember { mutableStateOf(false) }
     val count = reader.previewCount()
     Group("Storage") {
-        Entry("Saved stories and notes", "Manage folders, measure saved data or export a backup", arrow = true) {
-            reader.open("@folders")
+        Entry("Saved stories and notes", "Categories, space used and copies as a file", arrow = true) {
+            reader.open("@saved-settings")
         }
         if (count > 0 && !confirm) Entry("Clear recent page previews", "$count in memory") { confirm = true }
         else if (confirm) {

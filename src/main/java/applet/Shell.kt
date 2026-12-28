@@ -27,7 +27,9 @@ fun News(reader: Reader, settings: Appearance) {
     val keyboard = WindowInsets.ime
     val bars = WindowInsets.navigationBars
     val typing by remember(density) { derivedStateOf { keyboard.getBottom(density) > bars.getBottom(density) } }
-    val root = !reader.pushed && !reader.reading
+    // Saved keeps the places in reach inside its lists. Choosing several stories takes the whole page.
+    val saved = reader.path.substringBefore('/') == "@saved" && reader.shelf.ticked == null
+    val root = (!reader.pushed || saved) && !reader.reading
     Column(Modifier.fillMaxSize()
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)).imePadding()) {
         // Without the places at the foot, each page keeps its own end clear of the system's navigation bar.
@@ -49,6 +51,7 @@ fun News(reader: Reader, settings: Appearance) {
 private fun ColumnScope.Screen(reader: Reader, settings: Appearance, end: Dp) {
     val body = Modifier.weight(1f).fillMaxWidth()
     if (reader.onMainList) return Feed(reader, body)
+    if (reader.path.startsWith("@saved")) return SavedPages(reader, end)
     Top(reader)
     Status(reader)
     Box(body) {
@@ -62,7 +65,6 @@ private fun ColumnScope.Screen(reader: Reader, settings: Appearance, end: Dp) {
             reader.searching && reader.search.idle && !reader.typing -> SearchHome(reader, end)
             reader.path in listOf("/submit", "@post") || reader.path.startsWith("@reply:") -> Composer(reader, end)
             reader.path == "@me" || reader.path == "@settings" -> Personal(reader, settings, end)
-            reader.path in listOf("@save", "@saved", "@folders") -> LibraryScreen(reader, end)
             else -> Listing(reader, end)
         }
     }
@@ -130,7 +132,7 @@ private fun PageOptions(reader: Reader) = Sheet(if (reader.options) reader else 
 private fun Navigation(reader: Reader) {
     val places = listOf(Triple("Stories", "Stories", reader.home), Triple("Search", "Search", "@search"),
         Triple("Saved", "Saved", "@saved"), Triple("Me", "You", "@me"))
-    val current = places.indexOfFirst { it.third == reader.path }.let { if (it < 0) 0 else it }
+    val current = places.indexOfFirst { it.third == reader.path.substringBefore('/') && it.third.startsWith("@") }.let { if (it < 0) 0 else it }
     val glide = animateFloatAsState(current.toFloat(), Motion.quick(), label = "place")
     val mark = accent
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -175,7 +177,7 @@ internal fun BrowserSettingsButton() {
 fun Recovery(reason: String, retry: () -> Unit) {
     Column(Modifier.fillMaxSize().background(paper).safeDrawingPadding(), Arrangement.Center) {
         Empty(Art.PEAK, "The page stopped", "Couldn’t keep Hacker News open ($reason). Your saved stories and drafts are safe.") {
-            Action("Open it again", tone = Tone.MAIN, action = retry)
+            Action("Reopen Hacker News", tone = Tone.MAIN, action = retry)
             BrowserSettingsButton()
         }
     }

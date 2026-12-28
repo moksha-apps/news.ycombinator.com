@@ -1,0 +1,267 @@
+package applet
+
+import androidx.compose.runtime.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** What a sheet about saved stories is for. */
+internal sealed interface ShelfSheet {
+    /** Saving [story], or changing where it sits when [record] is there. What was picked survives the steps in between. */
+    class Save(val story: JSONObject, val record: JSONObject?, chosen: Set<String>) : ShelfSheet {
+        var chosen by mutableStateOf(chosen)
+        var note by mutableStateOf(record?.savedNote().orEmpty())
+        var words by mutableStateOf("")
+    }
+    class Saved(val record: JSONObject) : ShelfSheet
+    class Category(val folder: JSONObject) : ShelfSheet
+    /** A new category, or [folder] with another name or colour. [then] gets its ID. */
+    class Naming(val folder: JSONObject?, name: String = "", val back: ShelfSheet? = null, val then: (String) -> Unit = {}) : ShelfSheet {
+        var name by mutableStateOf(folder?.text("name") ?: name)
+        var hue by mutableStateOf(if (folder == null) hues[1] else hueOf(folder.text("color")))
+        /** The name another window gave it meanwhile. */
+        var other by mutableStateOf("")
+    }
+    class Moving(val folder: JSONObject) : ShelfSheet
+    /** Which categories [records] sit in. */
+    class Sorting(val records: List<JSONObject>) : ShelfSheet {
+        var add by mutableStateOf(emptySet<String>())
+        var detach by mutableStateOf(emptySet<String>())
+        val ids = records.map { it.getString("itemId") }.toSet()
+        fun inside(folder: String) = records.count { folder in it.folderIds() }
+        /** True when every story is in, null when only some are. */
+        fun state(folder: String): Boolean? = when {
+            folder in add -> true
+            folder in detach -> false
+            else -> when (inside(folder)) { 0 -> false; records.size -> true; else -> null }
+        }
+        fun flip(folder: String) {
+            val on = state(folder) != true
+            val inside = inside(folder)
+            add = if (on && inside < records.size) add + folder else add - folder
+            detach = if (!on && inside > 0) detach + folder else detach - folder
+        }
+    }
+    class Noting(text: String, val back: ShelfSheet? = null, val keep: (String) -> Unit) : ShelfSheet {
+        val had = text.isNotEmpty()
+        var text by mutableStateOf(text)
+    }
+    class Copying(val folder: JSONObject?) : ShelfSheet
+    class Listed(val title: String) : ShelfSheet
+    data object Order : ShelfSheet
+    data object Kind : ShelfSheet
+    data object Usual : ShelfSheet
+}
+
+/** What a person does with saved stories, from any page. */
+internal class Shelf(private val reader: Reader) {
+    private val library get() = reader.library
+    var sheet by mutableStateOf<ShelfSheet?>(null)
+    var busy by mutableStateOf(false)
+        private set
+    /** Why the last change did not happen, for the sheet that asked for it. */
+    var problem by mutableStateOf("")
+    /** The stories ticked in a list, or null when nobody is choosing. */
+    var ticked by mutableStateOf<Map<String, JSONObject>?>(null)
+
+    /** How the list on screen is sorted and narrowed. Another list starts plain. */
+    var asked by mutableStateOf(Ask())
+    fun askOf(place: String) = if (asked.folder == place) asked else Ask(place)
+    val here get() = askOf(reader.path.substringAfter('/', "all"))
+    /** What was looked for in saved stories. It stays until the applet closes. */
+    var words by mutableStateOf("")
+    var recent by mutableStateOf(emptyList<String>())
+    fun looked() {
+        val clean = words.trim()
+        if (clean.isNotEmpty()) recent = (listOf(clean) + recent.filterNot { it.equals(clean, true) }).take(8)
+    }
+
+    fun show(next: ShelfSheet?) { problem = ""; sheet = next }
+
+    /** Closes the sheet, or goes back to the one that opened it. */
+    fun close() = show(when (val now = sheet) {
+        is ShelfSheet.Naming -> now.back
+        is ShelfSheet.Noting -> now.back
+        else -> null
+    })
+
+    /** Runs one change at a time. A sheet stays open and says why when it fails. */
+    fun act(change: suspend () -> Unit) {
+        if (busy) return
+        val scope = reader.foreground() ?: return
+        busy = true
+        problem = ""
+        scope.launch {
+            try {
+                change()
+            } catch (stopped: CancellationException) {
+                throw stopped
+            } catch (error: Exception) {
+                val reason = (error as? LibraryError)?.message ?: "Couldn’t reach your saved stories. Try again."
+                if (sheet == null) reader.say(reason) else problem = reason
+            } finally { busy = false }
+        }
+    }
+
+    /** The bookmark under a story. One tap saves it, and a saved one opens its categories. */
+    fun keep(story: JSONObject) {
+        if (reader.preferences?.prompt == true || story.text("id") in library.ids) return choose(story)
+        act {
+            library.load()
+            if (story.text("id") !in library.ids) library.save(reader.whole(story), null, "", reader.defaultFolders())
+            reader.say("Saved", "Add to category") { choose(story) }
+        }
+    }
+
+    fun choose(story: JSONObject) = act {
+        library.load()
+        val record = library.find(story.getString("id"))
+        show(if (record != null) ShelfSheet.Sorting(listOf(record)) else ShelfSheet.Save(story, null, reader.defaultFolders()))
+    }
+
+    fun save(form: ShelfSheet.Save) = act {
+        library.save(reader.whole(form.story), form.record, form.note.trim(), form.chosen)
+        show(null)
+        val names = library.names(form.chosen)
+        reader.say(if (names.isEmpty()) "Saved" else "Saved to " + names.joined(), if (names.isEmpty()) "Add to category" else "Change") { choose(form.story) }
+    }
+
+    fun sort(form: ShelfSheet.Sorting) {
+        if (form.add.isEmpty() && form.detach.isEmpty()) return show(null)
+        act {
+            form.ids.chunked(100).forEach { library.bulk(it.toSet(), form.add, form.detach) }
+            show(null)
+            val one = form.records.singleOrNull()
+            val now = library.names((one?.folderIds().orEmpty() + form.add) - form.detach)
+            reader.say(when {
+                one == null -> stories(form.ids.size) + " sorted"
+                now.isEmpty() -> "In no category. Still in saved."
+                else -> "In " + now.joined()
+            })
+            ticked = null
+        }
+    }
+
+    fun note(record: JSONObject) = show(ShelfSheet.Noting(record.savedNote()) { text ->
+        act {
+            library.save(record.story(), record, text, record.folderIds(), savedAt = record.getLong("savedAtMs"))
+            show(null)
+            reader.say(if (text.isEmpty()) "Note deleted" else "Note saved")
+        }
+    })
+
+    /** Removes a story. One with a note or categories asks first, because they go too. */
+    fun remove(record: JSONObject, done: () -> Unit = {}) {
+        show(null)
+        val places = record.folderIds().size
+        val note = record.savedNote().isNotBlank()
+        fun go() = act {
+            // Another change may have given it a newer revision.
+            val now = library.find(record.getString("itemId")) ?: record
+            library.remove(now)
+            done()
+            reader.say("Removed from saved", "Undo") { act { library.restore(now) } }
+        }
+        if (places == 0 && !note) return go()
+        val inside = "It’s in " + if (places == 1) "1 category" else "$places categories"
+        reader.asking = Question("Remove from saved?", when {
+            places > 0 && note -> "$inside and has a note. Both go too."
+            places > 0 -> "$inside."
+            else -> "It has a note. That goes too."
+        }, "Remove", "Keep", harmful = true, act = ::go)
+    }
+
+    fun takeOut(record: JSONObject, folder: JSONObject) {
+        show(null)
+        val item = setOf(record.getString("itemId"))
+        val from = setOf(folder.getString("id"))
+        act {
+            library.bulk(item, detach = from)
+            reader.say("Taken out of ${folder.text("name")}. Still in saved.", "Undo") { act { library.bulk(item, add = from) } }
+        }
+    }
+
+    fun removeTicked() {
+        val ids = ticked?.keys?.toSet().orEmpty()
+        if (ids.isEmpty()) return
+        val one = ids.size == 1
+        reader.asking = Question(if (one) "Remove 1 story?" else "Remove ${ids.size} stories?",
+            if (one) "It leaves your saved list and every category. Its note goes too." else "They leave your saved list and every category. Notes go too.",
+            "Remove", harmful = true) {
+            act {
+                ids.chunked(100).forEach { library.bulk(it.toSet(), delete = true) }
+                ticked = null
+                reader.say("${stories(ids.size)} removed from saved")
+            }
+        }
+    }
+
+    fun discard(folder: JSONObject, done: () -> Unit = {}) {
+        show(null)
+        val name = folder.text("name")
+        val count = library.count(folder.text("id"))
+        reader.asking = Question("Delete “$name”?", when (count) {
+            0 -> "It has no stories in it."
+            1 -> "Its story stays in your saved list."
+            else -> "The $count stories stay in your saved list."
+        }, "Delete", harmful = true) {
+            act {
+                val undo = library.discard(folder)
+                done()
+                reader.say("“$name” deleted", "Undo") { act(undo) }
+            }
+        }
+    }
+
+    fun move(from: JSONObject, to: JSONObject) = act {
+        val count = library.count(from.text("id"))
+        library.moveContents(from.getString("id"), to.getString("id"))
+        show(null)
+        reader.say("${stories(count)} moved to ${to.text("name")}")
+    }
+
+    fun name(form: ShelfSheet.Naming) = act {
+        val before = form.folder
+        // Another window may have changed it since the sheet opened.
+        val now = if (before == null) null else library.folders.find { it.text("id") == before.text("id") } ?: before
+        val id = try { library.folder(now, form.name, form.hue.stored) } catch (error: LibraryError) {
+            if (error.status != 409 || before == null) throw error
+            library.load()
+            val other = library.folders.find { it.text("id") == before.text("id") }?.text("name")
+                ?: throw LibraryError("This category was deleted in another window.")
+            form.other = other
+            return@act
+        }
+        if (sheet == form) show(form.back)
+        form.then(id)
+    }
+
+    fun tick(record: JSONObject) {
+        val id = record.getString("itemId")
+        val now = ticked.orEmpty()
+        ticked = if (id in now) now - id else now + (id to record)
+    }
+}
+
+internal fun stories(count: Int) = grouped(count) + if (count == 1) " story" else " stories"
+internal fun List<String>.joined() = if (size < 2) joinToString() else dropLast(1).joinToString(", ") + " and " + last()
+
+/** The story with its own text when its thread is on screen, so a copy survives if the site deletes it. */
+internal fun Reader.whole(story: JSONObject): JSONObject {
+    val head = detail?.optJSONObject("head") ?: return story
+    val text: JSONArray = head.optJSONArray("text")?.takeIf { it.length() > 0 } ?: return story
+    if (threadStory?.text("id") != story.text("id")) return story
+    return JSONObject(story.toString()).put("text", text)
+}
+
+/** The six colours of a category, with the word the service stores for each. */
+internal class Hue(val name: String, val stored: String, val argb: Long)
+internal val hues = listOf(Hue("Wine", "red", 0xff5e1a14), Hue("Ember", "orange", 0xffb4491f), Hue("Gold", "yellow", 0xffd9a443),
+    Hue("Plum", "purple", 0xff6e1b3f), Hue("Slate", "blue", 0xff4e4a78), Hue("Sand", "green", 0xffa47f70))
+/** Older categories may have no colour, or one that is no longer offered. */
+internal fun hueOf(stored: String) = hues.find { it.stored == stored } ?: when (stored) {
+    "pink" -> hues[3]
+    "gray" -> hues[5]
+    else -> hues[0]
+}

@@ -97,7 +97,7 @@ private fun Settings(reader: Reader, settings: Appearance) {
         }
     }
     SitePreferences(reader)
-    reader.preferences?.let { ReadingPreferences(it, reader.library) }
+    reader.preferences?.let { ReadingPreferences(it) }
     ReaderChecks(reader, true)
     Group("Opening list") {
         for (feed in feeds) Entry(feed.title, chosen = feed.path == settings.openingList) {

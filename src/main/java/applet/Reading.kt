@@ -103,7 +103,7 @@ internal class Reading(private val store: SharedPreferences) {
 }
 
 @Composable
-internal fun ReadingPreferences(settings: Reading, library: Library) {
+internal fun ReadingPreferences(settings: Reading) {
     @Composable fun toggle(label: String, state: Boolean, change: (Boolean) -> Unit) {
         Entry(label, if (state) "On" else "Off") { change(!state); settings.persist() }
     }
@@ -118,17 +118,6 @@ internal fun ReadingPreferences(settings: Reading, library: Library) {
         else {
             Entry("Clear read marks and reply counts", tint = accent) { settings.clearHistory(); clearing = false }
             Entry("Cancel") { clearing = false }
-        }
-    }
-    Group("Save privately") {
-        toggle("Ask for a folder and note", settings.prompt) { settings.prompt = it }
-        val favorite = library.folders.find { it.text("id") == settings.defaultFolder }
-        var expanded by remember { mutableStateOf(false) }
-        Entry("Default folder", favorite?.text("name") ?: "Unfiled") { expanded = !expanded }
-        if (expanded) {
-            fun choose(id: String) { settings.defaultFolder = id; settings.persist(); expanded = false }
-            Entry("Unfiled", chosen = favorite == null) { choose("") }
-            for (folder in library.folders) Entry(folder.text("name"), chosen = favorite == folder) { choose(folder.text("id")) }
         }
     }
     Group("Muted on this device") {

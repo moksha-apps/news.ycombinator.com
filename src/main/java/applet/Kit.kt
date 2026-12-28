@@ -24,6 +24,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -276,6 +277,25 @@ fun Input(value: String, hint: String, modifier: Modifier = Modifier, symbol: St
         })
 }
 
+/** Text of any length. It grows with what is typed. */
+@Composable
+fun Area(value: String, hint: String, modifier: Modifier = Modifier, least: Dp = 112.dp, error: Boolean = false, change: (String) -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val rim by animateColorAsState(if (error || focused) danger else edge, Motion.quick(), label = "rim")
+    val halo by animateFloatAsState(if (focused) .12f else 0f, Motion.quick(), label = "halo")
+    val fill = if (palettes.current.dark) card else Color.White
+    BasicTextField(value, change, modifier.onFocusChanged { focused = it.isFocused }.semantics { contentDescription = hint },
+        textStyle = TextStyle(color = ink, fontSize = 15.sp, fontFamily = Rounded, lineHeight = 22.sp), cursorBrush = SolidColor(accent),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        decorationBox = { edit ->
+            Box(Modifier.fillMaxWidth().halo(halo).background(fill, Corner).border(1.dp, rim, Corner)
+                .heightIn(min = least).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                if (value.isEmpty()) Label(hint, 15f, color = muted, height = 1.45f)
+                edit()
+            }
+        })
+}
+
 /** The soft ring around a field while it has the keyboard. */
 @Composable
 internal fun Modifier.halo(level: Float): Modifier {
@@ -355,8 +375,9 @@ fun Entry(title: String, detail: String = "", symbol: String? = null, tint: Colo
         chosen != null -> Modifier.selectable(chosen, enabled, Role.RadioButton, onClick = action)
         else -> Modifier.clickable(enabled, role = Role.Button, onClick = action)
     }
+    val tall = if (trail == null) 12.dp else if (lead != null) 10.dp else 2.dp
     Column(Modifier.fillMaxWidth()) {
-        Row(touch.fillMaxWidth().heightIn(min = 52.dp).padding(start = Gutter, end = if (trail != null) 4.dp else Gutter, top = if (trail != null) 2.dp else 12.dp, bottom = if (trail != null) 2.dp else 12.dp),
+        Row(touch.fillMaxWidth().heightIn(min = 52.dp).padding(start = Gutter, end = if (trail != null) 4.dp else Gutter, top = tall, bottom = tall),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (lead != null) lead()
             if (symbol != null) Symbol(symbol, if (!enabled) muted else if (tint == ink) palettes.current.muted else tint, 21)
@@ -409,12 +430,16 @@ fun Radio(on: Boolean) {
     }
 }
 
+/** A ticked box. Null is a line: some of the things behind it are in, some are not. */
 @Composable
-fun Tick(on: Boolean) {
-    val fill by animateColorAsState(if (on) accent else Color.Transparent, Motion.quick(), label = "tick")
-    Box(Modifier.size(22.dp).background(fill, Corner).border(1.5.dp, if (on) accent else idle, Corner), contentAlignment = Alignment.Center) {
-        AnimatedVisibility(on, enter = scaleIn(Motion.quick(), .6f) + fadeIn(Motion.quick()), exit = fadeOut(Motion.quickOut())) {
+fun Tick(on: Boolean?) {
+    val fill by animateColorAsState(if (on == true) accent else Color.Transparent, Motion.quick(), label = "tick")
+    Box(Modifier.size(22.dp).background(fill, Corner).border(1.5.dp, if (on != false) accent else idle, Corner), contentAlignment = Alignment.Center) {
+        AnimatedVisibility(on == true, enter = scaleIn(Motion.quick(), .6f) + fadeIn(Motion.quick()), exit = fadeOut(Motion.quickOut())) {
             Symbol("Check", onAccent, 16)
+        }
+        AnimatedVisibility(on == null, enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.quickOut())) {
+            Spacer(Modifier.size(10.dp, 2.dp).background(accent))
         }
     }
 }
@@ -475,10 +500,17 @@ fun Empty(art: Art, title: String, detail: String = "", modifier: Modifier = Mod
     }
 }
 
+/** Holds an empty page in the middle of a list, and grows with large text. */
+@Composable
+fun Middle(part: Float = .72f, content: @Composable () -> Unit) {
+    val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    Box(Modifier.fillMaxWidth().heightIn(min = window * part), Alignment.CenterStart) { content() }
+}
+
 /** A message across the page with its next steps, which move below a long message. */
 @Composable
 fun Note(text: String, modifier: Modifier = Modifier, symbol: String = "Info", actions: (@Composable FlowRowScope.() -> Unit)? = null) {
-    Column(modifier.fillMaxWidth().background(palettes.current.surface.copy(alpha = if (palettes.current.dark) 1f else .75f))) {
+    Column(modifier.fillMaxWidth().background(palettes.current.tint)) {
         FlowRow(Modifier.fillMaxWidth().padding(start = Gutter, end = 6.dp), itemVerticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.End) {
             Row(Modifier.weight(1f).widthIn(min = 200.dp).padding(top = 11.dp, bottom = 11.dp, end = 10.dp),

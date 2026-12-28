@@ -37,9 +37,7 @@ fun Reader.screenTitle() = chosen?.title ?: when {
     path in extraLists -> extraLists.getValue(path)
     route in extraLists -> extraLists.getValue(route)
     path == "@settings" -> "Settings"
-    path == "@save" -> "Save story"
-    path == "@saved" -> "Saved"
-    path == "@folders" -> "Folders"
+    path.startsWith("@saved") -> "Saved"
     searching -> "Search"
     profile != null || route == "/user" -> "Profile"
     route == "/item" -> "Discussion"

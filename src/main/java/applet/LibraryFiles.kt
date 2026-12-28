@@ -5,10 +5,7 @@ import android.net.Uri
 import android.text.TextUtils
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -45,20 +42,21 @@ internal fun exportRow(record: JSONObject, names: Map<String, String>, notes: Bo
 }
 
 private suspend fun Library.exportFile(resolver: ContentResolver, uri: Uri, format: ExportFormat,
-                                       notes: Boolean, progress: (Int) -> Unit) {
-    val names = folders.associate { it.text("id") to it.text("name") }
+                                       notes: Boolean, folder: String?, progress: (Int) -> Unit) {
+    // A copy of one category names only that one.
+    val names = folders.filter { folder == null || it.text("id") == folder }.associate { it.text("id") to it.text("name") }
     val categories = JSONArray()
-    folders.forEach { categories.put(JSONObject().put("name", it.text("name")).put("color", it.text("color"))) }
+    folders.filter { folder == null || it.text("id") == folder }.forEach { categories.put(JSONObject().put("name", it.text("name")).put("color", it.text("color"))) }
     withContext(Dispatchers.IO) {
         require(uri.scheme == "content")
         requireNotNull(resolver.openOutputStream(uri, "wt")).bufferedWriter().use { writer ->
             writer.appendLine(when (format) {
                 ExportFormat.BACKUP -> JSONObject().put("format", "hn-bookmarks").put("folders", categories).toString()
-                ExportFormat.TABLE -> "Title,Discussion,Article,Author,Folders,Note"
+                ExportFormat.TABLE -> "Title,Discussion,Article,Author,Categories,Note"
                 ExportFormat.PAGE -> "<!doctype html><meta charset=utf-8><title>Saved on Hacker News</title><h1>Saved on Hacker News</h1>"
             })
             var count = 0
-            forEachPage { rows ->
+            forEachPage(folder) { rows ->
                 rows.forEach { writer.appendLine(exportRow(it, names, notes, format)) }
                 count += rows.size
                 withContext(Dispatchers.Main) { progress(count) }
@@ -93,7 +91,24 @@ internal fun restoredStory(source: JSONObject): JSONObject {
         require(link.length <= 2048 && uri.scheme in setOf("https", "http") && uri.host != null && uri.userInfo == null)
         story.put("articleUrl", link)
     }
+    val comments = source.text("comments")
+    if (comments.isNotEmpty()) story.put("comments", comments.take(40))
+    source.optJSONArray("text")?.let(::safeText)?.let { story.put("text", it) }
     return story
+}
+
+/** A file can say anything, so only plain words and web links come back from it. */
+private fun safeText(parts: JSONArray): JSONArray? {
+    if (parts.length() !in 1..2000) return null
+    val clean = JSONArray()
+    for (i in 0 until parts.length()) {
+        val part = parts.optJSONObject(i) ?: return null
+        val kept = JSONObject().put("text", part.text("text"))
+        for (style in listOf("code", "strong", "em")) if (part.optBoolean(style)) kept.put(style, true)
+        part.text("href").takeIf { it.length <= 2048 && articleUri(it) != null }?.let { kept.put("href", it) }
+        clean.put(kept)
+    }
+    return clean
 }
 
 private suspend fun Library.importFile(resolver: ContentResolver, uri: Uri, progress: (Int, Int) -> Unit) {
@@ -135,7 +150,7 @@ private suspend fun Library.importFile(resolver: ContentResolver, uri: Uri, prog
                 withContext(Dispatchers.Main) {
                     if (story.text("id") in ids) duplicates++
                     else {
-                        // LibraryFiles reloads counts on completion, cancellation or failure.
+                        // SavedFiles reloads counts on completion, cancellation or failure.
                         save(story, null, note, assigned, savedAt = saved, refreshAfter = false)
                         added++
                     }
@@ -146,101 +161,69 @@ private suspend fun Library.importFile(resolver: ContentResolver, uri: Uri, prog
     }
 }
 
-@Composable
-internal fun LibraryFiles(library: Library, reload: () -> Unit) {
-    var menu by remember { mutableStateOf("") }
-    val files = (LocalContext.current as MainActivity).files
-    var notes by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("") }
-    var work by remember { mutableStateOf<Job?>(null) }
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    fun run(name: String, action: suspend () -> Unit) {
-        if (work != null) return
-        menu = ""
-        work = scope.launch(start = CoroutineStart.LAZY) {
-            status = name
+/** The one file being written or read. It carries on while someone looks at other pages. */
+internal class SavedFiles(private val reader: Reader) {
+    private var job: Job? = null
+    /** What is going on, or empty. */
+    var working by mutableStateOf("")
+        private set
+
+    fun stop() { job?.cancel() }
+
+    fun take(chosen: LibraryPicker.Selected, resolver: ContentResolver) {
+        val scope = reader.foreground() ?: return
+        if (job?.isActive == true) return reader.say("Another file is still open. Wait for it, or stop it.")
+        val library = reader.library
+        working = if (chosen.format == null) "Reading the file" else "Writing the file"
+        job = scope.launch {
+            var added = 0
+            var here = 0
             try {
-                action()
-                status = "$status · Done"
-            } catch (e: CancellationException) {
-                status = "$status · Stopped"
-                throw e
-            } catch (_: Exception) {
-                status = "$status · Incomplete. Check the file and try again."
-            } finally {
-                work = null
-                reload()
-            }
-        }
-        work?.start()
-    }
-    LaunchedEffect(files.result) {
-        val result = files.result ?: return@LaunchedEffect
-        files.result = null
-        val format = result.format
-        if (format == null) run("Restoring") {
-            library.importFile(context.contentResolver, result.uri) { count, skipped -> status = "$count restored · $skipped already saved" }
-        } else run("Exporting") {
-            library.exportFile(context.contentResolver, result.uri, format, result.notes) { status = "$it exported" }
-        }
-    }
-    if (status.isNotEmpty()) Notice(true, status) {
-        if (work != null) Action("Stop") { work?.cancel() } else Action("Dismiss") { status = "" }
-    }
-    Entry("Files and storage", "${library.ids.size} saved · ${library.folders.size} folders", arrow = true) {
-        if (work == null) menu = "Files and storage"
-    }
-    Sheet(menu.takeIf { it.isNotEmpty() }, { menu = "" }) { title ->
-        SheetTitle(title)
-        if (title == "Clear Saved?") {
-            Label("Permanently remove all ${library.ids.size} saved items, notes and folders from this phone? You cannot undo this. Your Hacker News favorites are unchanged.", Modifier.padding(Gutter))
-            Entry("Keep everything") { menu = "" }
-            Entry("Clear Saved permanently", tint = accent) { run("Cleared Saved") { library.clearLibrary() } }
-        } else {
-            Label("Uninstalling erases Saved. A backup can restore items and folders. Files are readable by anyone with access.", Modifier.padding(Gutter))
-            Entry("Estimate storage", "Size of saved items and folders before database overhead") {
-                run("Measuring") {
-                    var bytes = JSONArray(library.folders).toString().toByteArray().size.toLong()
-                    library.forEachPage { records ->
-                        bytes += withContext(Dispatchers.Default) { records.sumOf { it.toString().toByteArray().size.toLong() } }
+                library.load()
+                if (chosen.format == null) {
+                    library.importFile(resolver, chosen.uri) { new, old -> added = new; here = old; working = "${grouped(new + old)} read so far" }
+                    reader.say("Added ${grouped(added)}." + if (here > 0) " ${grouped(here)} ${if (here == 1) "was" else "were"} already here." else "", "See them") {
+                        reader.open("@saved/all")
                     }
-                    status = android.text.format.Formatter.formatShortFileSize(context, bytes) + " of saved data"
+                } else {
+                    var written = 0
+                    library.exportFile(resolver, chosen.uri, chosen.format, chosen.notes, chosen.folder) { written = it; working = "${grouped(it)} written so far" }
+                    reader.say("Saved a copy of ${stories(written)}")
                 }
+            } catch (stopped: CancellationException) {
+                reader.say(if (chosen.format == null) "Stopped. ${grouped(added)} were added." else "Stopped. The file is not complete.")
+                throw stopped
+            } catch (_: Exception) {
+                reader.say(when {
+                    chosen.format != null -> "Couldn’t finish the file. Try again."
+                    added + here > 0 -> "Stopped after ${grouped(added + here)}. Bring the file in again to carry on."
+                    else -> "This isn’t a full backup from this applet."
+                })
+            } finally {
+                working = ""
+                withContext(NonCancellable) { runCatching { library.reload() } }
             }
-            Entry("Include notes in exports", if (notes) "Yes" else "No") { notes = !notes }
-            for (format in ExportFormat.entries) Entry(when (format) {
-                ExportFormat.BACKUP -> "Export backup"
-                ExportFormat.PAGE -> "Export web page"
-                ExportFormat.TABLE -> "Export CSV"
-            }) {
-                menu = ""
-                files.export(format, notes)
-            }
-            Entry("Restore backup", "Keeps existing items. If interrupted, select the file again to resume.") {
-                menu = ""
-                files.restore()
-            }
-            Entry("Clear Saved", tint = accent) { menu = "Clear Saved?" }
         }
     }
 }
 
 internal class LibraryPicker(activity: ComponentActivity) {
-    data class Selected(val uri: Uri, val format: ExportFormat?, val notes: Boolean)
+    class Selected(val uri: Uri, val format: ExportFormat?, val notes: Boolean, val folder: String?)
     var result by mutableStateOf<Selected?>(null)
     private var includeNotes = false
+    private var only: String? = null
     private val open = activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) result = Selected(uri, null, false)
+        if (uri != null) result = Selected(uri, null, false, null)
     }
     private val create = ExportFormat.entries.associateWith { format ->
         activity.registerForActivityResult(ActivityResultContracts.CreateDocument(format.mime)) { uri ->
-            if (uri != null) result = Selected(uri, format, includeNotes)
+            if (uri != null) result = Selected(uri, format, includeNotes, only)
             includeNotes = false
         }
     }
     fun restore() = open.launch(arrayOf("*/*"))
-    fun export(format: ExportFormat, notes: Boolean) {
+    fun export(format: ExportFormat, notes: Boolean, folder: String?) {
+        only = folder
         includeNotes = notes
         create.getValue(format).launch(format.filename)
     }
