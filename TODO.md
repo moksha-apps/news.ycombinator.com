@@ -110,6 +110,8 @@
 ## 9. Site and phone preferences
 
 - [x] ✅ Default to the Moksha theme and offer Classic Light and Classic Dark. Use Zen Maru Gothic for story titles and IBM Plex Mono for code.
+- [x] ✅ On Samsung Dev build `ba65017`, sampled Settings background pixels matched Moksha, Classic Dark, Classic Light and then Moksha again.
+- [ ] Restart the app after changing the theme. Check that Settings, Stories and Search retain the selected background.
 - [x] ✅ Let readers choose the opening list, text size, link destination, text-post reader preference and source panel setting.
 - [x] ✅ Track up to 500 story counts locally. Toggle read dimming and new-comment counts and clear history. Mute or unmute people, domains and title terms.
 - [x] ✅ Select a default folder or ask on each save. Keep guidelines and FAQ accessible.
@@ -124,7 +126,7 @@
 ## Recovery and verification
 
 - [x] ✅ Keep the synthetic account switch across reload in `voteAndSwitchAccount`. The earlier nine-case Standalone run verified dismissal of the original review and proof of the new owner.
-- [x] ✅ At `246f91f`, all 33 site tests passed and the default Dev APK built.
+- [x] ✅ At `ba65017`, source checks, all 33 page tests and the default Dev build passed. The packaged service and browser trust file matched their inputs.
 - [x] ✅ All 25 Android interaction cases compiled at `246f91f`. The earlier 15-case suite passed on Android.
 - [x] ✅ The packaged bookmarks Wasm and digest, browser trust file, Reader script, four font files and both font licenses matched their inputs byte for byte.
 - [x] ✅ Visual inspection covered isolated Layoutlib host renders of Top, Search and a discussion at 390 × 844 dp with synthetic stories.
@@ -151,3 +153,15 @@
 - [ ] Check which browser is active and whether GeckoView is available on this build. If available, switch both ways and verify live stories, discussion and article links after each switch.
 - [x] ✅ In one cold launch of the debuggable Dev build, Android reported first display at 2,778 ms and classified 21 of 23 frames as janky in the first 10 seconds. Network conditions varied.
 - [ ] Repeat cold launches under comparable conditions. Record first display, first live story and first enabled action separately. Keep the first launch after an update separate from later runs.
+
+### Samsung Dev navigation and Jobs scrolling
+
+- [x] ✅ Dev build `ba65017` updated in place with the same signing certificate. The check covered Jobs, Search, opening Settings from You and going Back. Returning to Stories showed Jobs.
+- [x] ✅ Android `gfxinfo` recorded three runs per debuggable build after one warmup each. Each run used two pairs of up and down swipes on live Jobs, starting with the same visible rows on the same phone.
+
+| Build | Janky frames / total by run | Median janky frame share | Median of reported 95th percentile frame times |
+| --- | --- | ---: | ---: |
+| `c32921a` | 177/223, 198/229, 188/234 | 80.34% | 36 ms |
+| `ba65017` | 157/223, 180/224, 178/226 | 78.76% | 40 ms |
+
+The results were mixed. The median share of janky frames fell while the 95th percentile measure rose. Tracing was off, network conditions varied and compilation state was uncontrolled. These runs establish no speedup.
