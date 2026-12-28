@@ -3,6 +3,7 @@ import { account, comment, entityPage } from "../adapter/read.ts";
 import { head } from "../adapter/item.ts";
 import { allowedValue, OWN_FIELDS, ownControls, profile, type OwnField } from "../adapter/user.ts";
 import { ORIGIN, validItemId, validUserName } from "../model.ts";
+import { formClean } from "./forms.ts";
 
 async function pageOf(path: string, signal: AbortSignal) {
   const response = await fetch(new URL(path, ORIGIN), { signal, mode: "same-origin", redirect: "error", cache: "no-store" });
@@ -10,13 +11,23 @@ async function pageOf(path: string, signal: AbortSignal) {
   return new DOMParser().parseFromString(await response.text(), "text/html");
 }
 
+/** The submit pages name nobody. Then the page that is fetched has to prove the account by itself. */
+export const mayBe = (owner: string) => [null, owner].includes(account(document));
+
 /**
  * Reads about one person beside the page that is open: `["profile", name, visit]` is the
  * signed-in account's own profile, `["latest", name, visit]` anybody's newest comment and
- * `["item", id, visit]` one story with its text, read as the account that is signed in.
+ * `["item", id, visit, owner]` one story with its text or one comment, read as `owner`.
+ * `["form", "", visit]` fetches nothing. It says whether the open page holds words that leaving would lose.
  */
 export const loadPerson: FeedLoad = async (key, signal, feed) => {
-  const [part, name] = JSON.parse(key);
+  const [part, name, , owner] = JSON.parse(key);
+  if (part === "form") {
+    const clean = formClean(document);
+    if (clean === null) throw Error("Page unavailable");
+    feed.publish([{ key: "form", value: { clean } }], { complete: true });
+    return;
+  }
   if (!(part === "item" ? validItemId(name) : validUserName(name)) || location.origin !== ORIGIN) throw Error("Reopen Hacker News");
   if (part === "profile") {
     if (account(document) !== name) throw Error("Check the current account");
@@ -28,13 +39,13 @@ export const loadPerson: FeedLoad = async (key, signal, feed) => {
     if (!value || value.name !== name || account(page) !== name || account(document) !== name) throw Error("Check the current account");
     feed.publish([{ key: name, value }], { complete: true });
   } else if (part === "item") {
-    const owner = account(document);
+    if (!validUserName(owner) || !mayBe(owner)) throw Error("Check the current account");
     const page = await pageOf("/item?id=" + name, signal);
     const table = page.querySelector("table.fatitem");
     const item = table && head.read(table);
     if (signal.aborted) return;
-    if (!owner || account(page) !== owner || account(document) !== owner || item?.story?.id !== name || !item) throw Error("Check the current account");
-    feed.publish([{ key: name, value: { story: item.story, text: item.text } }], { complete: true });
+    if (account(page) !== owner || !mayBe(owner) || !item || (item.story ?? item.comment)?.id !== name) throw Error("Check the current account");
+    feed.publish([{ key: name, value: { story: item.story, text: item.text, comment: item.comment } }], { complete: true });
   } else if (part === "latest") {
     const page = await pageOf("/threads?id=" + name, signal);
     if (signal.aborted) return;

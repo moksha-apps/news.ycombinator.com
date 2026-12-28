@@ -6,6 +6,37 @@ import { FORM } from "../adapter/submit.ts";
 const fields = ["title", "url", "text"] as const;
 type Field = typeof fields[number];
 
+/** What the applet itself put in a field. Those words are in its draft, so leaving the page loses nothing. */
+const filled = new WeakMap<Element, string>();
+export const remember = (node: Element, words: string) => { filled.set(node, words); };
+
+/**
+ * Whether this page can be left without losing anything typed into it, read from its live fields.
+ * Null means the page cannot say, which the applet treats as changed.
+ */
+export function formClean(doc: Document): boolean | null {
+  if (doc.location.origin !== ORIGIN || doc.readyState === "loading" || !doc.querySelector("#hnmain, form")) return null;
+  for (const form of doc.forms) {
+    // The search box at the foot of every page belongs to another site. A half typed sign-in is not worth a question.
+    if (!form.action.startsWith(ORIGIN + "/") || form.action === ORIGIN + "/login") continue;
+    for (const node of form.elements) {
+      const kind = (node as HTMLInputElement).type;
+      if (["hidden", "submit", "button", "reset", "image"].includes(kind)) continue;
+      if (node.tagName === "SELECT") {
+        const { options, selectedIndex } = node as HTMLSelectElement;
+        if (selectedIndex !== Math.max(0, [...options].findIndex(option => option.defaultSelected))) return false;
+      } else if (kind === "checkbox" || kind === "radio") {
+        const box = node as HTMLInputElement;
+        if (box.checked !== box.defaultChecked) return false;
+      } else if (node.tagName === "TEXTAREA" || node.tagName === "INPUT") {
+        const { value, defaultValue } = node as HTMLInputElement;
+        if (value !== defaultValue && value !== filled.get(node)) return false;
+      }
+    }
+  }
+  return true;
+}
+
 function editor(doc: Document) {
   const form = doc.querySelector<HTMLFormElement>(FORM);
   if (!form || doc.location.origin !== ORIGIN || doc.location.pathname !== "/submit" ||
@@ -35,6 +66,7 @@ export function preparePost(doc: Document, args: Record<string, string>): Comman
     return current !== args[name];
   });
   if (!changes.length) throw Error("Already prepared");
+  for (const name of changes) remember(field(form, name), args[name]);
   const current = () => editor(doc) === form && account(doc) === args.account;
   return {
     steps: changes.map(name => ({ op: "fill", target: { css: FORM + " [name=" + name + "]" }, value: args[name] })),

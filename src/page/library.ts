@@ -1,6 +1,8 @@
 import type { FeedLoad, PageRecordInput } from "@nirvanacp/moksha/page";
 import { account, comment, story } from "../adapter/read.ts";
-import { ORIGIN, validUserName } from "../model.ts";
+import { FORM } from "../adapter/submit.ts";
+import { ORIGIN, validItemId, validUserName } from "../model.ts";
+import { mayBe } from "./people.ts";
 
 export function libraryPath(path: string, owner: string, list: string): URL {
   if (!validUserName(owner) || !["favorites", "upvoted", "threads", "submitted"].includes(list)) throw Error("Invalid list");
@@ -17,10 +19,13 @@ export function libraryRows(doc: Document, owner: string, list: string): PageRec
   if (account(doc) !== owner || doc.querySelectorAll("#me").length !== 1 || !doc.querySelector("#hnmain #me"))
     throw Error("Check the current account");
   const rows: PageRecordInput[] = [];
+  // Item numbers only grow, so whatever is posted later has a higher one than every row here, readable or not.
+  let newest = 0n;
   const seen = new Set<string>();
   for (const row of doc.querySelectorAll("#hnmain tr.athing")) {
     if (!row.id || seen.has(row.id)) continue;
     seen.add(row.id);
+    if (validItemId(row.id) && BigInt(row.id) > newest) newest = BigInt(row.id);
     if (list === "threads") {
       const reply = comment(row);
       if (reply) rows.push({ key: reply.id, value: {
@@ -37,19 +42,29 @@ export function libraryRows(doc: Document, owner: string, list: string): PageRec
   const more = doc.querySelector("a.morelink")?.getAttribute("href");
   const next = more ? libraryPath(more, owner, list) : null;
   if (rows.length > 100 || (rows.length === 0 && seen.size)) throw Error("Check this list on Hacker News");
-  rows.unshift({ key: "page", value: { next: next ? next.pathname + next.search : "", expected: rows.length } });
+  rows.unshift({ key: "page", value: { next: next ? next.pathname + next.search : "", expected: rows.length, newest: String(newest), whole: rows.length === seen.size } });
   return rows;
 }
 
 export const loadLibrary: FeedLoad = async (key, signal, feed) => {
   const [owner, list, path, visit] = JSON.parse(key);
   if (typeof path !== "string" || path.length > 300 || typeof visit !== "string" ||
-      location.origin !== ORIGIN || account(document) !== owner) throw Error("Reopen Hacker News");
+      location.origin !== ORIGIN || !validUserName(owner) || !mayBe(owner)) throw Error("Reopen Hacker News");
+  if (list === "submit") {
+    // Whether the site's form says whose it is, read beside the page that is open.
+    const answer = await fetch(new URL("/submit", ORIGIN), { signal, mode: "same-origin", redirect: "error", cache: "no-store" });
+    const page = new DOMParser().parseFromString(answer.ok ? await answer.text() : "", "text/html");
+    if (signal.aborted) return;
+    const viewer = account(page);
+    if (!page.querySelector(FORM) || viewer !== null && viewer !== owner) throw Error("Form unavailable");
+    feed.publish([{ key: "page", value: { next: "", expected: 0, newest: "0", whole: true, named: viewer !== null } }], { complete: true });
+    return;
+  }
   const url = libraryPath(path, owner, list);
   const response = await fetch(url, { signal, mode: "same-origin", redirect: "error", cache: "no-store" });
   if (!response.ok) throw Error("List unavailable");
   const text = await response.text();
-  if (signal.aborted || account(document) !== owner) return;
+  if (signal.aborted || !mayBe(owner)) return;
   const page = new DOMParser().parseFromString(text, "text/html");
   feed.publish(libraryRows(page, owner, list), { complete: true });
 };

@@ -119,6 +119,8 @@ class Actions(private val reader: Reader) {
             review != null -> { reader.say("Check the last action first. It is waiting above."); return }
         }
         val choice = Decision(wish.done, command, target, args, reader.account, wish, page, undo)
+        // The mark is made on another page, which takes the place of a form that is open.
+        if (page != null && reader.holdsForm) return reader.leaveForm { mark(wish, purpose, command, target, args, page, undo) }
         wishes[wish.key] = wish
         // Changing your mind before the first tap was sent leaves nothing to send.
         if (queue.removeAll { it.wish?.key == wish.key }) return
@@ -142,7 +144,7 @@ class Actions(private val reader: Reader) {
 
     private var logout: Submission? = null
     /** True while the person is signing out, so the end of the session is no surprise. */
-    val leaving get() = logout != null
+    val leaving get() = logout != null && android.os.SystemClock.elapsedRealtime() <= logoutDeadline
     private var logoutDeadline = 0L
     private var observedLogout: String? = null
 
@@ -195,12 +197,16 @@ class Actions(private val reader: Reader) {
         hears(fate)
     }
 
-    /** One step of a longer task, such as filling in a form or sending it. Returns once its end is known. */
+    /**
+     * One step of a longer task, such as filling in a form or sending it. Returns once its end is known. [still] is
+     * asked once more right before the step reaches the page, and a no sends nothing.
+     */
     internal suspend fun carry(owner: String, command: String, target: String, args: JSONObject,
-                               id: String = UUID.randomUUID().toString(), seen: (suspend () -> Boolean)? = null): Fate {
+                               id: String = UUID.randomUUID().toString(), still: () -> Boolean = { true },
+                               seen: (suspend () -> Boolean)? = null): Fate {
         if (busy || review != null || owner.isEmpty() || reader.account != owner || reader.foreground() == null) return Fate.NOT_SENT
         val answer = CompletableDeferred<Fate>()
-        run(Decision("", command, target, args, owner, proof = Proof(seen) { answer.complete(it) }, id = id), false)
+        run(Decision("", command, target, args, owner, proof = Proof(seen) { answer.complete(it) }, id = id), false, current = still)
         return answer.await()
     }
 
@@ -222,11 +228,11 @@ class Actions(private val reader: Reader) {
         idle()
     }
 
-    /** Whether the site's form for [target] holds words already. A page that can't say counts as empty here. */
+    /** Whether the site's form for [target] holds words already. A page that can't say may hold some. */
     internal suspend fun occupied(target: String, command: String): Boolean = prepared == target || failedReply == target ||
         try { client.actionRevision("primary", command, target) != "0" }
         catch (stopped: CancellationException) { throw stopped }
-        catch (_: Exception) { false }
+        catch (_: Exception) { true }
 
     /** Fills and sends the site's own profile form. [told] hears whether the site shows the new values. */
     internal fun saveProfile(changes: Map<String, String>, proof: suspend () -> Boolean, told: (Boolean) -> Unit): Boolean {

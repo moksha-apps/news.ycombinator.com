@@ -9,7 +9,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-internal data class ListBatch(val next: String, val items: List<JSONObject>)
+/** One page of a list. [newest] is the highest item number on it, and [whole] says that every row could be read. */
+internal data class ListBatch(val next: String, val items: List<JSONObject>, val newest: String, val whole: Boolean)
 
 /** How far a copy of someone's lists has come. */
 internal data class Bringing(val stage: Stage, val added: Int = 0, val here: Int = 0, val failed: Int = 0, val reason: String = "") {
@@ -57,18 +58,47 @@ internal class SiteLists(private val reader: Reader, private val store: SharedPr
     suspend fun page(owner: String, source: String, path: String): ListBatch {
         val session = reader.library.session
         check(reader.account == owner && session.verifyAccount("primary") && reader.account == owner)
+        val batch = fetch(owner, source, path) ?: throw LibraryError("Hacker News took too long to answer.")
+        if (reader.account != owner) throw LibraryError("Check this list on Hacker News.")
+        return batch.second
+    }
+
+    private suspend fun fetch(owner: String, source: String, path: String): Pair<JSONObject, ListBatch>? {
         val token = JSONArray(listOf(owner, source, path, UUID.randomUUID().toString())).toString()
         val response = withTimeoutOrNull(20000) {
-            session.readerRows("primary", "library_source", token, 101).use { stream ->
+            reader.library.session.readerRows("primary", "library_source", token, 101).use { stream ->
                 stream.states.first { it is FeedState.Failed || it is FeedState.Rows && it.complete && it.items.size == it.total }
             }
-        } ?: throw LibraryError("Hacker News took too long to answer.")
-        if (response !is FeedState.Rows || response.cached || reader.account != owner) throw LibraryError("Check this list on Hacker News.")
+        } ?: return null
+        if (response !is FeedState.Rows || response.cached) throw LibraryError("Check this list on Hacker News.")
         val header = response.items.first().value
         val items = response.items.drop(1).map { it.value }
         check(header.optInt("expected", -1) == items.size)
-        return ListBatch(header.text("next"), items)
+        return header to ListBatch(header.text("next"), items, header.text("newest"), header.optBoolean("whole"))
     }
+
+    private fun mayBe(owner: String) = reader.account.isEmpty() || reader.account == owner
+
+    /** Reads beside the open page and leaves it alone. Null means that there was no answer within [wait]. */
+    private suspend fun <T> beside(owner: String, wait: Long, read: suspend () -> T): T? {
+        if (!validUser(owner) || !mayBe(owner)) return null
+        val answer = withTimeoutOrNull(wait) {
+            try { read() }
+            catch (stopped: CancellationException) { throw stopped }
+            catch (_: Exception) { null }
+        }
+        return answer.takeIf { mayBe(owner) }
+    }
+
+    /**
+     * The first page of a list of [owner]'s. The page that is read has to show that name itself, so this also works
+     * while the open page names nobody, as the submit pages do.
+     */
+    suspend fun proof(owner: String, source: String, wait: Long = 8000): ListBatch? =
+        beside(owner, wait) { fetch(owner, source, "/$source?id=$owner")?.second }
+
+    /** Whether the site's submit form says that it is [owner]'s. Null when it can't be read. */
+    suspend fun formNamed(owner: String): Boolean? = beside(owner, 5000) { fetch(owner, "submit", "/submit")?.first?.optBoolean("named") }
 
     fun onLaunch(owner: String) {
         if (owner.isBlank() || owner == lastOwner) return

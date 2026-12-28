@@ -226,12 +226,14 @@ private fun ColumnScope.Drafts(reader: Reader, body: Modifier, end: Dp) {
             val draft = remember(owner, name) { reader.draft(reader.actions.draftKey(owner, name)) }
             LaunchedEffect(draft) { draft.load() }
             val value = draft.value
-            val words = listOf("title", "text", "url").map { value.text(it).trim() }.filter { it.isNotEmpty() }
+            // Without words the row stands for an attempt that may have reached the site. Only its page can close it.
+            val shown = if (draft.words) value else draft.sent ?: value
+            val words = listOf("title", "text", "url").map { shown.text(it).trim() }.filter { it.isNotEmpty() }
             // An emptied draft can still be on the list until its editor is opened again.
-            LaunchedEffect(draft.ready, words.isEmpty()) { if (draft.ready && words.isEmpty()) { index.update(name, false); names = names - name } }
+            LaunchedEffect(draft.ready, draft.kept) { if (draft.ready && !draft.kept) { reader.tidy(draft, index, name); names = names - name } }
             Column(Modifier.animateItem(Motion.quick(), Motion.page(), Motion.quickOut())) {
                 val post = name == "post"
-                val title = if (post) "Unfinished post" else value.text("to").let { if (it.isEmpty()) "Reply" else "Reply to $it" }
+                val title = if (post) { if (draft.words) "Unfinished post" else "Your last post" } else value.text("to").let { if (it.isEmpty()) "Reply" else "Reply to $it" }
                 Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Go on writing") { reader.open("@$name") }
                     .padding(start = Gutter, end = 4.dp, top = 12.dp, bottom = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                     Symbol(if (post) "Guide" else "Reply", muted, 20)
@@ -239,17 +241,23 @@ private fun ColumnScope.Drafts(reader: Reader, body: Modifier, end: Dp) {
                         Label(title, 15.5f, weight = FontWeight.Medium, lines = 1)
                         if (draft.failure.isNotEmpty()) Label(draft.failure, 14f, color = danger)
                         else if (!draft.ready) Bone(.7f, size = 14)
-                        else Label(words.joinToString(" "), 14f, color = muted, lines = 2, height = 1.45f)
+                        else {
+                            Label(words.joinToString(" "), 14f, color = muted, lines = 2, height = 1.45f)
+                            if (draft.sent != null) Label("May have been sent. Open it to check.", 13.5f, Modifier.padding(top = 2.dp), color = accent, height = 1.45f)
+                        }
                     }
-                    IconAction("Delete", "Delete this draft", muted, enabled = draft.ready && !draft.conflict) {
+                    if (draft.words) IconAction("Delete", "Delete this draft", muted, enabled = draft.ready && !draft.conflict) {
                         val before = draft.value
                         draft.discard()
-                        index.update(name, false)
-                        names = names - name
+                        reader.tidy(draft, index, name)
                         reader.say("Draft deleted", "Undo") {
-                            draft.restore(before)
-                            index.update(name, true)
-                            names = index.entries().sortedDescending()
+                            // Words written since then are not swept away.
+                            if (draft.words) reader.say("You have started a new one, so the old one stays deleted.")
+                            else {
+                                draft.restore(before)
+                                index.update(name, true)
+                                names = (names + name).distinct().sortedDescending()
+                            }
                         }
                     }
                 }

@@ -102,6 +102,7 @@ open class MainActivity : ComponentActivity() {
         var results: View? = null
         reader.turn = { move -> root.turn(move, results?.takeIf { reader.searching && !reader.lent } ?: view) }
         reader.forgetPages = root::forget
+        reader.backAgain = { onBackPressedDispatcher.onBackPressed() }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             private var closing = false
             override fun handleOnBackProgressed(backEvent: androidx.activity.BackEventCompat) {

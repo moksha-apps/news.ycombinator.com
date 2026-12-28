@@ -30,60 +30,75 @@ import org.json.JSONObject
 internal const val GUEST_AUTHOR = "!guest"
 
 /**
- * Hands a finished reply to the site's own form. The site alone sends it. The exact words, and the replies the person
- * already had there, are kept with the draft before the site opens. Only a new reply with those words settles it.
+ * Hands a finished reply to the site's own form. The site alone sends it. The exact words, and the newest comment the
+ * person had by then, are kept beside the draft before the site opens. Only a newer comment of theirs, under the same
+ * parent and with the same words, settles it. Everything else is the person's to say.
  */
 internal class Replying(private val reader: Reader) {
+    /** What looking for the reply came to. */
+    enum class Sight { LOOKING, ABSENT, UNKNOWN }
+
     /** From the tap until the site covers the page. */
     var handing by mutableStateOf(false)
         private set
     var failed by mutableStateOf(false)
         private set
+    var sight by mutableStateOf(Sight.LOOKING)
+        private set
     private var job: Job? = null
+    private var search: Job? = null
 
-    /** [replace] is the answer that the words on the site's form may go. */
-    fun hand(editor: Draft, parent: String, replace: Boolean = false) {
+    /**
+     * [replace] is the answer that the words on the site's form may go. With [copy] the applet leaves the form alone
+     * and the person pastes the words there.
+     */
+    fun hand(editor: Draft, parent: String, replace: Boolean = false, copy: ((String) -> Unit)? = null) {
         val scope = reader.foreground() ?: return
         val owner = reader.account
         val here = "@reply:$parent"
         val target = "reply:$parent"
         val actions = reader.actions
         if (handing || owner.isEmpty() || actions.review != null || reader.path != here) return
+        // The last attempt has no known end. Its question comes first.
+        if (editor.sent != null) return editor.remind()
+        val text = editor.value.text("text")
+        val edits = editor.edits
+        fun mine() = reader.account == owner && reader.path == here
         handing = true
         failed = false
-        job = scope.launch(start = CoroutineStart.LAZY) {
+        val next = scope.launch(start = CoroutineStart.LAZY) {
             // Set once the page itself says what comes next.
             var told = false
+            fun same(): Boolean {
+                if (editor.edits == edits && !editor.conflict) return true
+                told = true
+                reader.say("You changed your reply while the form was being opened. Tap again.")
+                return false
+            }
             try {
                 actions.idle()
                 if (actions.review != null) { told = true; return@launch }
                 editor.finishWrite()
-                if (editor.pending || editor.conflict) return@launch
-                val text = editor.value.text("text")
+                if (editor.pending || editor.conflict || !same()) return@launch
                 if (replace && !reader.renewForm(owner)) return@launch
-                if (!actions.matchesReply(target, text)) {
+                if (copy == null && !actions.matchesReply(target, text)) {
                     if (!replace && actions.occupied(target, "prepareReply")) {
                         told = true
-                        ask("Replace the words on Hacker News?", "The form there already has text in it. Replacing it throws that text away.",
-                            "Replace it", owner, here) { hand(editor, parent, true) }
+                        ask(owner, here) { hand(editor, parent, true) }
                         return@launch
                     }
                     if (actions.review != null) { told = true; return@launch }
-                    if (actions.carry(owner, "prepareReply", target, JSONObject().put("parent", parent).put("text", text)) != Fate.DONE) return@launch
+                    if (actions.carry(owner, "prepareReply", target, JSONObject().put("parent", parent).put("text", text),
+                            still = { editor.edits == edits }) != Fate.DONE) { same(); return@launch }
                 }
-                val replies = withTimeoutOrNull(5000) { snapshotFlow { reader.publishedReplies }.first { it != null } }
-                val before = replies?.filter { it.optInt("depth", -1) == 0 && it.text("author") == owner }?.joinToString(" ") { it.text("id") }
-                editor.finishWrite()
-                if (editor.value.text("text") != text) {
-                    told = true
-                    reader.say("You changed your reply while the form was being filled in. Tap again.")
-                    return@launch
-                }
-                if (reader.account != owner || reader.path != here) return@launch
-                val attempt = JSONObject().put("id", UUID.randomUUID().toString()).put("text", text).put("before", before ?: UNKNOWN)
-                if (!editor.markReviewed(attempt) || reader.account != owner || reader.path != here) return@launch
+                val newest = reader.siteLists?.proof(owner, "threads", 5000)?.newest
+                if (!same() || !mine()) return@launch
+                val attempt = JSONObject().put("id", UUID.randomUUID().toString()).put("text", text).put("after", newest.orEmpty())
+                if (!editor.record(attempt)) return@launch
+                if (!same() || !mine()) { editor.settle(attempt.text("id"), false); return@launch }
                 told = true
-                reader.showCommentForm()
+                sight = Sight.LOOKING
+                if (copy == null) reader.showCommentForm() else { copy(text); reader.site() }
                 delay(6000)
             } finally {
                 if (job === coroutineContext.job) {
@@ -91,48 +106,88 @@ internal class Replying(private val reader: Reader) {
                     handing = false
                 }
             }
-        }.also { it.start() }
+        }
+        // Stored before it starts, so that even one that ends at once clears what it set.
+        job = next
+        next.start()
     }
 
-    /** Opens the thread again to look for the reply. */
-    fun look(parent: String) = away(parent, "Load the thread again?") { reader.open(reader.path, false) }
-
-    /** Leaves the form for [act]. Words that are still in it are only dropped after a question. */
-    fun away(parent: String, title: String, act: () -> Unit) {
+    /** Looks for the open attempt among the person's comments. It opens no page, and it ends within a limit. */
+    fun look(editor: Draft, parent: String, tidy: () -> Unit) {
         val scope = reader.foreground() ?: return
         val owner = reader.account
-        val here = reader.path
-        if (handing || owner.isEmpty()) return
-        scope.launch {
-            val occupied = reader.actions.occupied("reply:$parent", "prepareReply")
-            if (reader.account != owner || reader.path != here) return@launch
-            if (!occupied) act()
-            else ask(title, "The form on Hacker News still has text in it. Leaving it throws away what you changed there. Your reply here is safe.",
-                "Leave it", owner, here, act)
+        val attempt = editor.sent ?: return
+        if (owner.isEmpty() || handing) return
+        search?.cancel()
+        sight = Sight.LOOKING
+        val next = scope.launch(start = CoroutineStart.LAZY) {
+            var end = Sight.UNKNOWN
+            try {
+                val found = withTimeoutOrNull(15000) {
+                    val first = seek(owner, parent, attempt)
+                    // The site can take a moment to list a comment.
+                    if (first.second || first.first.isNotEmpty()) first else { delay(1500); seek(owner, parent, attempt) }
+                }
+                val match = found?.first?.singleOrNull()
+                if (match == null) { if (found != null && found.first.isEmpty() && !found.second) end = Sight.ABSENT }
+                else if (reader.account == owner) {
+                    // One write closes the attempt and clears the words that were sent. Anything written since stays.
+                    editor.settle(attempt.text("id"), true)
+                    tidy()
+                    if (reader.path == "@reply:$parent") reader.answered(match.text("storyId").ifEmpty { parent }, match.text("id"), editor.words)
+                }
+            } finally { if (search === coroutineContext.job) sight = end }
         }
+        search = next
+        next.start()
     }
 
-    private fun ask(title: String, text: String, leave: String, owner: String, here: String, act: () -> Unit) {
+    /** The comments that are this reply, and whether something could not be read. */
+    private suspend fun seek(owner: String, parent: String, attempt: JSONObject): Pair<List<JSONObject>, Boolean> {
+        val nothing = emptyList<JSONObject>() to true
+        val before = attempt.text("after").toBigIntegerOrNull() ?: return nothing
+        val list = reader.siteLists?.proof(owner, "threads") ?: return nothing
+        val later = list.items.filter { it.text("author") == owner && (it.text("id").toBigIntegerOrNull() ?: before) > before }
+        // A row that does not name what it answers could be this one.
+        var unclear = !list.whole || later.any { it.text("parent").isEmpty() }
+        val under = later.filter { it.text("parent") == parent }
+        if (under.size > 5) unclear = true
+        val matches = under.take(5).filter { row ->
+            val comment = reader.people.item(owner, row.text("id"))?.optJSONObject("comment")
+            if (comment == null || comment.optBoolean("tooLong")) unclear = true
+            comment != null && comment.text("parent").let { it.isEmpty() || it == parent } &&
+                replyCandidate(listOf(JSONObject(comment.toString()).put("depth", 0)), owner, attempt.text("text")) == row.text("id")
+        }
+        return matches to unclear
+    }
+
+    /** The person says that it did not arrive. Only this attempt is closed, and the words stay. */
+    fun absent(editor: Draft) {
+        val id = editor.sent?.text("id") ?: return
+        search?.cancel()
+        reader.foreground()?.launch { editor.settle(id, false) }
+    }
+
+    private fun ask(owner: String, here: String, act: () -> Unit) {
         fun mine() = reader.account == owner && reader.path == here
-        reader.asking = Question(title, text, "Go back to it", "Cancel", other = leave, loses = true, owner = owner,
+        reader.asking = Question("Replace the words on Hacker News?", "The form there may already have text in it. Replacing it throws that text away.",
+            "Go back to it", "Cancel", other = "Replace it", loses = true, owner = owner,
             otherwise = { if (mine()) act() }) { if (mine()) reader.site() }
     }
 
     private fun stop() {
         job?.cancel()
         job = null
+        search?.cancel()
+        search = null
         handing = false
         failed = false
+        sight = Sight.LOOKING
     }
     fun returned() = stop()
     fun leave() = stop()
     /** Someone else is signed in, or nobody. The draft stays with the one who wrote it. */
     fun forget() = stop()
-
-    companion object {
-        /** The replies that were there before could not be read, so a match would prove nothing. */
-        const val UNKNOWN = "?"
-    }
 }
 
 @Composable
@@ -155,22 +210,12 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
             else -> WritingBones(false)
         }
     }
-    Writing(reader, owner, "reply:$parent") { editor, forget ->
+    Writing(reader, owner, "reply:$parent") { editor, forget, tidy ->
         val answers = reader.answers
         val text = editor.value.text("text")
-        val replies = reader.publishedReplies
-        val looking = editor.value.optBoolean("reviewed") && !answers.handing
         val sent = editor.sent
-        val before = sent?.text("before")
-        val match = if (looking && sent != null && before != Replying.UNKNOWN) remember(owner, replies, sent) {
-            replyCandidate(replies.orEmpty(), owner, sent.text("text"), before.orEmpty().split(' ').toSet())
-        } else null
-        LaunchedEffect(match) {
-            if (match == null) return@LaunchedEffect
-            val story = if (onStory) parent else comment?.optJSONObject("onStory")?.text("id").orEmpty().ifEmpty { parent }
-            forget()
-            reader.answered(story, match)
-        }
+        val asks = sent != null && editor.value.optBoolean("reviewed") && !answers.handing
+        LaunchedEffect(sent?.text("id"), answers.handing) { if (sent != null && !answers.handing) answers.look(editor, parent, tidy) }
         LaunchedEffect(comment != null) { if (comment != null) editor.address(comment.text("author")) }
         KeepDraft(reader, text.isNotBlank(), "Keep this reply?", "You can finish it later from You › Drafts.", forget)
         val current = rememberTyped(text)
@@ -186,24 +231,23 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         var looks by remember { mutableStateOf(false) }
         Bar(title, back = { reader.back() }, close = true) {
             Action(if (answers.handing) "Opening…" else send, Modifier.padding(end = 12.dp), Tone.MAIN,
-                enabled = text.isNotBlank() && !answers.handing && reader.actions.review == null && !(looking && replies == null), small = true) { answers.hand(editor, parent) }
+                enabled = text.isNotBlank() && !answers.handing && reader.actions.review == null && !asks, small = true) { answers.hand(editor, parent) }
         }
         val context = LocalContext.current
         Notice(answers.failed, "Not sent. Your reply is safe here.", "Warning") {
             Action("Try again", tone = Tone.PLAIN, small = true) { answers.hand(editor, parent) }
         }
-        Notice(looking && match == null, when {
-            replies == null -> "Looking for it in the thread…"
-            sent == null || before == Replying.UNKNOWN -> "We can’t tell if this was posted. Look at your comments before you send it again."
-            else -> "It isn’t in the thread. Your reply is safe here."
-        }, if (replies == null) "Clock" else "Info") {
-            if (replies != null) {
-                Action("Check again", tone = Tone.PLAIN, small = true) { answers.look(parent) }
-                Action("My comments", tone = Tone.PLAIN, small = true) {
-                    answers.away(parent, "Leave the form?") { reader.open("/threads?id=$owner") }
-                }
-                Action("Keep editing", tone = Tone.PLAIN, small = true) { editor.resumeEditing() }
+        Notice(asks, when (answers.sight) {
+            Replying.Sight.LOOKING -> "Looking for it among your comments…"
+            Replying.Sight.UNKNOWN -> "We can’t tell if this was posted. Look at your comments before you send it again."
+            Replying.Sight.ABSENT -> "It isn’t among your comments. Your reply is safe here."
+        }, if (answers.sight == Replying.Sight.LOOKING) "Clock" else "Info") {
+            if (answers.sight != Replying.Sight.LOOKING) {
+                Action("Check again", tone = Tone.PLAIN, small = true) { answers.look(editor, parent, tidy) }
+                Action("My comments", tone = Tone.PLAIN, small = true) { reader.open("/threads?id=$owner") }
+                Action("It wasn’t posted", tone = Tone.PLAIN, small = true) { answers.absent(editor) }
             }
+            Action("Keep editing", tone = Tone.PLAIN, small = true) { editor.resumeEditing() }
         }
         Status(reader)
         LazyColumn(Modifier.weight(1f).fillMaxWidth().background(page)) {
@@ -216,8 +260,7 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
             item("last") {
                 Reveal(answers.failed) {
                     Action("Copy it and open Hacker News", Modifier.padding(start = 6.dp, top = 6.dp), Tone.PLAIN, "Copy", small = true) {
-                        context.copyPrivately(text)
-                        reader.site()
+                        answers.hand(editor, parent, copy = context::copyPrivately)
                     }
                 }
                 Label("Hacker News takes the last tap on its own page. Your words are filled in there.", 13f,
@@ -273,22 +316,24 @@ private fun TextLooks(text: String?, reader: Reader, close: () -> Unit) = Sheet(
 
 // ---- What both kinds of writing share --------------------------------------
 
-/** Loads the draft of [target] and keeps the list of drafts true. [page] is shown once the draft is here. */
+/**
+ * Loads the draft of [target] and keeps the list of drafts true. [page] is shown once the draft is here. It gets one
+ * way to throw the words away and one to bring the list up to date.
+ */
 @Composable
 internal fun ColumnScope.Writing(reader: Reader, owner: String, target: String,
-                                 page: @Composable ColumnScope.(Draft, () -> Unit) -> Unit) =
+                                 page: @Composable ColumnScope.(Draft, () -> Unit, () -> Unit) -> Unit) =
     key(owner, target) { Loaded(reader, owner, target, page) }
 
 @Composable
 private fun ColumnScope.Loaded(reader: Reader, owner: String, target: String,
-                               page: @Composable ColumnScope.(Draft, () -> Unit) -> Unit) {
+                               page: @Composable ColumnScope.(Draft, () -> Unit, () -> Unit) -> Unit) {
     val context = LocalContext.current
     val address = reader.actions.draftKey(owner, target)
     val editor = remember(address) { reader.draft(address) }
     val index = remember(owner) { DraftIndex(context, reader.actions.draftKey(owner, "index")) }
-    val filled = listOf("title", "url", "text").any { editor.value.text(it).isNotBlank() }
     LaunchedEffect(editor) { editor.load() }
-    LaunchedEffect(editor.saved, filled) { if (editor.ready && editor.saved.isNotEmpty()) index.update(target, filled) }
+    LaunchedEffect(editor.saved) { if (editor.ready && editor.saved.isNotEmpty()) index.update(target, editor.stored) }
     val name = if (target == "post") "Submit" else "Reply"
     if (!editor.ready) {
         Bar(name, back = { reader.back() }, close = true)
@@ -314,9 +359,18 @@ private fun ColumnScope.Loaded(reader: Reader, owner: String, target: String,
         }
         return
     }
-    page(editor) { editor.discard(); index.update(target, false) }
+    fun tidy() = reader.tidy(editor, index, target)
+    page(editor, { editor.discard(); tidy() }, ::tidy)
     if (editor.failure.isNotEmpty()) Note(editor.failure, symbol = "Warning") {
         Action("Try again", tone = Tone.PLAIN, small = true) { editor.save() }
+    }
+}
+
+/** The list of drafts follows what the phone has stored, also after the page is closed. */
+internal fun Reader.tidy(editor: Draft, index: DraftIndex, target: String) {
+    foreground()?.launch {
+        editor.finishWrite()
+        if (editor.ready && !editor.pending) index.update(target, editor.stored)
     }
 }
 
@@ -324,10 +378,11 @@ private fun ColumnScope.Loaded(reader: Reader, owner: String, target: String,
 @Composable
 internal fun KeepDraft(reader: Reader, written: Boolean, title: String, text: String, forget: () -> Unit) {
     SideEffect {
-        fun leave() { reader.unsaved = null; reader.back() }
+        // A form left open on the site has its say first. The page and its question stay until then.
+        fun leave(then: () -> Unit = {}) = reader.leaveForm { reader.unsaved = null; reader.back(); then() }
         reader.unsaved = if (!written) null else Question(title, text, "Keep draft", "", other = "Throw away", loses = true,
             owner = reader.account,
-            otherwise = { forget(); leave() }) { leave(); reader.say("Draft kept", "View") { reader.open("@drafts") } }
+            otherwise = { forget(); leave() }) { leave { reader.say("Draft kept", "View") { reader.open("@drafts") } } }
     }
     DisposableEffect(Unit) { onDispose { reader.unsaved = null } }
 }

@@ -119,6 +119,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         private set
     fun extend() {
         if (extending || refreshing || more.isEmpty() || previewAge != null || actions.busy || inWebsite) return
+        if (formShown) return leaveForm { extend() }
         val shown = rows ?: return
         extending = true
         older = shown.map { row -> JSONObject(row.toString()).put("earlier", true) }
@@ -130,7 +131,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
     /** Brings the site back to the list after an action on another page. What is on screen stays. */
     internal fun reload() {
-        if (!path.startsWith("@") && !inWebsite) active?.launch {
+        if (!path.startsWith("@") && !inWebsite && !formShown) active?.launch {
             try { session.loadPath("primary", tail) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { recordFailure(error) }
@@ -154,7 +155,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     /** The site ended a session that this visit had. */
     var lapsed by mutableStateOf(false)
         private set
-    private var signingIn = false
+    /** Until when a verified account is the result of a sign-in the person just did, on the phone's clock. */
+    private var signingIn = 0L
 
     /** The last account this process saw. An unverified moment between two pages does not change it. */
     private var known = ""
@@ -251,6 +253,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     fun findStories(query: String) = findStories(Search(query.take(200), prefix = false))
     internal fun findStories(next: Search) {
+        if (formShown) return leaveForm { findStories(next) }
         search = next
         typing = false
         pages.clear()
@@ -530,7 +533,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         }
     }
 
-    internal fun canFollowLink() = !inWebsite && !actions.busy && actions.decision == null &&
+    internal fun canFollowLink() = !inWebsite && !formShown && !actions.busy && actions.decision == null &&
         actions.review == null && actions.prepared.isEmpty() && actions.failedReply.isEmpty() &&
         path !in listOf("/submit", "@post") && !path.startsWith("@reply:")
 
@@ -583,6 +586,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             }
             if (signal is SessionSignal.Website && signal.context == "primary") {
                 inWebsite = signal.visible
+                if (!signal.visible && signingIn == Long.MAX_VALUE) signingIn = android.os.SystemClock.elapsedRealtime() + 15_000
                 if (signal.visible) {
                     if (searching) active?.launch(start = CoroutineStart.UNDISPATCHED) { lend(true) }
                     // The account can change on the website.
@@ -656,8 +660,35 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
     /** The context whose website covers the applet's screens. */
     private var website: String? = null
-    internal var publishedReplies by mutableStateOf<List<JSONObject>?>(null)
-        private set
+    /** The site's own page was in front, so a form on it may hold words that the applet does not have. */
+    private var formShown = false
+    internal val holdsForm get() = formShown
+    private var leavingForm: Job? = null
+    /** How Back goes on once the form may be left. It can also close the applet. */
+    internal var backAgain: () -> Unit = { back() }
+
+    /**
+     * Does [act], which opens another page of the site. A form the person worked on there would be lost, so the page
+     * has to say that every form is as it came. Without that answer the person decides.
+     */
+    internal fun leaveForm(act: () -> Unit) {
+        val scope = active
+        if (!formShown || scope == null) return act()
+        if (inWebsite) return
+        val source = path
+        leavingForm?.cancel()
+        leavingForm = scope.launch {
+            val clean = people.formClean()
+            if (path != source || inWebsite) return@launch
+            fun leave() { formShown = false; act() }
+            if (clean == true || !formShown) return@launch leave()
+            asking = Question("Leave the form on Hacker News?",
+                if (clean == false) "You changed something there and did not send it. Leaving throws it away."
+                else "The page does not say whether something is still written there. Leaving would throw it away.",
+                "Go back to it", "Cancel", other = "Discard it", loses = true,
+                otherwise = { if (path == source && !inWebsite) leave() }) { if (path == source) site() }
+        }
+    }
     var form by mutableStateOf<JSONObject?>(null)
         private set
 
@@ -709,8 +740,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                                         known = name
                                         account = name
                                         lapsed = false
-                                        if (signingIn) say("Signed in as $name")
-                                        signingIn = false
+                                        if (android.os.SystemClock.elapsedRealtime() <= signingIn) say("Signed in as $name")
+                                        signingIn = 0
                                         siteLists?.onLaunch(name)
                                         activityChecks?.schedule(name)
                                         actions.recover()
@@ -760,11 +791,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     /** True while [back] would turn to the page before this one, so a gesture may show it. The order is the same. */
     val canPeel get() = when {
-        website != null || welcoming || actions.decision != null || storyMenu != null || shelf.ticked != null || options || unsaved != null -> false
+        website != null || formShown && !searching || welcoming || actions.decision != null || storyMenu != null || shelf.ticked != null || options || unsaved != null -> false
         threadFilter.open && route == "/item" && !threadFilter.jobs -> false
         reading -> true
         searching && typing -> false
-        else -> searching && pages.isNotEmpty() || pushed
+        else -> searching && pages.isNotEmpty() || pushed && !formShown
     }
 
     fun back(): Boolean {
@@ -793,6 +824,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             search = search.copy(page = previous.page)
             read(true)
         } else if (searching && !pushed && !search.idle) searchFor(searchDefault)
+        else if (formShown && scope != null) leaveForm { backAgain() }
         else if (pushed) {
             val previous = history.removeAt(history.lastIndex)
             go(previous.path, false, PageMove.BACK) {
@@ -814,6 +846,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     fun replace(next: String) = go(next, false, PageMove.SWAP)
 
     private fun go(next: String, push: Boolean, change: PageMove?, prepare: () -> Unit = {}) {
+        if (formShown) return leaveForm { go(next, push, change, prepare) }
         if (change != null) move(change)
         leaving?.cancel()
         if (next != path) {
@@ -886,6 +919,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     fun visit(url: String, title: String = "", detail: String = "") {
         if (preferences?.external == true) return browse(url)
         val source = path
+        signingIn = 0
         leaving?.cancel()
         leaving = active?.launch {
             // The browser itself explains a page that cannot be reached.
@@ -921,15 +955,22 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     fun signIn() {
-        signingIn = true
         site("/login?goto=" + android.net.Uri.encode(path.takeIf { !it.startsWith("@") }?.drop(1)?.ifEmpty { "news" } ?: "news"))
     }
 
-    fun site(target: String? = null) {
+    /**
+     * Opens the site itself, on the page [target] or the one behind this screen. [detail] says in its header what to
+     * do there. [ended] is called when it did not come up, and tells whether the page was loaded all the same.
+     */
+    fun site(target: String? = null, detail: String = "", ended: ((loaded: Boolean) -> Unit)? = null) {
+        if (target != null && formShown) return leaveForm { site(target, detail, ended) }
         val source = path
+        signingIn = 0
         leaving?.cancel()
-        leaving = active?.launch {
+        // Started at once, so that even one that is replaced right away says how it ended.
+        leaving = active?.launch(start = CoroutineStart.UNDISPATCHED) {
             var loaded = false
+            var shown = false
             fun unavailable() {
                 if (path != source) return
                 notice = "Website unavailable"
@@ -951,9 +992,13 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 // False means the person cancelled it, or the browser already explains the failure.
                 // A retry there can still bring the page up later, so the screen counts as left already.
                 strayed = target != null
-                session.showWebsite(context, target?.let(::signIn) ?: sheet("", ""))
+                if (target?.startsWith("/login") == true) signingIn = Long.MAX_VALUE
+                if (context == "primary") formShown = true
+                shown = session.showWebsite(context, target?.let(::signIn) ?: sheet("", detail))
+                if (!shown) signingIn = 0
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { recordFailure(error); unavailable() }
+            catch (error: Exception) { signingIn = 0; recordFailure(error); unavailable() }
+            finally { if (!shown && !inWebsite) ended?.invoke(loaded) }
         }
     }
 
@@ -1002,6 +1047,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     fun refresh() {
         retryAccount()
         if (refreshing) return
+        if (formShown && !searching) return leaveForm { refresh() }
         options = false
         read(true, retain = route !in listOf("/hidden", "/upvoted") && rows != null)
     }
@@ -1010,7 +1056,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         watch?.cancel()
         siteNotice = null
         openingStory = null
-        publishedReplies = null
         unreadable = false
         extending = false
         arrivals = null
@@ -1064,14 +1109,15 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         if (!session.loadPath("primary", target)) failure = "Couldn’t reach the form"
                     }
                     if (key.startsWith("@reply:") && failure.isEmpty()) {
-                        launch { observe("item_thread", target, 200) { publishedReplies = it } }
                         // After a reply is posted the site can show another page. The thread is opened again then,
                         // unless a form with the person's changes is still there.
                         if (!load) launch {
                             delay(5000)
                             if (detail != null || inWebsite || path != key || actions.busy) return@launch
-                            if (submitForm(load = false)?.optBoolean("changed") != true && detail == null && !inWebsite && path == key)
-                                active?.launch { if (path == key && !inWebsite) read(true) }
+                            val clean = people.formClean()
+                            if (detail != null || inWebsite || path != key) return@launch
+                            if (clean == true) active?.launch { if (path == key && !inWebsite) { formShown = false; read(true) } }
+                            else failure = "Hacker News shows another page now"
                         }
                         observe("item_head", target, 1) { records ->
                             detail = records.firstOrNull()?.optJSONObject("value")
@@ -1270,6 +1316,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private var landing: Pair<String, String>? = null
     /** Opens the thread a comment belongs to and stops at that comment. */
     fun wholeThread(story: String, comment: String) {
+        if (formShown) return leaveForm { wholeThread(story, comment) }
         item(story)
         landing = "/item?id=$story" to comment
     }
@@ -1287,6 +1334,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     internal suspend fun renewForm(owner: String): Boolean {
         val here = path
         val stamp = generation
+        formShown = false
         open(here, false)
         // The account of the old page still stands for a moment. Only the one read after it counts.
         val back = withTimeoutOrNull(12000) { snapshotFlow { generation != stamp && account == owner }.first { it } } != null
@@ -1296,6 +1344,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     /** Leaves the finished post for the new stories, where it stands first. Words written since are [kept] as a draft. */
     internal fun submitted(id: String, kept: Boolean) {
+        if (formShown && path == "@post" && !kept) return leaveForm { submitted(id, false) }
         if (kept) return say("Submitted. What you changed since is still in your drafts.", "View") { open("@drafts") }
         if (path != "@post") return say("Submitted", "View") { item(id) }
         unsaved = null
@@ -1305,18 +1354,21 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     /** Leaves the finished comment for its thread and stops there. */
-    internal fun answered(story: String, id: String) {
+    internal fun answered(story: String, id: String, kept: Boolean) {
+        if (formShown) return leaveForm { answered(story, id, kept) }
         unsaved = null
         val page = "/item?id=$story"
         // The page behind was read before the comment existed.
         if (history.lastOrNull()?.path == page) { history.last().kept = null; back() } else open(page, false)
         landing = page to id
-        say("Posted", "Edit") { site("/edit?id=$id") }
+        if (kept) say("Posted. What you changed since is still in your drafts.", "View") { open("@drafts") }
+        else say("Posted", "Edit") { site("/edit?id=$id") }
         if (activityChecks?.firstReply(account) == true) offerReplies = true
     }
 
     fun item(id: String) {
         if (!id.matches(Regex("[1-9][0-9]{0,19}"))) return
+        if (formShown) return leaveForm { item(id) }
         val story = rows?.firstOrNull { it.text("id") == id && it.text("title").isNotBlank() }
         val readFirst = preferences?.readerFirst == true && story != null && story.text("articleUrl").isBlank()
         open("/item?id=" + id)

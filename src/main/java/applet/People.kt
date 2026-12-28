@@ -51,6 +51,7 @@ internal class People(private val reader: Reader) {
     fun save(changes: Map<String, String>, done: () -> Unit = {}) {
         val owner = reader.account
         if (owner.isEmpty() || changes.isEmpty() || saving) return
+        if (reader.holdsForm) return reader.leaveForm { save(changes, done) }
         sending.putAll(changes)
         val sent = reader.actions.saveProfile(changes, proof = {
             val now = profile(owner)
@@ -73,8 +74,20 @@ internal class People(private val reader: Reader) {
         return value
     }
 
-    internal suspend fun ask(part: String, name: String): List<JSONObject> {
-        val token = JSONArray(listOf(part, name, UUID.randomUUID().toString())).toString()
+    /** One item with its words, from a page that shows it was read as [owner]. Null when that failed. */
+    internal suspend fun item(owner: String, id: String): JSONObject? = quietly(8000) { ask("item", id, owner).singleOrNull() }
+
+    /** Whether the open page can be left without losing words typed there. Null when it does not say, which is no yes. */
+    internal suspend fun formClean(): Boolean? = quietly(2000) { ask("form", "").single().getBoolean("clean") }
+
+    private suspend fun <T> quietly(wait: Long, read: suspend () -> T): T? = withTimeoutOrNull(wait) {
+        try { read() }
+        catch (stopped: CancellationException) { throw stopped }
+        catch (_: Exception) { null }
+    }
+
+    internal suspend fun ask(part: String, name: String, owner: String = ""): List<JSONObject> {
+        val token = JSONArray(listOf(part, name, UUID.randomUUID().toString(), owner)).toString()
         val answer = withTimeoutOrNull(20_000) {
             reader.library.session.readerRows("primary", "person_source", token, 2).use { stream ->
                 stream.states.first { it is FeedState.Failed || it is FeedState.Rows && it.complete && it.items.size == it.total }

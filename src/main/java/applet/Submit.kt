@@ -30,17 +30,26 @@ internal fun ColumnScope.SubmitPage(reader: Reader, end: Dp) {
         Bar("Submit", back = { reader.back() }, close = true)
         Status(reader)
         return when {
-            posting.busy -> Working(true, rail = false)
+            posting.busy || posting.coming -> Working(true, rail = false)
             posting.stage == Posting.Stage.RETURNED -> Alone {
                 Empty(Art.PEAK, "Hacker News sent the form back", "Your post is safe here. Their page says what was wrong.") {
-                    Action("See why", tone = Tone.MAIN) { reader.site() }
+                    Action("See why", tone = Tone.MAIN) { posting.reopen() }
+                    Action("Back to your post") { posting.write() }
+                }
+            }
+            posting.unsettled -> Alone {
+                val looked = posting.stage == Posting.Stage.UNLISTED
+                Empty(Art.ARCH, "Did you send it?", (if (looked) "It isn’t among your submissions. If someone posted the link before you, Hacker News may have counted yours as an upvote."
+                    else "We couldn’t tell from your submissions.") + " Your draft is safe here.") {
+                    Action("Check again", tone = Tone.MAIN) { posting.look() }
+                    Action("Back to Hacker News") { posting.reopen() }
+                    Action("It wasn’t posted") { posting.absent() }
                     Action("Back to your post") { posting.write() }
                 }
             }
             posting.stage == Posting.Stage.HANDOVER -> Alone {
-                Empty(Art.ARCH, "Did you send it?", "We’ll look for your post among your submissions. Your draft is safe here.") {
-                    Action("Check your submissions", tone = Tone.MAIN) { posting.look() }
-                    Action("Back to Hacker News") { posting.reopen() }
+                Empty(Art.ARCH, "Nothing was sent yet", "We need to check your account again first. Your draft is safe here.") {
+                    Action("Back to your post", tone = Tone.MAIN) { posting.write() }
                 }
             }
             reader.accountUnavailable -> SignInFirst(reader, "/login?goto=submit")
@@ -50,11 +59,11 @@ internal fun ColumnScope.SubmitPage(reader: Reader, end: Dp) {
             else -> WritingBones(true)
         }
     }
-    Writing(reader, owner, "post") { editor, forget -> PostForm(reader, editor, guest, owner, end, forget) }
+    Writing(reader, owner, "post") { editor, forget, tidy -> PostForm(reader, editor, guest, owner, end, forget, tidy) }
 }
 
 @Composable
-private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, owner: String, end: Dp, forget: () -> Unit) {
+private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, owner: String, end: Dp, forget: () -> Unit, tidy: () -> Unit) {
     val posting = reader.posting
     val title = editor.value.text("title")
     val url = editor.value.text("url")
@@ -63,36 +72,43 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
     val over = title.trim().length - TITLE_LIMIT
     val ready = title.isNotBlank() && over <= 0 && !broken && (guest || posting.open)
     val offered = title.isNotEmpty() && remember { editor.shared } == title
+    val context = LocalContext.current
     fun send(anyway: Boolean = false) {
-        if (guest) reader.needs = "submit" else posting.submit(editor, anyway, forget)
+        if (guest) reader.needs = "submit" else posting.submit(editor, anyway, context::copyPrivately, tidy)
     }
-    LaunchedEffect(editor, posting.stage, editor.sent != null) { if (!guest) posting.resume(editor, forget) }
+    LaunchedEffect(editor, posting.stage, editor.sent != null) { if (!guest) posting.resume(editor, context::copyPrivately, tidy) }
+    if (!guest) LaunchedEffect(owner) { posting.learn(owner) }
+    val there = !guest && posting.unnamed == true
     KeepDraft(reader, listOf(title, url, text).any { it.isNotBlank() } && !posting.busy, "Keep this for later?", "It goes in You › Drafts.", forget)
     Bar("Submit", back = { reader.back() }, close = true) {
         Action(when (posting.stage) {
             Posting.Stage.CHECKING, Posting.Stage.LOOKING -> "Checking…"
             Posting.Stage.SENDING -> "Sending…"
-            else -> "Submit"
+            Posting.Stage.OPENING -> "Opening…"
+            else -> if (there) "Finish on Hacker News" else "Submit"
         }, Modifier.padding(end = 12.dp), Tone.MAIN, enabled = ready, small = true) { send() }
     }
     // What a post came to has its own words here. Everything else is said the usual way.
     if (posting.stage == Posting.Stage.WRITING || reader.actions.review != null && !posting.busy && !posting.asks) Status(reader)
-    Notice(posting.stage == Posting.Stage.FAILED, "Not sent. Your post is safe here. Tap Submit to try again.", "Warning")
+    Notice(posting.stage == Posting.Stage.FAILED, "Not sent. Your post is safe here. Try again.", "Warning")
     Notice(posting.stage == Posting.Stage.RETURNED, "Hacker News sent the form back. Your post is safe here.", "Warning") {
-        Action("See why", tone = Tone.PLAIN, small = true) { reader.site() }
+        Action("See why", tone = Tone.PLAIN, small = true) { posting.reopen() }
     }
-    Notice(posting.stage == Posting.Stage.UNSURE, "It may have been sent. Look before you send it again.", "Warning") {
-        Action("Check your submissions", tone = Tone.PLAIN, small = true) { posting.look() }
+    Notice(posting.stage == Posting.Stage.UNSURE, "It may have been sent, and we couldn’t tell from your submissions. Look before you send it again.", "Warning") {
+        Action("Check again", tone = Tone.PLAIN, small = true) { posting.look() }
+        Action("Your submissions", tone = Tone.PLAIN, small = true) { reader.site("/submitted?id=$owner") }
+        Action("It wasn’t posted", tone = Tone.PLAIN, small = true) { posting.absent() }
     }
     Notice(posting.stage == Posting.Stage.UNLISTED,
         "It isn’t among your submissions. If someone posted the link before you, Hacker News may have counted yours as an upvote.") {
+        Action("Check again", tone = Tone.PLAIN, small = true) { posting.look() }
         Action("Your submissions", tone = Tone.PLAIN, small = true) { reader.site("/submitted?id=$owner") }
         Action("It wasn’t posted", tone = Tone.PLAIN, small = true) { posting.absent() }
     }
     LaunchedEffect(posting.fresh) {
         if (posting.fresh && posting.stage == Posting.Stage.UNSURE) reader.asking = Question("Did that send?",
             "The connection dropped while sending. We’ll look at your submissions before trying again, so it can’t post twice.",
-            "Check your submissions", "") { posting.look() }
+            "Check your submissions", "", owner = owner) { posting.look() }
         posting.fresh = false
     }
     LazyColumn(Modifier.weight(1f).fillMaxWidth().background(page), contentPadding = PaddingValues(Gutter, 14.dp, Gutter, 24.dp + end)) {
@@ -119,6 +135,11 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
             Field("Text", Modifier.padding(top = 14.dp)) {
                 Area(text, "Optional", Modifier.fillMaxWidth(), least = 130.dp) { editor.edit("text", it.take(10000)) }
             }
+            Reveal(there) {
+                Label("You send it on Hacker News’s own page. The link and title are filled in there" +
+                    (if (text.isBlank()) "." else ", and your text is copied so you can paste it."), 13f,
+                    Modifier.padding(top = 10.dp), muted, height = 1.45f)
+            }
         }
         item("rules") {
             Action("What belongs here", Modifier.padding(top = 24.dp).offset(x = (-10).dp), Tone.PLAIN, "Info", small = true) {
@@ -141,16 +162,14 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
 /** The site's form does not say who is signed in, so the applet does not press its button. */
 @Composable
 private fun ColumnScope.LastStep(reader: Reader) {
-    val context = LocalContext.current
-    val text = reader.posting.text
+    val posting = reader.posting
     Bar("Submit", back = { reader.posting.write() }, close = true)
     Status(reader)
     Alone {
         Empty(Art.ARCH, "One last tap on Hacker News", "Their page doesn’t tell this applet which account is signed in, so you send it yourself. " +
-            "The link and title are filled in there." + if (text.isEmpty()) "" else " Copy your text first and paste it in.") {
-            Action("Finish on Hacker News", tone = Tone.MAIN) { reader.posting.finishThere() }
-            if (text.isNotEmpty()) Action("Copy text", symbol = "Copy") { context.copyPrivately(text); reader.say("Text copied") }
-            Action("Back to your post") { reader.posting.write() }
+            "The link and title are filled in there" + if (posting.hasText) ", and your text is copied so you can paste it." else ".") {
+            Action("Finish on Hacker News", tone = Tone.MAIN) { posting.finishThere() }
+            Action("Back to your post") { posting.write() }
         }
     }
 }
@@ -193,12 +212,12 @@ private suspend fun Reader.fillPost(shared: SharedPost, owner: String, index: Dr
     val editor = draft(actions.draftKey(owner, "post"))
     editor.load()
     val old = editor.value
+    val then = editor.edits
     fun fill(from: JSONObject) {
         if (!here()) return
-        if (!sameWords(editor.value, old)) return beginPost(shared, owner, index)
+        if (editor.edits != then) return beginPost(shared, owner, index)
         val titled = from.text("title").isBlank() && shared.title.isNotEmpty()
-        // An earlier attempt that is still open stays with the draft.
-        editor.restore(JSONObject(from.toString()).put("sent", editor.sent).apply {
+        editor.restore(JSONObject(from.toString()).apply {
             if (text("url").isBlank()) put("url", shared.url)
             if (titled) put("title", shared.title)
         })
@@ -210,7 +229,7 @@ private suspend fun Reader.fillPost(shared: SharedPost, owner: String, index: Dr
     when {
         !here() -> Unit
         !editor.ready || editor.conflict -> if (editor.conflict) open("@post") else say("Couldn’t open your draft. Try again.")
-        written.isEmpty() || sameLink(old.text("url"), shared.url) -> fill(old)
+        written.isEmpty() || exactLink(old.text("url"), shared.url) -> fill(old)
         else -> asking = Question("Replace your draft?", "You already started a post: " + old.text(written.first()).trim().take(80),
             "Replace it", "Cancel", harmful = true, other = "Open my draft", owner = owner.takeIf { it != GUEST_AUTHOR }.orEmpty(),
             otherwise = { if (here() && path != "@post") open("@post") }) { fill(JSONObject()) }
