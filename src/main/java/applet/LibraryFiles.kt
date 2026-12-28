@@ -85,6 +85,7 @@ internal fun restoredStory(source: JSONObject): JSONObject {
     val title = source.getString("title")
     require(title.isNotBlank() && title.length <= 4096)
     val story = JSONObject().put("id", id).put("title", title).put("comment", source.optBoolean("comment"))
+        .put("publishedAt", source.optLong("publishedAt").takeIf { it in 1..253402300799L })
         .put("score", source.text("score").take(40)).put("submitter", source.text("submitter").takeIf(::validUser))
     val link = source.text("articleUrl")
     if (link.isNotBlank()) {
@@ -197,6 +198,15 @@ internal fun LibraryFiles(library: Library, reload: () -> Unit) {
             Entry("Clear Saved permanently", tint = accent) { run("Cleared Saved") { library.clearLibrary() } }
         } else {
             Label("Uninstalling erases Saved. A backup can restore items and folders. Files are readable by anyone with access.", Modifier.padding(Gutter))
+            Entry("Estimate storage", "Size of saved items and folders before database overhead") {
+                run("Measuring") {
+                    var bytes = JSONArray(library.folders).toString().toByteArray().size.toLong()
+                    library.forEachPage { records ->
+                        bytes += withContext(Dispatchers.Default) { records.sumOf { it.toString().toByteArray().size.toLong() } }
+                    }
+                    status = android.text.format.Formatter.formatShortFileSize(context, bytes) + " of saved data"
+                }
+            }
             Entry("Include notes in exports", if (notes) "Yes" else "No") { notes = !notes }
             for (format in ExportFormat.entries) Entry(when (format) {
                 ExportFormat.BACKUP -> "Export backup"

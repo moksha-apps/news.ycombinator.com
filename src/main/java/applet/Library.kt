@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.compose.runtime.*
 import computer.nirvana.moksha.client.Codec
 import computer.nirvana.moksha.sdk.Session
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -19,6 +21,32 @@ private const val BASE = "/v1/namespaces/hn"
 private fun JSONArray.objects() = List(length()) { getJSONObject(it) }
 private fun JSONArray.strings() = List(length()) { getString(it) }
 
+internal enum class LibraryOrder(val label: String) {
+    SAVED("Save date"), PUBLISHED("Story date"), POINTS("Points"), AUTHOR("Author")
+}
+
+// Keep only ranking metadata while scanning the local index. Never hold all private notes in memory.
+internal class SavedRank(row: JSONObject) {
+    val id = row.getString("itemId")
+    private val published: Long
+    private val points: Int
+    private val author: String
+    init {
+        val story = row.getJSONObject("snapshot")
+        published = story.optLong("publishedAt")
+        points = count(story.text("score")).toIntOrNull() ?: -1
+        author = story.text("submitter").lowercase().ifEmpty { "\uffff" }
+    }
+    companion object {
+        fun orderBy(order: LibraryOrder): Comparator<SavedRank> = when (order) {
+            LibraryOrder.PUBLISHED -> compareByDescending { it.published }
+            LibraryOrder.POINTS -> compareByDescending { it.points }
+            LibraryOrder.AUTHOR -> compareBy { it.author }
+            LibraryOrder.SAVED -> error("Use the service order")
+        }
+    }
+}
+
 class Library {
     lateinit var session: Session
     private val gate = Mutex()
@@ -28,6 +56,8 @@ class Library {
     var ids by mutableStateOf<Set<String>>(emptySet())
     var entries by mutableStateOf<List<JSONObject>>(emptyList())
     var after by mutableStateOf("")
+    internal var order by mutableStateOf(LibraryOrder.SAVED)
+    private var ranking = emptyList<String>()
     var filter by mutableStateOf("all")
     var query by mutableStateOf("")
     var removed by mutableStateOf<JSONObject?>(null)
@@ -78,15 +108,53 @@ class Library {
     suspend fun list(append: Boolean = false) = gate.withLock {
         val selected = filter
         val text = query
-        val url = Uri.Builder().appendQueryParameter("limit", "10")
-        if (selected != "all") url.appendQueryParameter("folder", selected)
-        if (text.isNotBlank()) url.appendQueryParameter("q", text.trim())
-        if (append && after.isNotEmpty()) url.appendQueryParameter("after", after)
-        val page = requireNotNull(request("GET", "/bookmarks?" + url.build().encodedQuery))
-        if (filter != selected || query != text) return@withLock
-        val rows = page.getJSONArray("bookmarks").objects()
+        val sort = order
+        fun current() = selected == filter && text == query && sort == order
+        suspend fun readPage(cursor: String, limit: Int): JSONObject {
+            val url = Uri.Builder().appendQueryParameter("limit", limit.toString())
+            if (selected != "all") url.appendQueryParameter("folder", selected)
+            if (text.isNotBlank()) url.appendQueryParameter("q", text.trim())
+            if (cursor.isNotEmpty()) url.appendQueryParameter("after", cursor)
+            return requireNotNull(request("GET", "/bookmarks?" + url.build().encodedQuery))
+        }
+        val rows: List<JSONObject>
+        val next: String
+        if (sort == LibraryOrder.SAVED) {
+            ranking = emptyList()
+            val page = readPage(if (append) after else "", 20)
+            rows = page.getJSONArray("bookmarks").objects()
+            next = page.text("next")
+        } else {
+            var buffer = emptyMap<String, JSONObject>()
+            if (!append) {
+                val keys = ArrayList<SavedRank>()
+                var cursor = ""
+                do {
+                    val page = readPage(cursor, 100)
+                    if (!current()) return@withLock
+                    val batch = page.getJSONArray("bookmarks").objects()
+                    if (cursor.isEmpty()) buffer = batch.associateBy { it.getString("itemId") }
+                    batch.mapTo(keys, ::SavedRank)
+                    val following = page.text("next")
+                    check(following.isEmpty() || following != cursor)
+                    cursor = following
+                } while (cursor.isNotEmpty())
+                ranking = withContext(Dispatchers.Default) {
+                    keys.sortWith(SavedRank.orderBy(sort))
+                    keys.map { it.id }
+                }
+            }
+            val start = if (append) after.toIntOrNull() ?: return@withLock else 0
+            val end = minOf(start + 20, ranking.size)
+            rows = ranking.subList(start, end).mapNotNull { id ->
+                if (!current()) return@withLock
+                buffer[id] ?: request("GET", "/bookmarks/" + Uri.encode(id), optional = true)
+            }
+            next = if (end == ranking.size) "" else end.toString()
+        }
+        if (!current()) return@withLock
         entries = if (append) (entries + rows).distinctBy { it.text("itemId") } else rows
-        after = page.text("next")
+        after = next
     }
 
     suspend fun find(id: String) = gate.withLock {
@@ -188,7 +256,7 @@ class Library {
         val snapshot = restore?.getJSONObject("snapshot") ?: previous?.getJSONObject("snapshot") ?: JSONObject()
             .put("kind", "hn.story").put("v", 1).put("itemId", id).put("discussionUrl", discussion)
             .put("articleUrl", story.opt("articleUrl") ?: JSONObject.NULL).put("submitter", story.opt("submitter") ?: JSONObject.NULL)
-            .put("score", story.text("score")).put("comment", story.optBoolean("comment"))
+            .put("publishedAt", story.optLong("publishedAt")).put("score", story.text("score")).put("comment", story.optBoolean("comment"))
             .put("title", story.getString("title")).put("truncated", false).put("capturedAtMs", System.currentTimeMillis())
         val length = note.codePointCount(0, note.length)
         if (length > NOTE_LIMIT) throw LibraryError("Shorten your note to $NOTE_LIMIT characters.")

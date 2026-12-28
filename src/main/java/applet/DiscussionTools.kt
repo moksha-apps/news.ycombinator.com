@@ -145,7 +145,7 @@ internal fun CommentActions(row: JSONObject, reader: Reader) {
             Entry(if (id in reader.library.ids) "Edit bookmark" else "Save comment", symbol = "Saved") {
                 visible = false
                 reader.keep(JSONObject().put("id", id).put("submitter", row.text("author"))
-                    .put("title", body.take(1400)).put("comment", true))
+                    .put("publishedAt", row.optLong("publishedAt")).put("title", body.take(1400)).put("comment", true))
             }
         }
         val author = row.text("author")

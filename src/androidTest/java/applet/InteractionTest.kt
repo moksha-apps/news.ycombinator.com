@@ -837,4 +837,15 @@ class InteractionTest {
         check(suggestTitle("https://example.org/1234567") == null)
         check(limitTitle("A".repeat(79) + "🙂").length == 79)
     }
+
+    @Test fun savedOrderUsesNumericValuesAndPutsMissingFieldsLast() {
+        fun rank(id: String, author: String, points: String, published: Long) = SavedRank(
+            JSONObject().put("itemId", id).put("snapshot", JSONObject().put("submitter", author)
+                .put("score", points).put("publishedAt", published)))
+        val keys = listOf(rank("1", "", "", 0), rank("2", "alice", "9 points", 300), rank("3", "Bob", "110 points", 10))
+        fun ids(order: LibraryOrder) = keys.sortedWith(SavedRank.orderBy(order)).map { it.id }
+        check(ids(LibraryOrder.POINTS) == listOf("3", "2", "1"))
+        check(ids(LibraryOrder.PUBLISHED) == listOf("2", "3", "1"))
+        check(ids(LibraryOrder.AUTHOR) == listOf("2", "3", "1"))
+    }
 }

@@ -4,6 +4,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,6 +73,7 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
     var loaded by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var retry by remember { mutableIntStateOf(0) }
+    var pendingRemoval by remember { mutableStateOf<JSONObject?>(null) }
     var entry by remember { mutableStateOf<JSONObject?>(null) }
     var note by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(emptySet<String>()) }
@@ -100,6 +107,19 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
             try { runAction(action) } finally { busy = false }
         }
     }
+    fun remove(record: JSONObject, approved: Boolean = false) {
+        if (!approved && record.savedNote().isNotBlank()) { pendingRemoval = record; return }
+        change {
+            library.remove(record)
+            pendingRemoval = null
+            if (editing) reader.back() else library.list()
+        }
+    }
+    Sheet(pendingRemoval, { pendingRemoval = null }) { record ->
+        SheetTitle("Remove bookmark and private note?", record.story().text("title"))
+        Entry("Keep bookmark") { pendingRemoval = null }
+        Entry("Remove both", tint = accent) { remove(record, approved = true) }
+    }
     LaunchedEffect(retry) {
         runAction {
             library.load()
@@ -111,7 +131,7 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
             loaded = true
         }
     }
-    LaunchedEffect(loaded, library.query, library.filter, retry) {
+    LaunchedEffect(loaded, library.query, library.filter, library.order, retry) {
         if (loaded && saved) {
             listing = true
             library.entries = emptyList()
@@ -176,7 +196,7 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Action("Save", Modifier.fillMaxWidth(), Tone.MAIN, enabled = !busy && note.codePointCount(0, note.length) <= NOTE_LIMIT) { change { library.save(story, entry, note, selected); reader.back() } }
                     if (entry != null) Action("Remove bookmark", Modifier.fillMaxWidth(), Tone.DANGER) {
-                        change { library.remove(requireNotNull(entry)); reader.back() }
+                        remove(requireNotNull(entry))
                     }
                 }
             }
@@ -186,6 +206,7 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val choices = listOf("all" to "All", "unfiled" to "Unfiled") +
                         library.folders.map { it.text("id") to it.text("name") }
+                    item { Chip(library.order.label, menu = true, role = Role.Button) { sheet = "Sort saved items" } }
                     items(choices) { (id, title) ->
                         val count = library.counts.optInt(id, library.folders.find { it.text("id") == id }?.optInt("count") ?: 0)
                         Chip(if (count > 0) "$title  $count" else title, library.filter == id) { library.filter = id }
@@ -209,7 +230,14 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
                         retry++
                     }
                     SheetTitle(mode)
-                    if (mode == "Remove saved items?") {
+                    if (mode == "Sort saved items") {
+                        for (option in LibraryOrder.entries) Entry(option.label, chosen = library.order == option) {
+                            library.order = option
+                            reader.scroll.requestScrollToItem(0)
+                            sheet = ""
+                        }
+                        Label("Points and story dates reflect what was available when you saved the item. Missing values appear last.", Modifier.padding(Gutter), color = muted)
+                    } else if (mode == "Remove saved items?") {
                         Label("Remove ${chosen.size} items from Saved and all folders? Their notes will be permanently lost.", Modifier.padding(Gutter))
                         Entry("Keep items") { sheet = "Organize" }
                         Entry("Remove permanently", tint = accent) { apply { library.bulk(chosen, delete = true) } }
@@ -234,7 +262,7 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
                     LazyColumn(Modifier.fillMaxSize(), if (waiting) rememberLazyListState() else reader.scroll, PaddingValues(bottom = end)) {
                         if (waiting) { if (error.isEmpty()) item { Loading { repeat(6) { StoryBones(it) } } } }
                         else if (library.entries.isEmpty() && error.isEmpty()) item {
-                            if (library.query.isEmpty()) Empty("Saved", "No saved stories here", "Tap the bookmark under a story, or swipe the story to the left.")
+                            if (library.query.isEmpty()) Empty("Saved", "No saved stories here", "Tap the bookmark under a story to save it here.")
                             else Empty("Search", "No matches", "Try other words.")
                         }
                         items(library.entries, key = { it.getString("itemId") }) { record ->
@@ -251,7 +279,7 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
                                         }
                                     }
                                 } else if (row != null) Story(row, reader, listOf(names.joinToString(", "), record.savedNote())
-                                    .filter { it.isNotBlank() }.joinToString(" · ")) { change { library.remove(record); library.list() } }
+                                    .filter { it.isNotBlank() }.joinToString(" · ")) { remove(record) }
                                 else Label("Unsupported bookmark", Modifier.padding(Gutter), color = muted)
                             }
                         }
@@ -268,10 +296,27 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
                 if (!loaded) { if (error.isEmpty()) Group { Loading { repeat(3) { EntryBones() } } } }
                 else if (library.folders.isEmpty()) Empty("Folder", "No folders yet", "Folders keep saved stories together on this device.")
                 else Group {
-                    for (item in library.folders) {
+                    val centers = remember(library.folders) { mutableMapOf<Int, Float>() }
+                    for ((index, item) in library.folders.withIndex()) key(item.text("id")) {
                         val count = library.counts.optInt(item.text("id"), item.optInt("count"))
-                        Entry(item.text("name"), "$count " + if (count == 1) "story" else "stories", "Folder", arrow = true) {
-                            folder = item; name = item.text("name"); folderColor = item.text("color"); deleting = false
+                        var drag by remember { mutableFloatStateOf(0f) }
+                        Box(Modifier.fillMaxWidth().onGloballyPositioned {
+                            centers[index] = it.positionInParent().y + it.size.height / 2f
+                        }.zIndex(if (drag == 0f) 0f else 1f).graphicsLayer { translationY = drag }
+                            .background(card).pointerInput(library.folders, busy) {
+                                if (!busy) detectDragGesturesAfterLongPress(
+                                    onDragCancel = { drag = 0f },
+                                    onDragEnd = {
+                                        val y = (centers[index] ?: 0f) + drag
+                                        val target = centers.minByOrNull { kotlin.math.abs(it.value - y) }?.key ?: index
+                                        drag = 0f
+                                        if (target != index) change { library.reorder(item, target - index) }
+                                    }
+                                ) { event, delta -> event.consume(); drag += delta.y }
+                            }) {
+                            Entry(item.text("name"), "$count " + if (count == 1) "story" else "stories", "Folder", arrow = true) {
+                                folder = item; name = item.text("name"); folderColor = item.text("color"); deleting = false
+                            }
                         }
                     }
                 }
