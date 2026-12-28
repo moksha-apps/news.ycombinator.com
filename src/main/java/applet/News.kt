@@ -133,7 +133,7 @@ private fun Listing(reader: Reader, end: Dp) = Column(Modifier.fillMaxSize()) {
     key(reader.path, reader.search) {
         val scroll = reader.scroll
         val rows by remember(reader) {
-            derivedStateOf { reader.rows?.let { visibleThread(it, reader.collapsed) } }
+            derivedStateOf { reader.rows?.let(reader::displayedRows) }
         }
         val waiting = rows == null
         // A list follows the row at its top by key. At the very top, new stories should show instead.
@@ -205,7 +205,11 @@ private fun NextComment(reader: Reader, modifier: Modifier) {
 
 @Composable
 private fun Record(row: JSONObject, reader: Reader) {
-    if (row.has("parts")) Comment(row, reader) else Story(row, reader)
+    when {
+        reader.route == "/item" && reader.threadFilter.jobs -> JobSummary(row, reader)
+        row.has("parts") -> Comment(row, reader)
+        else -> Story(row, reader)
+    }
 }
 
 @Composable
@@ -222,6 +226,7 @@ private fun Failure(reader: Reader) {
 @Composable
 private fun Nothing(reader: Reader) {
     when {
+        reader.route == "/item" && reader.rows.orEmpty().isNotEmpty() -> Empty("Search", "No matching comments", "Try other words or load more replies.")
         reader.route == "/item" -> if (reader.detail?.optJSONObject("head") == null) Empty("Info", "No such item")
             else Empty("Discussion", "No comments yet")
         reader.route == "/user" -> Empty("Me", "No such user")
@@ -404,7 +409,7 @@ private fun Tray(row: JSONObject, reader: Reader, remove: (() -> Unit)?) {
         if (comments.isNotBlank() || remove != null) TrayItem("Discussion", comments.replace('\u00a0', ' ').ifBlank { "Discussion" },
             Modifier.weight(1f), if (comments.isBlank()) "" else count(comments).ifEmpty { "0" }) { reader.item(id) }
         val saved = remove != null || id in reader.library.ids
-        TrayItem("Saved", if (remove != null) "Remove bookmark" else if (saved) "Edit bookmark" else "Save", Modifier.weight(1f),
+        TrayItem("Saved", if (remove != null) "Remove bookmark" else if (saved) "Edit bookmark" else "Save", Modifier.weight(1f).held("Edit note and folders") { reader.save(row) },
             tint = if (saved) accent else muted, filled = saved, action = remove ?: { reader.keep(row) })
         TrayItem("Share", "Share discussion", Modifier.weight(1f)) { share(context, "https://news.ycombinator.com/item?id=$id") }
         TrayItem("More", "Story actions", Modifier.width(48.dp)) { reader.storyMenu = row }

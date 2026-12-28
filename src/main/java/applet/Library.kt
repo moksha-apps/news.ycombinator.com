@@ -113,6 +113,65 @@ class Library {
         id
     }
 
+    suspend fun reorder(folder: JSONObject, step: Int) = gate.withLock {
+        val order = folders.map { it.getString("id") }.toMutableList()
+        val from = order.indexOf(folder.getString("id"))
+        if (from !in order.indices || from + step !in order.indices) return@withLock
+        order.add(from + step, order.removeAt(from))
+        request("POST", "/folder-order", JSONObject().put("folderIds", JSONArray(order)))
+        refresh()
+    }
+
+    suspend fun bulk(items: Set<String>, add: String? = null, detach: String? = null, delete: Boolean = false) = gate.withLock {
+        require(items.size in 1..100 && items.all { it in ids })
+        require(if (delete) add == null && detach == null else add != null || detach != null)
+        val operation = JSONObject().put("itemIds", JSONArray(items.toList()))
+        if (add != null) operation.put("addFolderIds", JSONArray(listOf(add)))
+        if (detach != null) operation.put("removeFolderIds", JSONArray(listOf(detach)))
+        if (delete) operation.put("remove", true)
+        request("POST", "/bookmarks/batch", operation)
+        if (delete) ids = ids - items
+        removed = null
+        refresh()
+    }
+
+    suspend fun forEachPage(folder: String? = null, consume: suspend (List<JSONObject>) -> Unit) {
+        var cursor = ""
+        do {
+            val url = Uri.Builder().appendQueryParameter("limit", "100")
+            if (folder != null) url.appendQueryParameter("folder", folder)
+            if (cursor.isNotEmpty()) url.appendQueryParameter("after", cursor)
+            val page = gate.withLock { requireNotNull(request("GET", "/bookmarks?" + url.build().encodedQuery)) }
+            val next = page.text("next")
+            check(next.isEmpty() || next != cursor)
+            consume(page.getJSONArray("bookmarks").objects())
+            cursor = next
+        } while (cursor.isNotEmpty())
+    }
+
+    suspend fun moveContents(from: String, to: String) {
+        require(from != to)
+        val selected = mutableSetOf<String>()
+        forEachPage(from) { page -> page.mapTo(selected) { it.getString("itemId") } }
+        selected.chunked(100).forEach { bulk(it.toSet(), add = to, detach = from) }
+    }
+
+    suspend fun clearLibrary() = gate.withLock {
+        val library = requireNotNull(request("GET", ""))
+        val revision = library.getJSONObject("namespace").getLong("revision")
+        request("DELETE", "?revision=$revision")
+        ready = false
+        indexed = false
+        ids = emptySet()
+        entries = emptyList()
+        folders = emptyList()
+        removed = null
+        filter = "all"
+        query = ""
+        after = ""
+        refresh()
+    }
+
     suspend fun remove(entry: JSONObject) = gate.withLock {
         val id = entry.getString("itemId")
         request("DELETE", "/bookmarks/" + Uri.encode(id) + "?revision=" + entry.getLong("revision"))
@@ -122,13 +181,14 @@ class Library {
     }
 
     suspend fun save(story: JSONObject, previous: JSONObject?, note: String, folderIds: Set<String>,
-                     restore: JSONObject? = null) = gate.withLock {
+                     restore: JSONObject? = null, savedAt: Long? = restore?.getLong("savedAtMs")) = gate.withLock {
         val id = story.getString("id")
         require(id.matches(Regex("[1-9][0-9]{0,19}")))
         val discussion = "https://news.ycombinator.com/item?id=" + id
         val snapshot = restore?.getJSONObject("snapshot") ?: previous?.getJSONObject("snapshot") ?: JSONObject()
             .put("kind", "hn.story").put("v", 1).put("itemId", id).put("discussionUrl", discussion)
             .put("articleUrl", story.opt("articleUrl") ?: JSONObject.NULL).put("submitter", story.opt("submitter") ?: JSONObject.NULL)
+            .put("score", story.text("score")).put("comment", story.optBoolean("comment"))
             .put("title", story.getString("title")).put("truncated", false).put("capturedAtMs", System.currentTimeMillis())
         val length = note.codePointCount(0, note.length)
         if (length > NOTE_LIMIT) throw LibraryError("Shorten your note to $NOTE_LIMIT characters.")
@@ -141,7 +201,7 @@ class Library {
             .put("searchText", searchable.utf8Prefix(4096))
             .put("folderIds", JSONArray(folderIds.toList())).put("note", if (extended) "" else note)
             .put("revision", previous?.getLong("revision") ?: JSONObject.NULL)
-        if (restore != null) body.put("savedAtMs", restore.getLong("savedAtMs"))
+        if (savedAt != null) body.put("savedAtMs", savedAt)
         request("PUT", "/bookmarks/" + id, body)
         ids = ids + id
         removed = null

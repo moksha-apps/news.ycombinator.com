@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import java.time.LocalDate
 
 internal val extraLists = linkedMapOf(
+    "/submitted?id=whoishiring" to "Who is hiring?",
     "/active" to "Active stories", "/pool" to "Second chance",
     "/asknew" to "All Ask HN", "/shownew" to "All Show HN",
     "/noobstories" to "New contributors", "/noobcomments" to "New contributors’ comments",

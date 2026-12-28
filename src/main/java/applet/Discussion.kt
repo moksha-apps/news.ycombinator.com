@@ -30,6 +30,7 @@ fun Reader.screenTitle() = chosen?.title ?: when {
     path == "/submit" || path == "@post" -> "Post"
     path.startsWith("@reply:") -> "Reply"
     path == "@me" -> "You"
+    path in extraLists -> extraLists.getValue(path)
     route in extraLists -> extraLists.getValue(route)
     path == "@settings" -> "Settings"
     path == "@save" -> "Save story"
@@ -125,7 +126,7 @@ private fun Rich(parts: JSONArray?, reader: Reader, modifier: Modifier = Modifie
     val foreground = ink
     val link = accent
     val scale = readingScale.current
-    val query = if (reader.searching) reader.search.query else ""
+    val query = if (reader.searching) reader.search.query else reader.threadFilter.term
     val content = remember(parts, foreground, link, query) {
         buildAnnotatedString {
             for (i in 0 until parts.length()) {
@@ -182,7 +183,7 @@ fun Comment(row: JSONObject, reader: Reader) {
     val rails = listOf(accent, Color(0xff4d78ff), Color(0xff1aa396), Color(0xffb8842a))
     val inset = Gutter + (depth * 12).dp
     val closed = reader.collapsed.containsKey(id)
-    val foldable = reader.route == "/item"
+    val foldable = reader.route == "/item" && reader.threadFilter.term.isBlank()
     Column(Modifier.fillMaxWidth().background(card).drawBehind {
         if (depth > 0) {
             val x = (inset - 9.dp).toPx()
@@ -243,7 +244,8 @@ fun Comment(row: JSONObject, reader: Reader) {
                     val parent = row.text("parent")
                     // The parent of a top-level comment is the page itself.
                     if (parent.isNotBlank() && (!foldable || depth > 0 || reader.path == "/item?id=$id")) Small("Parent") { if (!reader.revealComment(parent)) reader.item(parent) }
-                    if (reader.path != "/item?id=$id") Small("Thread") { reader.item(id) }
+                    if (reader.path != "/item?id=$id") Small(if (depth >= 5) "Open branch" else "Thread") { reader.item(id) }
+                    CommentActions(row, reader)
                 }
             }
         }
@@ -359,6 +361,7 @@ fun Detail(value: JSONObject, reader: Reader) {
             else -> "Comments"
         }, Modifier.fillMaxWidth().background(paper).padding(horizontal = Gutter, vertical = 10.dp).semantics { heading() },
             13, muted, FontWeight.Bold)
+        if (reader.rows.orEmpty().isNotEmpty()) DiscussionTools(reader)
         Divider()
     }
 }

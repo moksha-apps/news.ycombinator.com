@@ -713,4 +713,88 @@ class InteractionTest {
             }
         }
     }
+
+    @Test fun filterHiringWithoutMixingBranches() {
+        fun row(id: Int, depth: Int, body: String) = JSONObject().put("id", id.toString())
+            .put("depth", depth).put("author", "sample$id")
+            .put("parts", org.json.JSONArray().put(JSONObject().put("text", body)))
+        val rows = listOf(row(10, 0, "One | On-site | Paris"), row(31, 1, "Remote in Paris?"),
+            row(20, 0, "Two | Remote | Paris\nKotlin developer"), row(21, 1, "Interested"))
+        val filter = DiscussionFilter()
+        fun ids() = filter.apply(rows, emptyMap()).map { it.optInt("id") }
+        filter.newest = true
+        check(ids() == listOf(20, 21, 10, 31))
+        filter.term = "remote"
+        check(ids() == listOf(31, 20))
+        filter.jobs = true
+        filter.location = "paris"
+        filter.kind = "Remote"
+        filter.term = "Kotlin"
+        check(ids() == listOf(20))
+        filter.kind = "Contract"
+        check(ids().isEmpty())
+        filter.kind = "On-site"
+        filter.term = ""
+        check(ids() == listOf(10))
+    }
+
+    @Test fun shareOnlySuggestsAWebLink() {
+        fun incoming(value: String) = android.content.Intent(android.content.Intent.ACTION_SEND)
+            .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, value)
+        val suggestion = sharedPost(incoming("A title\nhttps://example.org/story?a=1"))
+        check(suggestion == SharedPost("https://example.org/story?a=1", "A title"))
+        check(sharedPost(incoming("file:///private/file")) == null)
+        check(sharedPost(incoming("https://name@example.org")) == null)
+        check(sharedPost(incoming("https://example.org").setType("text/html")) == null)
+        check(sharedPost(incoming("https://example.org/" + "x".repeat(2050))) == null)
+    }
+
+    @Test fun longNotesRemainPrivateWhenReopeningAStory() {
+        val snapshot = JSONObject().put("kind", "hn.story").put("itemId", "18").put("v", 1)
+        val entry = JSONObject().put("snapshot", snapshot).put("itemId", "18").put("note", "short")
+        check(entry.savedNote() == "short")
+        val long = "🍀".repeat(1000)
+        snapshot.put("longNote", long)
+        check(entry.savedNote() == long)
+        check(!entry.story().has("longNote"))
+        check(entry.savedNote() == long)
+    }
+
+    @Test fun appearancePersistsAndMigratesTheOldPicker() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("test-appearance", 0)
+        prefs.edit().clear().apply()
+        try {
+            val defaults = Appearance(prefs)
+            check(defaults.theme == "Moksha theme")
+            defaults.theme = "Classic Light"
+            defaults.openingList = "/ask"
+            defaults.persist()
+            check(Appearance(prefs).theme == "Classic Light" && Appearance(prefs).openingList == "/ask")
+            prefs.edit().putString("theme", "Lights out").putString("openingList", "/unknown").apply()
+            check(Appearance(prefs).theme == "Classic Dark" && Appearance(prefs).openingList == "/")
+        } finally {
+            prefs.edit().clear().apply()
+        }
+    }
+
+    @Test fun exportsProtectNotesAndTreatLinksAsUntrusted() {
+        val snapshot = JSONObject().put("kind", "hn.story").put("v", 1).put("itemId", "1")
+            .put("title", "=1+1 <script>").put("longNote", "sensitive note")
+            .put("articleUrl", "https://example.org/story")
+        val entry = JSONObject().put("itemId", "1").put("snapshot", snapshot).put("savedAtMs", 123)
+        for (format in ExportFormat.entries) {
+            val text = exportRow(entry, emptyMap(), false, format)
+            check("sensitive note" !in text)
+            check("sensitive note" in exportRow(entry, emptyMap(), true, format))
+            if (format == ExportFormat.TABLE) check(text.startsWith("\"'=1+1"))
+            if (format == ExportFormat.PAGE) check("<script>" !in text)
+        }
+        val backup = JSONObject(exportRow(entry, emptyMap(), true, ExportFormat.BACKUP))
+        val item = backup.getJSONObject("item")
+        check(restoredStory(item).text("id") == "1" && !item.has("longNote"))
+        check(runCatching { restoredStory(item.put("articleUrl", "file:///secret")) }.isFailure)
+        item.remove("articleUrl")
+        check(runCatching { restoredStory(item.put("id", "1&other=yes")) }.isFailure)
+    }
 }

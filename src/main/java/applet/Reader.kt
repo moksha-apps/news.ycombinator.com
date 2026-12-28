@@ -224,6 +224,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         reading = offset >= 0 && route == "/item"
         articleScroll = ScrollState(offset.coerceAtLeast(0))
     }
+    internal var threadFilter by mutableStateOf(DiscussionFilter())
+    internal fun displayedRows(source: List<JSONObject>): List<JSONObject> =
+        if (route == "/item") threadFilter.apply(source, collapsed) else source
+
     var parts by mutableIntStateOf(1)
     var partsLoaded by mutableIntStateOf(0)
     val collapsed = mutableStateMapOf<String, Boolean>()
@@ -598,6 +602,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             if (path == "@post") sharedPost = null
             form = null
             collapsed.clear()
+            threadFilter = DiscussionFilter()
             parts = 1
         }
         profile?.let { profiles[it.text("name")] = it }
@@ -930,7 +935,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     fun nextRoot() {
-        val comments = visibleThread(rows ?: return, collapsed)
+        val comments = displayedRows(rows ?: return)
         val roots = comments.indices.filter { comments[it].optInt("depth") == 0 }
         if (roots.isEmpty()) return
         val offset = (if (detail == null) 0 else 1) + (if (failure.isEmpty()) 0 else 1)
@@ -945,6 +950,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         val target = comments.indexOfFirst { it.text("id") == id }
         if (target == -1) return false
         closeArticle()
+        threadFilter = DiscussionFilter()
         var depth = comments[target].optInt("depth")
         collapsed.remove(id)
         for (index in target - 1 downTo 0) {

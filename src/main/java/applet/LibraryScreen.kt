@@ -68,6 +68,10 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
     var folderColor by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf<JSONObject?>(null) }
     var name by remember { mutableStateOf("") }
+    var selecting by remember(library.filter, library.query) { mutableStateOf(false) }
+    var chosen by remember(selecting) { mutableStateOf(emptySet<String>()) }
+    var sheet by remember(selecting) { mutableStateOf("") }
+    var moving by remember(folder) { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     val editing = reader.path == "@save"
     val saved = reader.path == "@saved"
@@ -181,7 +185,40 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
                         val count = library.counts.optInt(id, library.folders.find { it.text("id") == id }?.optInt("count") ?: 0)
                         Chip(if (count > 0) "$title  $count" else title, library.filter == id) { library.filter = id }
                     }
-                    item { Chip("Edit folders", role = Role.Button) { reader.open("@folders") } }
+                    item {
+                        Chip(if (selecting) "Cancel" else "Select items", selecting, role = Role.Button) {
+                            selecting = !selecting
+                        }
+                    }
+                    item { Chip("Folders and files", role = Role.Button) { reader.open("@folders") } }
+                }
+                if (selecting) Row(Modifier.padding(horizontal = Gutter), verticalAlignment = Alignment.CenterVertically) {
+                    Label("${chosen.size} selected", Modifier.weight(1f))
+                    Action("Organize", enabled = chosen.isNotEmpty() && !busy) { sheet = "Organize" }
+                }
+                Sheet(sheet.takeIf { it.isNotBlank() }, { sheet = "" }) { mode ->
+                    fun apply(action: suspend () -> Unit) = change {
+                        action()
+                        sheet = ""
+                        selecting = false
+                        retry++
+                    }
+                    SheetTitle(mode)
+                    if (mode == "Remove saved items?") {
+                        Label("Remove ${chosen.size} items from Saved and all folders? Their notes will be permanently lost.", Modifier.padding(Gutter))
+                        Entry("Keep items") { sheet = "Organize" }
+                        Entry("Remove permanently", tint = accent) { apply { library.bulk(chosen, delete = true) } }
+                    } else {
+                        for (category in library.folders) {
+                            val id = category.text("id")
+                            Entry("Add to " + category.text("name")) { apply { library.bulk(chosen, add = id) } }
+                            if (library.entries.any { it.text("itemId") in chosen && id in it.folderIds() }) {
+                                Entry("Remove from " + category.text("name"), "Keep in Saved") { apply { library.bulk(chosen, detach = id) } }
+                            }
+                        }
+                        Entry("Remove from Saved", tint = accent) { sheet = "Remove saved items?" }
+                    }
+                    if (error.isNotBlank()) Label(error, Modifier.padding(Gutter), color = accent)
                 }
                 Notice(library.removed != null, "Removed from Saved.") {
                     Action("Undo", tone = Tone.PLAIN) { change { library.undo(); library.list() } }
@@ -199,7 +236,16 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
                             val row = remember(record) { runCatching { record.story() }.getOrNull() }
                             val names = record.folderIds().let { ids -> library.folders.filter { it.text("id") in ids }.map { it.text("name") } }
                             Box(Modifier.animateItem()) {
-                                if (row != null) Story(row, reader, listOf(names.joinToString(", "), record.savedNote())
+                                if (row != null && selecting) {
+                                    val id = record.getString("itemId")
+                                    Entry(row.text("title"), if (id in chosen) "Selected" else "Select", chosen = id in chosen) {
+                                        when {
+                                            id in chosen -> chosen -= id
+                                            chosen.size < 100 -> chosen += id
+                                            else -> error = "Select up to 100 items at a time."
+                                        }
+                                    }
+                                } else if (row != null) Story(row, reader, listOf(names.joinToString(", "), record.savedNote())
                                     .filter { it.isNotBlank() }.joinToString(" · ")) { change { library.remove(record); library.list() } }
                                 else Label("Unsupported bookmark", Modifier.padding(Gutter), color = muted)
                             }
@@ -212,6 +258,7 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
             }
             else -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
                 .padding(start = Gutter, end = Gutter, top = 12.dp, bottom = 24.dp + end), Arrangement.spacedBy(20.dp)) {
+                if (loaded) LibraryFiles(library) { retry++ }
                 NewFolder(if (folder == null) name else "", { name = it }) { change { library.folder(null, name.trim()); name = "" } }
                 if (!loaded) { if (error.isEmpty()) Group { Loading { repeat(3) { EntryBones() } } } }
                 else if (library.folders.isEmpty()) Empty("Folder", "No folders yet", "Folders keep saved stories together on this device.")
@@ -239,6 +286,18 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
                     }
                 }
             }
+            if (!deleting) {
+                val position = library.folders.indexOf(item)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Action("Move up", enabled = position > 0) { change { library.reorder(item, -1); close() } }
+                    Action("Move down", enabled = position in 0 until library.folders.lastIndex) { change { library.reorder(item, 1); close() } }
+                }
+                if (library.folders.size > 1) Entry("Move all items to…", "Keep other folder memberships") { moving = !moving }
+                if (moving) for (to in library.folders) if (to.text("id") != item.text("id")) {
+                    Entry(to.text("name")) { change { library.moveContents(item.text("id"), to.text("id")); close() } }
+                }
+            }
+            if (error.isNotEmpty()) Label(error, color = accent)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (deleting) {
                     Action("Keep", Modifier.weight(1f)) { deleting = false }

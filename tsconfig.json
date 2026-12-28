@@ -22,7 +22,6 @@
     "src/page",
     "src/shared/feeds.ts",
     "src/page.ts",
-    "src/routes.ts",
     "page.ts"
   ]
 }

@@ -5,7 +5,6 @@ import { test } from "node:test";
 import { parseHTML } from "linkedom";
 import { submit } from "../src/adapter/submit.ts";
 import module from "../src/page.ts";
-import { ROUTES, signInUrl, whenScreen } from "../src/routes.ts";
 import { showComment, threadParts } from "../src/adapter/item.ts";
 import { ageText, COMMENT_TEXT_MAX, fitComment, linkify, story as readStory } from "../src/adapter/read.ts";
 import { publishHn } from "../src/page/hn.ts";
@@ -105,18 +104,17 @@ test("the account reader reports the name, false when signed out, and null witho
   assert.equal(read("signedOut", parse(feedPage({ signedIn: false }), "https://news.ycombinator.com/")), true);
   assert.equal(read("account", parse(feedPage(), "https://hn.algolia.com/?query=x")), null, "the search site shows no account");
   assert.equal(read("account", parse(feedPage())), null, "a page without a URL says nothing");
-  // Sign-in returns to the page that needed it.
-  assert.equal(signInUrl("https://news.ycombinator.com/upvoted?id=alice"), "/login?goto=upvoted%3Fid%3Dalice");
 });
 
-test("the route table keeps HN's routes in match order", () => {
-  assert.equal(ROUTES.length, 29);
-  assert.deepEqual(ROUTES.slice(0, 3).map(route => route.id), ["account", "search", "home"]);
-  for (const id of ["account", "hidden", "upvoted", "submit", "submit-result"]) {
-    assert.equal(ROUTES.find(route => route.id === id).requiresAccount, true, id);
+test("directory pages use their own keyed feeds and never replace the public launch list", () => {
+  for (const key of ["/active", "/front?day=2026-12-01", "/submitted?id=whoishiring", "/pool", "/classic"]) {
+    const doc = parse(feedPage({ signedIn: false }), "https://news.ycombinator.com" + key);
+    const lists = new Map();
+    publishHn({ feed: (name, page) => ({ set() {}, publish: rows => lists.set(name, { page, rows }) }) }, doc, key);
+    assert.equal(lists.has(FEEDS.front), false);
+    assert.equal(lists.get(FEEDS.stories).page, key);
+    assert.deepEqual(lists.get(FEEDS.stories).rows.map(row => row.key), ["1001", "1002"]);
   }
-  assert.ok(whenScreen("feed").some(guard => guard.pattern === "/newest"));
-  assert.equal(whenScreen("feed"), whenScreen("feed"), "one guard array per screen");
 });
 
 test("feed stories are keyed by item id and read their subtext row", () => {

@@ -23,6 +23,7 @@ open class MainActivity : ComponentActivity() {
     protected open val configurationHash: String get() = Bindings.CONFIG
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session: Session? = null
+    internal val files = LibraryPicker(this)
     private val drafts by lazy { androidx.lifecycle.ViewModelProvider(this)[DraftStore::class.java] }
     internal val reader by lazy { Reader(drafts, packageName) }
     private var started = false
