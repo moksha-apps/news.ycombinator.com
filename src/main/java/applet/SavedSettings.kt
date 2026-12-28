@@ -46,12 +46,8 @@ internal fun SavedSettings(reader: Reader, body: Modifier, end: Dp) {
         }
         if (total > 0 || library.folders.isNotEmpty()) item("delete") {
             Group("Delete") {
-                Entry("Delete everything saved", symbol = "Delete", tint = danger) {
-                    val folders = library.folders.size
-                    reader.asking = Question("Delete everything saved?", stories(total) + when (folders) { 0 -> ""; 1 -> ", 1 category"; else -> ", $folders categories" } +
-                        " and all notes go from this phone. This can’t be undone.", "Delete all", harmful = true) {
-                        shelf.act { library.clearLibrary(); reader.say("Everything saved is deleted") }
-                    }
+                Entry("Delete everything saved", symbol = "Delete", tint = danger, enabled = !shelf.busy) {
+                    shelf.clear()
                 }
             }
         }

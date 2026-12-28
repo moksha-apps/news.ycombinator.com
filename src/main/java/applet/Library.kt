@@ -149,6 +149,8 @@ class Library {
 
     internal fun forgetIndex() { index = null }
     private var counts by mutableStateOf(JSONObject())
+    /** Grows with every change to anything saved. It belongs to [folders] and the counts, which came in the same answer. */
+    private var revision = 0L
     /** False until the service has answered once. */
     var known by mutableStateOf(false)
         private set
@@ -177,6 +179,7 @@ class Library {
             ready = true
         }
         val result = requireNotNull(request("GET", ""))
+        revision = result.getJSONObject("namespace").getLong("revision")
         folders = result.getJSONArray("folders").objects()
         counts = result.getJSONObject("counts")
         known = true
@@ -367,10 +370,18 @@ class Library {
         contents(from).chunked(100).forEach { bulk(it.toSet(), add = setOf(to), detach = setOf(from)) }
     }
 
-    suspend fun clearLibrary() = gate.withLock {
-        val library = requireNotNull(request("GET", ""))
-        val revision = library.getJSONObject("namespace").getLong("revision")
-        request("DELETE", "?revision=$revision")
+    /** Everything saved, counted at one [revision]. */
+    class Stock(val revision: Long, val stories: Int, val folders: Int)
+
+    suspend fun stock(): Stock = gate.withLock {
+        refresh()
+        Stock(revision, count("all"), folders.size)
+    }
+
+    /** Deletes everything if it is still what [stock] counted. False when it changed since, and then nothing goes. */
+    suspend fun clearLibrary(stock: Stock): Boolean = gate.withLock {
+        try { request("DELETE", "?revision=${stock.revision}") }
+        catch (error: LibraryError) { if (error.status == 409) return@withLock false else throw error }
         ready = false
         indexed = false
         savedIds.clear()
@@ -380,6 +391,7 @@ class Library {
         after = ""
         found = null
         changed()
+        true
     }
 
     /** Deletes these exact revisions. Gives back the ones that changed since they were read, as they are now. */

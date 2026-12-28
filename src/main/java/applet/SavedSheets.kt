@@ -172,13 +172,15 @@ private fun NamingSheet(reader: Reader, form: ShelfSheet.Naming) {
     val mine = form.folder?.text("id")
     val clean = form.name.trim().replace(Regex("\\s+"), " ")
     val taken = reader.library.folders.any { it.text("id") != mine && it.text("name").equals(clean, true) }
-    if (form.other.isNotEmpty()) {
+    val other = form.other
+    if (other != null) {
+        val renamed = !other.text("name").equals(clean)
         SheetTitle("This category changed")
         Column(Modifier.padding(horizontal = Gutter, vertical = 14.dp), Arrangement.spacedBy(10.dp)) {
-            Label("It was renamed in another window while you were editing. Which name should it keep?", 15f, Modifier.padding(bottom = 6.dp), height = 1.45f)
+            Label("It got another ${if (renamed) "name" else "colour"} while you were editing. Which should it keep?", 15f, Modifier.padding(bottom = 6.dp), height = 1.45f)
             Problem(shelf)
-            Action(form.other, Modifier.fillMaxWidth()) { shelf.close() }
-            Action(clean, Modifier.fillMaxWidth(), enabled = !shelf.busy) { shelf.name(form) }
+            Action(if (renamed) other.text("name") else "The new colour", Modifier.fillMaxWidth()) { shelf.close() }
+            Action(if (renamed) clean else form.hue.name, Modifier.fillMaxWidth(), enabled = !shelf.busy) { shelf.name(form) }
         }
         return
     }

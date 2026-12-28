@@ -9,7 +9,9 @@ import org.json.JSONObject
 /** What a sheet about saved stories is for. */
 internal sealed interface ShelfSheet {
     /** Saving [story], or changing where it sits when [record] is there. What was picked survives the steps in between. */
-    class Save(val story: JSONObject, val record: JSONObject?, chosen: Set<String>) : ShelfSheet {
+    class Save(val story: JSONObject, record: JSONObject?, chosen: Set<String>) : ShelfSheet {
+        /** What is saved already, as the person last saw it. */
+        var record = record
         var chosen by mutableStateOf(chosen)
         var note by mutableStateOf(record?.savedNote().orEmpty())
         var words by mutableStateOf("")
@@ -20,8 +22,10 @@ internal sealed interface ShelfSheet {
     class Naming(val folder: JSONObject?, name: String = "", val back: ShelfSheet? = null, val then: (String) -> Unit = {}) : ShelfSheet {
         var name by mutableStateOf(folder?.text("name") ?: name)
         var hue by mutableStateOf(if (folder == null) hues[1] else hueOf(folder.text("color")))
-        /** The name another window gave it meanwhile. */
-        var other by mutableStateOf("")
+        /** The category as the person last saw it. A change goes to this one or to none. */
+        var base = folder
+        /** What it became elsewhere in the meantime, for the person to choose from. */
+        var other by mutableStateOf<JSONObject?>(null)
     }
     class Moving(val folder: JSONObject) : ShelfSheet
     /** Which categories [records] sit in. */
@@ -121,7 +125,16 @@ internal class Shelf(private val reader: Reader) {
     }
 
     fun save(form: ShelfSheet.Save) = act {
-        library.save(reader.whole(form.story), form.record, form.note.trim(), form.chosen)
+        try { library.save(reader.whole(form.story), form.record, form.note.trim(), form.chosen) }
+        catch (error: LibraryError) {
+            if (error.status != 409) throw error
+            // Someone saved it in the meantime. Only a tap after reading this may replace that.
+            val now = library.find(form.story.getString("id"))
+            form.record = now
+            throw LibraryError(if (now == null) "This changed a moment ago. Save it again." else
+                "This story was saved in the meantime" + now.savedNote().let { if (it.isBlank()) "." else ", with the note “${it.brief()}”." } +
+                    " Save again to replace its note and categories.")
+        }
         show(null)
         val names = library.names(form.chosen)
         reader.say(if (names.isEmpty()) "Saved" else "Saved to " + names.joined(), if (names.isEmpty()) "Add to category" else "Change") { choose(form.story) }
@@ -143,13 +156,27 @@ internal class Shelf(private val reader: Reader) {
         }
     }
 
-    fun note(record: JSONObject) = show(ShelfSheet.Noting(record.savedNote()) { text ->
-        act {
-            library.save(record.story(), record, text, record.folderIds(), savedAt = record.getLong("savedAtMs"))
-            show(null)
-            reader.say(if (text.isEmpty()) "Note deleted" else "Note saved")
-        }
-    })
+    fun note(record: JSONObject) {
+        // The note is replaced only while it is the one the person saw. Categories may have changed since.
+        var seen = record
+        suspend fun write(text: String) = library.save(seen.story(), seen, text, seen.folderIds(), savedAt = seen.getLong("savedAtMs"))
+        show(ShelfSheet.Noting(record.savedNote()) { text ->
+            act {
+                try { write(text) } catch (error: LibraryError) {
+                    if (error.status != 409) throw error
+                    val now = library.find(record.getString("itemId"))
+                        ?: throw LibraryError("This story isn’t saved any more, so the note has no place. Copy it if you need it.")
+                    val same = now.savedNote() == seen.savedNote()
+                    seen = now
+                    if (!same) throw LibraryError((if (now.savedNote().isBlank()) "The note was deleted in the meantime."
+                        else "The note changed in the meantime. It now says “${now.savedNote().brief()}”.") + " Save again to replace it.")
+                    write(text)
+                }
+                show(null)
+                reader.say(if (text.isEmpty()) "Note deleted" else "Note saved")
+            }
+        })
+    }
 
     /** Removes a story. One with a note or categories asks first, because they go too. */
     fun remove(record: JSONObject, done: () -> Unit = {}) = remove(record, false, done)
@@ -203,6 +230,25 @@ internal class Shelf(private val reader: Reader) {
         }
     }
 
+    /** Asks before everything saved goes. */
+    fun clear() = act { askToClear(false) }
+
+    private suspend fun askToClear(changed: Boolean) {
+        fun waits() = (reader.savedFiles.working.isNotEmpty() || reader.siteLists?.busy == true).also { if (it) reader.say("Stories are still being copied. Wait or stop that first.") }
+        if (waits()) return
+        // The answer holds for exactly what is counted here. Whatever arrives later has to be asked about again.
+        val stock = library.stock()
+        if (stock.stories == 0 && stock.folders == 0) return reader.say("Nothing is saved")
+        reader.asking = Question(if (changed) "This changed. Delete everything saved?" else "Delete everything saved?",
+            stories(stock.stories) + when (stock.folders) { 0 -> ""; 1 -> ", 1 category"; else -> ", ${stock.folders} categories" } +
+                " and all notes go from this phone. This can’t be undone.", "Delete all", harmful = true) {
+            act {
+                if (waits()) return@act
+                if (library.clearLibrary(stock)) reader.say("Everything saved is deleted") else askToClear(true)
+            }
+        }
+    }
+
     fun discard(folder: JSONObject, done: () -> Unit = {}) {
         show(null)
         val name = folder.text("name")
@@ -229,14 +275,14 @@ internal class Shelf(private val reader: Reader) {
 
     fun name(form: ShelfSheet.Naming) = act {
         val before = form.folder
-        // Another window may have changed it since the sheet opened.
-        val now = if (before == null) null else library.folders.find { it.text("id") == before.text("id") } ?: before
-        val id = try { library.folder(now, form.name, form.hue.stored) } catch (error: LibraryError) {
+        val id = try { library.folder(form.base, form.name, form.hue.stored) } catch (error: LibraryError) {
             if (error.status != 409 || before == null) throw error
             library.load()
-            val other = library.folders.find { it.text("id") == before.text("id") }?.text("name")
-                ?: throw LibraryError("This category was deleted in another window.")
-            form.other = other
+            val now = library.folders.find { it.text("id") == before.text("id") }
+                ?: throw LibraryError("This category was deleted in the meantime.")
+            // Choosing between the two is the answer that this newer one may be replaced.
+            form.base = now
+            form.other = now
             return@act
         }
         if (sheet == form) show(form.back)
@@ -250,6 +296,7 @@ internal class Shelf(private val reader: Reader) {
     }
 }
 
+private fun String.brief() = if (length > 160) take(160).trimEnd() + "…" else this
 internal fun stories(count: Int) = grouped(count) + if (count == 1) " story" else " stories"
 internal fun List<String>.joined() = if (size < 2) joinToString() else dropLast(1).joinToString(", ") + " and " + last()
 
