@@ -12,13 +12,16 @@
 
 ## 2. Story lists and reading
 
-- [x] ✅ Offer Top, New, Best, Ask, Show and Jobs as list selectors. Read story metadata by item ID and follow the site's More link.
+- [x] ✅ Mark the active destination in the bottom bar across Stories, Search, Saved and You. Open New post from the Stories header and More lists from its menu.
+- [x] ✅ Underline the selected tab among Top, New, Best, Ask, Show and Jobs. When the tabs overflow, request a scroll to the active tab on selection or resize.
+- [x] ✅ Read story metadata by item ID and follow the site's More link.
 - [x] ✅ Swipe between the six main lists without voting or saving a row.
 - [ ] Verify New page order and 30-item boundaries. Check job details and unavailable actions on Jobs.
-- [x] ✅ Open the discussion from the row and the article separately. Offer Show guidelines, monthly hiring, domain lists and earlier discussions.
+- [x] ✅ Show the title above the source, author and age when available. Show the number of new comments beside the discussion count. Open the discussion from the row and the article from its own button.
+- [x] ✅ Offer Show guidelines, monthly hiring, domain lists and earlier discussions.
 - [x] ✅ Offer Save, copy and share for the appropriate item or link. Show upvote, unvote, hide or flag only where the site offers the action.
 - [x] ✅ Add or remove public favorites for stories and comments. Source tests require the current owner, exact item and inverse control.
-- [ ] Verify votes, favorites, hide, unhide and flag with synthetic controls, including missing evidence.
+- [ ] Verify votes, favorites, hide, unhide and flag with synthetic controls, including missing evidence. Site writes remain unverified on this build.
 - [x] ✅ Offer a text reader for Hacker News posts, adjustable text size, optional context over outside pages and system browser handoff.
 - [x] ✅ Offer Wayback Machine lookup for eligible public links. Exclude URLs with credentials or queries and omit fragments.
 - [x] ✅ Package Reader view and text sizing for readable HTTPS articles in isolated WebView pages. The Dev APK's `res/raw/moksha_reader.js` matches the platform source byte for byte.
@@ -95,9 +98,11 @@
 
 ## 9. Site and phone preferences
 
-- [x] ✅ Offer the Moksha theme, Classic Light and Classic Dark, opening list, text size, link destination, text-post reader preference and source panel setting.
+- [x] ✅ Default to the Moksha theme and offer Classic Light and Classic Dark. Use Zen Maru Gothic for story titles and IBM Plex Mono for code.
+- [x] ✅ Let readers choose the opening list, text size, link destination, text-post reader preference and source panel setting.
 - [x] ✅ Track up to 500 story counts locally. Toggle read dimming and new-comment counts and clear history. Mute or unmute people, domains and title terms.
-- [x] ✅ Select a default folder or ask on each save. Offer Moksha Settings, Refresh, the original website, guidelines and FAQ.
+- [x] ✅ Select a default folder or ask on each save. Keep guidelines and FAQ accessible.
+- [x] ✅ Offer Refresh, View website, Settings and Moksha Settings in the Stories header menu.
 - [x] ✅ Link to the site profile for time limits and comment delay. Show a return time when a break notice gives a duration.
 - [x] ✅ Clear in-memory previews without erasing bookmarks, notes or drafts. Show the installed version and link to releases and site contact.
 - [ ] Verify timed breaks, retry after expiry and delayed comment visibility on controlled pages.
@@ -108,12 +113,14 @@
 ## Recovery and verification
 
 - [x] ✅ Keep the synthetic account switch across reload in `voteAndSwitchAccount`. The earlier nine-case Standalone run verified dismissal of the original review and proof of the new owner.
-- [x] ✅ The source checks and all 31 Node tests passed. The default Dev APK built and 23 Android cases compiled. The earlier 15-case suite passed.
-- [x] ✅ The latest Standalone Dev lint report showed 0 errors and 29 warnings.
-- [ ] Run the current [23-case interaction suite](src/androidTest/java/applet/InteractionTest.kt), including the new Find case. Site writes remain unverified on this build.
+- [x] ✅ Source checks and 31 Node tests passed at `7ee2b07`. The default Dev APK built and 24 Android cases compiled. The earlier 15-case suite passed.
+- [x] ✅ The APK matched the checked bookmarks Wasm and digest, browser trust file, four font files and both font licenses.
+- [x] ✅ The Standalone Dev lint report before the narrow-tab fix showed 0 errors and 29 warnings.
+- [ ] Run the [24-case interaction suite](src/androidTest/java/applet/InteractionTest.kt), including Find and narrow tabs. The new 160 dp case selects Top, Jobs and Top again and checks that each selected tab is visible.
+- [ ] Verify swiping both ways and resizing with large text in all three themes. Check the selected tab and underline, header menu and story controls.
 - [x] ✅ Default to Android WebView with debug mode off. Preserve existing browser preferences.
 - [x] ✅ Earlier phone checks covered signed-out Top in both engines, switching both ways and archive search in shared GeckoView. After the list import update, Dev build `7180a0a` loaded guest stories in WebView and returned matching archive results for `Linux`.
-- [ ] Verify browser recovery, signed-out settings, Back, rotation, narrow layouts, TalkBack, large text and reduced motion.
+- [ ] Verify browser recovery, signed-out settings, Back, rotation, TalkBack and reduced motion.
 - [x] ✅ Recognize standalone break, rate-limit and flagged-item notices. Clear previews and stop imports and activity checks. Source tests distinguish breaks and rate limits from quoted text.
 - [ ] Check signed-out You, FAQ and Comments destinations, refresh, offline retry and expired previews. Verify that delays, missing items, closed discussions and site changes remain distinct from site notices.
 - [ ] Exercise account changes in flight, process death after dispatch, receipt acknowledgement and reply draft recreation. Verify no stale data or second write.
