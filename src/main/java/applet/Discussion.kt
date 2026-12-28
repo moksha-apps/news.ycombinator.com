@@ -22,6 +22,7 @@ fun Reader.screenTitle() = chosen?.title ?: when {
     path == "/submit" || path == "@post" -> "Post"
     path.startsWith("@reply:") -> "Reply"
     path == "@me" -> "You"
+    path.startsWith("@earlier:") -> "Earlier discussions"
     path == "@lists" -> "More lists"
     path == "@search-settings" -> "Search settings"
     path == "@search-help" -> "Ways to search better"

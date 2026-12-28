@@ -164,11 +164,12 @@ internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.co
     val own = author.isNotEmpty() && author == reader.account
     val body = remember(row) { row.commentText().trim() }
     val actions = reader.actions
+    val left = 7200 - (System.currentTimeMillis() / 1000 - row.optLong("publishedAt"))
     fun close() { reader.commentMenu = null }
     SheetTitle(if (own) "Your comment" else author.ifBlank { "Comment" })
     if (own) {
         // The site keeps the last word: its own page shows the form, and its own button saves or deletes.
-        if (row.optBoolean("canEdit")) Entry("Edit", "Finish on Hacker News", symbol = "Edit") { close(); reader.site("/edit?id=$id") }
+        if (row.optBoolean("canEdit")) Entry("Edit", if (left > 0) timeToEdit(left) else "Finish on Hacker News", symbol = "Edit") { close(); reader.site("/edit?id=$id") }
     } else {
         if (reader.route != "/item") {
             val vote = actions.voteOf(row)
@@ -214,8 +215,7 @@ internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.co
     }
     if (own) {
         if (row.optBoolean("canDelete")) Entry("Delete", "Finish on Hacker News", symbol = "Delete", tint = danger) { close(); reader.site("/item?id=$id") }
-        val age = System.currentTimeMillis() / 1000 - row.optLong("publishedAt", Long.MAX_VALUE)
-        if (!row.optBoolean("canEdit") && !row.optBoolean("canDelete") && age > 7200)
+        if (!row.optBoolean("canEdit") && !row.optBoolean("canDelete") && row.has("publishedAt") && left < 0)
             Label("Editing and deleting closed after two hours.", 13.5f, Modifier.padding(horizontal = Gutter, vertical = 14.dp), muted)
     }
 }

@@ -28,6 +28,10 @@ class Appearance(private val prefs: SharedPreferences) {
     var size by mutableStateOf(prefs.getString("size", "Default") ?: "Default")
     /** The chosen size also holds for titles, menus and buttons. */
     var everywhere by mutableStateOf(prefs.getBoolean("sizeEverywhere", false))
+    /** The first page was answered. */
+    var welcomed: Boolean
+        get() = prefs.getBoolean("welcomed", false)
+        set(value) = prefs.edit().putBoolean("welcomed", value).apply()
     fun persist() {
         prefs.edit().putString("theme", theme).putString("openingList", openingList).putString("size", size)
             .putBoolean("sizeEverywhere", everywhere).apply()

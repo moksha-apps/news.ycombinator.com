@@ -29,10 +29,23 @@ fun News(reader: Reader, settings: Appearance) {
     // Saved keeps the places in reach inside its lists. Choosing several stories takes the whole page.
     val saved = reader.path.substringBefore('/') == "@saved" && reader.shelf.ticked == null
     val root = (!reader.pushed || saved) && !reader.reading
-    Column(Modifier.fillMaxSize()
+    Box(Modifier.fillMaxSize()) {
+        // The list behind the first page is not there yet for a screen reader.
+        Places(reader, settings, if (reader.welcoming) Modifier.clearAndSetSemantics {} else Modifier, root, typing)
+        FirstOpen(reader)
+    }
+    Overlays(reader)
+    PageOptions(reader)
+    Folds(reader)
+    LaunchedEffect(reader.rows, reader.partsLoaded, reader.path) { reader.land() }
+}
+
+@Composable
+private fun Places(reader: Reader, settings: Appearance, modifier: Modifier, root: Boolean, typing: Boolean) {
+    Column(modifier.fillMaxSize()
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)).imePadding()) {
         // Without the places at the foot, each page keeps its own end clear of the system's navigation bar.
-        val end = if (root || typing) 0.dp else bars.asPaddingValues().calculateBottomPadding()
+        val end = if (root || typing) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         Box(Modifier.weight(1f)) {
             Column(Modifier.fillMaxSize()) { Screen(reader, settings, end) }
             Passing(reader.said, reader.said?.text.orEmpty(), { reader.said = null }, reader.said?.offer.orEmpty(),
@@ -40,10 +53,6 @@ fun News(reader: Reader, settings: Appearance) {
         }
         if (root && !typing) Navigation(reader)
     }
-    Overlays(reader)
-    PageOptions(reader)
-    Folds(reader)
-    LaunchedEffect(reader.rows, reader.partsLoaded, reader.path) { reader.land() }
 }
 
 @Composable
@@ -64,6 +73,7 @@ private fun ColumnScope.Screen(reader: Reader, settings: Appearance, end: Dp) {
             reader.siteNotice != null -> Interruption(reader)
             reader.reading -> PostReader(reader, settings, end)
             reader.seekingHiring -> HiringSearch(reader)
+            reader.path.startsWith("@earlier:") -> EarlierDiscussions(reader, end)
             reader.path == "@lists" -> MoreLists(reader, end)
             reader.path == "@search-settings" -> SearchSettings(reader, end)
             reader.path == "@search-help" -> BetterSearch(reader, end)
@@ -86,6 +96,7 @@ private fun Top(reader: Reader) {
     val detail = when {
         reader.route == "/front" -> dayOf(reader.path).let(::longDay)
         reader.route == "/from" -> "Stories from this site"
+        reader.path.startsWith("@earlier:") -> "Same link or same title"
         else -> if (reader.seekingHiring) "" else listed?.second ?: place?.sub.orEmpty()
     }
     Bar(title, detail = detail, back = back, big = back == null) {

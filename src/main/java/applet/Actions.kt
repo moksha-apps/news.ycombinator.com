@@ -398,7 +398,7 @@ class Actions(private val reader: Reader) {
                 }
                 val wish = choice.wish
                 if (wish != null) {
-                    if (result.status == "confirmed") { if (wishes[wish.key] === wish) reader.say(wish.done, if (choice.undo == null) "" else "Undo") { choice.undo?.invoke() } }
+                    if (result.status == "confirmed") { if (wishes[wish.key] === wish) reader.say(wish.done, if (choice.undo == null) "" else "Undo") { if (reader.account == choice.owner) choice.undo?.invoke() else reader.say("Still checking your account. Try again in a moment.") } }
                     else {
                         wishes.remove(wish.key)
                         queue.removeAll { it.wish?.key == wish.key }

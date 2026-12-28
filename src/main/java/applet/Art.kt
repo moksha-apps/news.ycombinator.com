@@ -32,15 +32,15 @@ private class Dice(seed: String) {
         var h = -2128831035
         for (c in seed) h = (h xor c.code) * 16777619
         h = (h xor (h ushr 15)) * -2048144789
-        h = (h xor (h ushr 13)) * -1028477387
-        state = h xor (h ushr 16)
+        state = h xor (h ushr 13)
     }
-    fun between(low: Int, high: Int): Float {
+    fun between(low: Int, high: Int): Float = Math.round(low + next() * (high - low)).toFloat()
+    fun pick(count: Int): Int = (next() * count).toInt()
+    private fun next(): Double {
         state += 0x6D2B79F5
         var t = (state xor (state ushr 15)) * (1 or state)
         t = (t + (t xor (t ushr 7)) * (61 or t)) xor t
-        val part = ((t xor (t ushr 14)).toLong() and 0xffffffffL) / 4294967296.0
-        return Math.round(low + part * (high - low)).toFloat()
+        return ((t xor (t ushr 14)).toLong() and 0xffffffffL) / 4294967296.0
     }
 }
 
@@ -108,7 +108,7 @@ private fun marks(kind: Art, dice: Dice, p: List<Color>): List<DrawScope.() -> U
             var y = 0f
             while (y < 200) {
                 val height = dice.between(10, 34)
-                val color = p[dice.between(0, 4).toInt()]
+                val color = p[dice.pick(5)]
                 val top = y
                 add { drawRect(color, Offset(0f, top), Size(200f, height + .5f)) }
                 y += height

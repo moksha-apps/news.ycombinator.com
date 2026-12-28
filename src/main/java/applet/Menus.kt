@@ -53,12 +53,12 @@ private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMe
         else Entry("Hide", symbol = "Hide") { close(); actions.hide(row, true) }
     }
     if (!inThread) Entry("Share", symbol = "Share") { close(); reader.sharing = row }
+    if (row.text("title").isNotBlank()) Entry("Earlier discussions", symbol = "Clock") { close(); reader.openEarlier(row) }
     val author = row.text("submitter")
     if (author.isNotBlank()) Entry(author, symbol = "Me") { close(); reader.user(author) }
     val domain = row.text("domain")
     if (domain.matches(Regex("[A-Za-z0-9./_-]{1,253}"))) Entry("More from $domain", symbol = "Globe") { close(); reader.open("/from?site=$domain") }
     if (article != null) {
-        Entry("Earlier discussions of this link", symbol = "Clock") { close(); reader.findStories(article) }
         archiveLookup(article)?.let { archive ->
             Entry("Find an archived copy", symbol = "Archive") { close(); reader.visit(archive, row.text("title"), "Archived copy") }
         }
@@ -79,8 +79,9 @@ private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMe
     }
     val left = 7200 - (System.currentTimeMillis() / 1000 - row.optLong("publishedAt"))
     if (reader.account.isNotEmpty() && author == reader.account && left > 0) {
-        Entry("Edit title", "For another " + (if (left >= 3600) "${left / 3600} h " else "") + "${left % 3600 / 60} min, on Hacker News", symbol = "Edit") { close(); reader.site("/edit?id=$id") }
-        Entry("Delete", "Finish on Hacker News", symbol = "Delete", tint = danger) { close(); reader.site("/item?id=$id") }
+        Entry("Edit title", timeToEdit(left), symbol = "Edit") { close(); reader.site("/edit?id=$id") }
+        if (row.text("comments").firstOrNull()?.isDigit() != true)
+            Entry("Delete", "While nobody has commented, on Hacker News", symbol = "Delete", tint = danger) { close(); reader.site("/item?id=$id") }
     }
     if (row.optBoolean("canFlag")) Entry("Flag", symbol = "Flag", tint = danger) {
         close()
@@ -105,6 +106,10 @@ private fun ShareSheet(reader: Reader) = Sheet(reader.sharing, { reader.sharing 
         Entry("Send the comments with another app", symbol = "Share") { close(); share(context, link) }
     }
 }
+
+/** [left] is in seconds. Hacker News closes its form two hours after a post. */
+internal fun timeToEdit(left: Long) =
+    "For another " + (if (left >= 3600) "${left / 3600} h " else "") + "${left % 3600 / 60} min, on Hacker News"
 
 /** What an account is for, at the moment someone reaches for it. */
 @Composable

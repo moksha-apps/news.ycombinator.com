@@ -6,7 +6,6 @@ import computer.nirvana.moksha.sdk.FeedState
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
-import java.util.UUID
 
 /**
  * Sends a post and finds out whether Hacker News took it. A post is sent once for each tap. Whether it arrived is
@@ -160,11 +159,8 @@ internal class Posting(private val reader: Reader) {
     }
 
     /** A story with the same link, looked up in the archive. No answer in time does not hold the post back. */
-    private suspend fun earlier(link: String): JSONObject? {
-        reader.mountArchive()
-        return reader.archivePage(Search(link.take(200), prefix = false, body = false, usernames = false, typo = false), UUID.randomUUID().toString())
-            ?.filter { sameLink(link, it.text("articleUrl")) }?.maxByOrNull { it.optLong("publishedAt") }
-    }
+    private suspend fun earlier(link: String): JSONObject? =
+        reader.postsLike(link) { sameLink(link, it.text("articleUrl")) }?.maxByOrNull { it.optLong("publishedAt") }
 }
 
 /** The site's submit form as it stands. With [load] the page is opened first, which leaves it empty. */

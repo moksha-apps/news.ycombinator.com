@@ -271,8 +271,11 @@ internal fun Interruption(reader: Reader) {
                 }
             }
             "rate" -> {
-                LaunchedEffect(notice) { delay(30_000); reader.refresh() }
-                Empty(Art.STILL, "Too many requests", "Hacker News asked this phone to slow down. It tries again by itself in 30 seconds.", tone = 4) {
+                val wait = 30L shl (reader.slowed - 1).coerceIn(0, 3)
+                val again = reader.slowed <= 4
+                LaunchedEffect(notice) { if (again) { delay(wait * 1000); reader.refresh() } }
+                Empty(Art.STILL, "Too many requests", "Hacker News asked this phone to slow down. " +
+                    if (again) "It tries again by itself in ${if (wait < 60) "$wait seconds" else plural((wait / 60).toInt(), "minute")}." else "Wait a while before you try again.", tone = 4) {
                     Action("Try now") { reader.refresh() }
                 }
             }

@@ -35,7 +35,13 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private var watch: Job? = null
     /** Animates the change from the page on screen to the next one. Call it before the state changes. */
     var turn: (PageMove) -> Unit = {}
-    private fun move(move: PageMove) { if (website == null) turn(move) }
+    private fun move(move: PageMove) {
+        if (website != null) return
+        if (path.startsWith("@") && !searching || route in listOf("/hidden", "/upvoted", "/submit")) picturedOwn = true
+        turn(move)
+    }
+    /** A picture kept for the back gesture shows a page that belongs to the account. */
+    private var picturedOwn = false
     /** The colours and reading size now on screen, for the header that stays above a website. */
     internal var look: Palette? = null
 
@@ -75,6 +81,15 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         previewAge = age
         displayed = kept
         return true
+    }
+
+    /** Someone else is here now, or nobody. What was offered to the last person must not act for the next. */
+    private fun forgetPerson() {
+        said = null
+        asking = null
+        storyMenu = null
+        commentMenu = null
+        unsaved = null
     }
 
     private fun forgetKept() {
@@ -140,6 +155,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private var known = ""
         set(value) {
             if (field == value) return
+            if (field.isNotEmpty()) forgetPerson()
             field = value
             forgetKept()
             // The page on screen was kept for someone else. The read in progress brings the live one.
@@ -171,6 +187,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private fun revoke() {
         generation++
         account = ""
+        if (picturedOwn) { picturedOwn = false; forgetPages() }
         actions.invalidate()
         siteLists?.revoke()
         activityChecks?.revoke()
@@ -366,6 +383,16 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
     var options by mutableStateOf(false)
     var ordering by mutableStateOf(false)
+    /** The first page after installing is open. */
+    var welcoming by mutableStateOf(false)
+        internal set
+    internal var onWelcomed: () -> Unit = {}
+    internal fun welcomed() {
+        if (!welcoming) return
+        welcoming = false
+        onWelcomed()
+    }
+    internal var earlier by mutableStateOf<EarlierPosts?>(null)
     /** The comment whose menu is open. */
     var commentMenu by mutableStateOf<JSONObject?>(null)
     var previewAge by mutableStateOf<Long?>(null)
@@ -409,6 +436,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             currentRows = value
             if (value != null) {
                 readAt = System.currentTimeMillis()
+                slowed = 0
                 if (refreshRead && refreshing && before.isNotEmpty()) arrivals = value.count { it.text("id") !in before }
             }
             displayed = null
@@ -434,6 +462,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     val newReplies get() = activityChecks?.unseen ?: 0
     var accountUnavailable by mutableStateOf(false)
         private set
+    /** How often the site asked to slow down since it last answered. Each wait is twice as long as the one before. */
+    internal var slowed = 0
     internal var siteNotice by mutableStateOf<JSONObject?>(null)
         private set
 
@@ -727,6 +757,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { recordFailure(error) }
         }
+        else if (welcoming) return false
         else if (actions.decision != null) actions.decision = null
         else if (storyMenu != null) storyMenu = null
         else if (shelf.ticked != null) shelf.ticked = null
@@ -994,6 +1025,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                             val notice = records.firstOrNull()?.optJSONObject("value") ?: return@observe
                             if (notice.text("kind") !in setOf("break", "rate", "flagged")) return@observe
                             siteNotice = notice
+                            if (notice.text("kind") == "rate") slowed++
                             refreshing = false
                             storyMenu = null
                             options = false

@@ -50,6 +50,10 @@ open class MainActivity : ComponentActivity() {
             val destination = publicDestination(intent) ?: reader.home
             if (destination != "/") reader.startAt(destination)
         }
+        // An update, or a link from another app, goes straight to what the person came for.
+        reader.onWelcomed = { settings.welcomed = true }
+        reader.welcoming = !settings.welcomed && intent.action == Intent.ACTION_MAIN &&
+            packageManager.getPackageInfo(packageName, 0).run { firstInstallTime == lastUpdateTime }
         val palette = settings.palette
         val background = palette.paper.toArgb()
         val bars = if (palette.dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)

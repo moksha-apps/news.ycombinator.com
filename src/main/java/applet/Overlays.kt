@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.nestedscroll.*
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -82,7 +83,10 @@ private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>
             window?.setDimAmount(0f)
             window?.setWindowAnimations(0)
         }
-        Box(Modifier.fillMaxSize()) {
+        // A second tap while it closes must not repeat the choice.
+        Box(Modifier.fillMaxSize().pointerInput(value == null) {
+            if (value == null) awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
+        }) {
             Spacer(Modifier.fillMaxSize().drawBehind { drawRect(scrim, alpha = open.value.coerceIn(0f, 1f)) }
                 .pointerInput(Unit) { detectTapGestures { dismiss() } }.clearAndSetSemantics { })
             content(shown)
