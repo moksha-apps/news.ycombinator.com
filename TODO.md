@@ -7,7 +7,8 @@
 - [x] ✅ Distinguish a verified account, a signed-out page and missing proof in the page reader. The adapter tests cover all three.
 - [x] ✅ Offer public reading, search and local saves without an account. Open site sign-in for protected actions and ask for confirmation on sign-out.
 - [ ] Check registration constraints, password recovery and human verification on the visible site. Keep credentials out of the applet.
-- [ ] Verify sign-in, expiry, reauthentication and sign-out. Return to the intended item without replaying an action. Hide private lists and keep local saves available.
+- [x] ✅ On Dev build `7180a0a`, signing in on the site returned to You and allowed access to My comments.
+- [ ] Verify expiry, reauthentication and sign-out. Return to the intended item without replaying an action. Hide private lists and keep local saves available.
 
 ## 2. Story lists and reading
 
@@ -21,8 +22,10 @@
 - [x] ✅ Offer a text reader for Hacker News posts, adjustable text size, optional context over outside pages and system browser handoff.
 - [x] ✅ Offer Wayback Machine lookup for eligible public links. Exclude URLs with credentials or queries and omit fragments.
 - [x] ✅ Package Reader view and text sizing for readable HTTPS articles in isolated WebView pages. The Dev APK's `res/raw/moksha_reader.js` matches the platform source byte for byte.
-- [ ] Check Reader, text size, unreadable articles and Back on a device. Verify browser handoff when shared GeckoView cannot open an isolated link.
-- [ ] Tuck the source panel on scroll and expand it for comments.
+- [x] ✅ On Dev build `7180a0a`, Reader opened an outside HTTPS article and A+ enlarged the text. Back restored the original page, then Top.
+- [ ] Check unreadable articles and browser handoff when shared GeckoView cannot open an isolated link.
+- [x] ✅ Keep a one-line source title while scrolling down an outside page in WebView. Restore the details on a reverse drag or at the top.
+- [ ] Verify the compact header on a device. Closing an article should return to comments when opened from a discussion and to the list when opened from a list.
 - [x] ✅ Show the PDF filename and linked page number when available. Offer browser handoff for PDF downloads.
 - [ ] Check PDF handoff and cancellation with and without a viewer. Verify that returning restores the original discussion and vote target.
 
@@ -31,14 +34,15 @@
 - [x] ✅ Offer dated front pages, Active, Second chance, all Ask and Show, new contributors, Classic, launches, comment lists and leaders. Open highlights and top colors on the site.
 - [x] ✅ Keep directory feeds separate from the launch list. The source tests check route keys.
 - [x] ✅ Filter loaded top-level hiring comments locally by text, location, remote, on-site or contract. Show a heading and excerpt with links to the comment and other months.
-- [ ] Verify directory destinations and comment context. Check employer and role extraction on varied headings and make coverage of unloaded entries clear.
+- [ ] Verify directory destinations and comment context. Check employer and role extraction on varied headings.
 
 ## 4. Discussion and writing
 
 - [x] ✅ Read thread parts in order with parent IDs and depths. Mark oversized comments and offer the full text on the site.
 - [x] ✅ Fold branches, jump between roots, open deep branches, visit parents and authors, search loaded text or authors and sort whole branches newest first.
 - [x] ✅ Filter loaded replies by publication time since the previous visit. Leave undated replies unmarked.
-- [ ] Decide how Find should cover unloaded parts.
+- [x] ✅ Show how many comments Find searches and distinguish previews from live results. Load one more part on request, retaining the query and hiring filters. Leave other pages outside the search.
+- [ ] Verify that repeated taps cannot skip a part and that a failed load can retry without losing filters.
 - [x] ✅ Show poll options with their own vote targets. Source tests check choice IDs.
 - [ ] Verify poll vote outcomes and unavailable choices on controlled pages.
 - [x] ✅ Offer comment upvote or unvote when available, copy text, share a link and save a comment privately.
@@ -98,16 +102,18 @@
 - [x] ✅ Clear in-memory previews without erasing bookmarks, notes or drafts. Show the installed version and link to releases and site contact.
 - [ ] Verify timed breaks, retry after expiry and delayed comment visibility on controlled pages.
 - [x] ✅ Choose a frequency for per-account checks of replies, submission comment counts and saved searches. While the applet is open, establish a baseline and show changes on the latest page.
-- [ ] Verify first and repeat checks, new matches and cancellation on account loss. Private activity remains unverified.
+- [x] ✅ A live reply check on Dev build `7180a0a` completed with no entries.
+- [ ] Verify populated results, repeat checks, new matches and cancellation on account loss.
 
 ## Recovery and verification
 
 - [x] ✅ Keep the synthetic account switch across reload in `voteAndSwitchAccount`. The earlier nine-case Standalone run verified dismissal of the original review and proof of the new owner.
-- [x] ✅ Pass 31 source tests, the default Dev build and lint. Compile 22 Android cases. The earlier 15-case suite passed.
-- [ ] Verify the current [22-case interaction suite](src/androidTest/java/applet/InteractionTest.kt). The full suite has yet to run.
+- [x] ✅ The source checks and all 31 Node tests passed. The default Dev APK built and 23 Android cases compiled. The earlier 15-case suite passed.
+- [x] ✅ The latest Standalone Dev lint report showed 0 errors and 29 warnings.
+- [ ] Run the current [23-case interaction suite](src/androidTest/java/applet/InteractionTest.kt), including the new Find case. Site writes remain unverified on this build.
 - [x] ✅ Default to Android WebView with debug mode off. Preserve existing browser preferences.
-- [x] ✅ Before the list import update, a phone running Dev loaded signed-out Top in WebView and shared GeckoView, switched both ways and returned matching Algolia results for `Linux` in GeckoView.
-- [ ] Recheck search on the current build. Verify browser recovery, signed-out settings, Back, rotation, narrow layouts, TalkBack, large text and reduced motion.
+- [x] ✅ Earlier phone checks covered signed-out Top in both engines, switching both ways and archive search in shared GeckoView. After the list import update, Dev build `7180a0a` loaded guest stories in WebView and returned matching archive results for `Linux`.
+- [ ] Verify browser recovery, signed-out settings, Back, rotation, narrow layouts, TalkBack, large text and reduced motion.
 - [x] ✅ Recognize standalone break, rate-limit and flagged-item notices. Clear previews and stop imports and activity checks. Source tests distinguish breaks and rate limits from quoted text.
 - [ ] Check signed-out You, FAQ and Comments destinations, refresh, offline retry and expired previews. Verify that delays, missing items, closed discussions and site changes remain distinct from site notices.
 - [ ] Exercise account changes in flight, process death after dispatch, receipt acknowledgement and reply draft recreation. Verify no stale data or second write.
