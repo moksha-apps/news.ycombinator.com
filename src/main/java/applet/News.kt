@@ -36,6 +36,10 @@ fun News(reader: Reader, settings: Appearance) {
     val tabs = !reader.pushed && !reader.reading
     Column(Modifier.fillMaxSize().background(paper)
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)).imePadding()) {
+        if (reader.siteNotice != null) {
+            SiteInterruption(reader)
+            return@Column
+        }
         Header(reader)
         // Filters under the header belong to it, so the line comes after them.
         val filters = !reader.reading && (reader.path == "@saved" || reader.searching || !reader.pushed && !reader.path.startsWith("@"))

@@ -35,10 +35,20 @@ fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMenu = nul
         context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(kind, url))
         close()
     }
-    val article = row.text("articleUrl").takeIf { it.startsWith("https://") || it.startsWith("http://") }
+    val article = row.text("articleUrl").takeIf { articleUri(it) != null }
     val link = "https://news.ycombinator.com/item?id=$id"
     SheetTitle(row.text("title"), listOf(row.text("domain"), facts(row)).filter { it.isNotBlank() }.joinToString(" · "))
-    if (article != null) Entry("Read article", symbol = "Website") { close(); reader.article(row) }
+    if (article != null) {
+        val pdf = pdfContext(article)
+        Entry(if (pdf == null) "Read article" else "Open PDF", pdf.orEmpty(), symbol = "Website") { close(); reader.article(row) }
+        Entry("Open in browser") { close(); reader.browse(article) }
+        archiveLookup(article)?.let { archive ->
+            Entry("Find an archived copy", "Look up the public link on the Wayback Machine") {
+                close()
+                reader.visit(archive, row.text("title"), "Archived copy · " + facts(row))
+            }
+        }
+    }
     if (reader.path != "/item?id=$id") Entry("Discussion", symbol = "Discussion") { close(); reader.item(id) }
     Entry(if (id in reader.library.ids) "Edit bookmark" else "Save story", symbol = "Saved") { reader.keep(row) }
     if (reader.account.isNotEmpty() && !reader.path.startsWith("@")) {

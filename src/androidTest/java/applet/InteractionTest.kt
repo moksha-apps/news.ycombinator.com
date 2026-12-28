@@ -881,4 +881,14 @@ class InteractionTest {
         check(directReplies(rows, "self").single().second.text("id") == "3")
         check(directReplies(rows, "other").isEmpty())
     }
+
+    @Test fun fileAndArchiveHintsStayBoundToTheOriginalArticle() {
+        val pdf = "https://papers.example.org/read%20me.PDF#page=23"
+        check(pdfContext(pdf) == "read me.PDF · Page 23")
+        check(archiveLookup(pdf) == "https://web.archive.org/web/*/https://papers.example.org/read%20me.PDF")
+        check(archiveLookup("https://private.example.org/doc?key=sample") == null)
+        check(archiveLookup("https://example@papers.example.org/doc") == null)
+        check(archiveLookup("https://127.0.0.1/doc") == null)
+        check(pdfContext("javascript:alert(1)") == null)
+    }
 }

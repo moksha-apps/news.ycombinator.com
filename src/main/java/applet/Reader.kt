@@ -309,6 +309,19 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private var refreshRead = false
     var accountUnavailable by mutableStateOf(false)
         private set
+    internal var siteNotice by mutableStateOf<JSONObject?>(null)
+        private set
+
+    internal fun clearPreviews() {
+        forgetKept()
+        profiles.clear()
+        recent.clear()
+        previousResults = emptyList()
+    }
+
+    internal fun previewCount() = profiles.size + recent.size + history.count { it.kept != null } +
+        pages.count { it.kept != null } + if (returning != null) 1 else 0
+
     private var problem by mutableStateOf("")
     var failure: String
         get() = problem
@@ -676,7 +689,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 val context = if (searching) "search" else "primary"
                 ask(context)
                 val panel = if (preferences?.showSource == false) null else sheet(title, detail)
-                if (!session.openLink(context, url, panel)) notice = "Couldn’t open this link"
+                if (!session.openLink(context, url, panel) && path == source) {
+                    notice = "Couldn’t open this link here. Try Open in browser in the story menu."
+                }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
                 recordFailure(error)
@@ -741,7 +756,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         currentCoroutineContext().ensureActive()
                         val current = when {
                             context == "search" -> searching && (key == search.archiveKey || key == search.key)
-                            name in listOf("item_head", "item_thread") && path.startsWith("@reply:") ->
+                            name in listOf("item_head", "item_thread", "site_notice") && path.startsWith("@reply:") ->
                                 key == "/item?id=" + path.substringAfter(':')
                             else -> key.substringBefore('#') == path
                         }
@@ -780,6 +795,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     private fun read(load: Boolean, retain: Boolean = false, leftInfo: Boolean = false) {
         watch?.cancel()
+        siteNotice = null
         val key = path
         openingStory = null
         publishedReplies = null
@@ -797,6 +813,25 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         watch = active?.launch {
             try {
                 if (inWebsite) surface(searching && !lent) else lend(false)
+                if (!key.startsWith("@") || key.startsWith("@reply:")) {
+                    val target = if (key.startsWith("@reply:")) "/item?id=" + key.substringAfter(':') else key
+                    launch {
+                        observe("site_notice", target, 1) { records ->
+                            val notice = records.firstOrNull()?.optJSONObject("value") ?: return@observe
+                            if (notice.text("kind") !in setOf("break", "rate", "flagged")) return@observe
+                            siteNotice = notice
+                            refreshing = false
+                            storyMenu = null
+                            options = false
+                            closeArticle()
+                            clearPreviews()
+                            rows = null
+                            detail = null
+                            activityChecks?.revoke()
+                            siteLists?.stop()
+                        }
+                    }
+                }
                 if (key.startsWith("@reply:") || key == "/submit") {
                     val target = if (key == "/submit") key else "/item?id=" + key.substringAfter(':')
                     if (load) {

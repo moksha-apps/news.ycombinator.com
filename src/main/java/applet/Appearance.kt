@@ -91,6 +91,7 @@ private fun Settings(reader: Reader, settings: Appearance) {
             }
         }
     }
+    SitePreferences(reader)
     reader.preferences?.let { ReadingPreferences(it, reader.library) }
     ReaderChecks(reader, true)
     Group("Opening list") {
@@ -107,6 +108,8 @@ private fun Settings(reader: Reader, settings: Appearance) {
             }
         }
     }
+    AppletStorage(reader)
+    About(reader)
     Column {
         Heading("Reading size")
         Segments(listOf("Small", "Default", "Large"), settings.size) { settings.size = it; settings.persist() }
@@ -162,10 +165,7 @@ private fun Account(reader: Reader) {
         Entry("Saved stories", symbol = "Saved", arrow = true) { reader.tab("@saved") }
         Entry("Settings", "Theme and reading size", "Settings", arrow = true) { reader.open("@settings") }
     }
-    Group("About Hacker News") {
-        Entry("Guidelines", symbol = "Guide", arrow = true) { reader.open("/newsguidelines.html") }
-        Entry("FAQ", symbol = "Help", arrow = true) { reader.open("/newsfaq.html") }
-    }
+    About(reader)
     if (name.isNotBlank()) Group {
         Entry("Sign out", symbol = "Exit", tint = accent) { reader.actions.ask("Sign out", "signOut", "session") }
     }

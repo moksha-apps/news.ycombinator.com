@@ -10,6 +10,7 @@ import { startSearch } from "./search.ts";
  * Read fresh rows for each account, including on cold start.
  */
 export const feedReaders = {
+  site_notice: feed({ keyed: true, shape: "value" }),
   library_source: feed({ keyed: true, load: loadLibrary }),
   [FEEDS.front]: feed({ keyed: true }),
   [FEEDS.stories]: feed({ keyed: true }),

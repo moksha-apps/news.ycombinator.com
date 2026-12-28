@@ -43,6 +43,9 @@
     "diagnostics"
   ],
   "feeds": {
+    "site_notice": {
+      "context": "primary"
+    },
     "list_stories": {
       "context": "primary"
     },

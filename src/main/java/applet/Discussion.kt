@@ -94,7 +94,8 @@ internal fun Reader.article(story: JSONObject) {
     val url = story.text("articleUrl")
     if (url.isNotEmpty()) {
         preferences?.mark(story)
-        link(url, story.text("title"), facts(story))
+        val label = listOfNotNull(pdfContext(url), facts(story)).joinToString(" · ")
+        link(url, story.text("title"), label)
     }
     else if (route != "/item") item(story.text("id"))
 }

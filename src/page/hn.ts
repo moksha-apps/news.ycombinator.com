@@ -41,6 +41,22 @@ function sessionOf(doc: Document): SessionValue | null {
   return main.querySelector(".pagetop a[href^='login'], .pagetop a[href^='/login']") ? false : null;
 }
 
+// Only inspect standalone site notices. A story, comment or profile can quote this wording.
+export function siteNotice(doc: Document) {
+  if (!doc.body || doc.querySelector(".athing, .commtext, .toptext, .titleline, form, textarea, #about")) return null;
+  const box = doc.querySelector("#bigbox") ?? doc.body;
+  const text = (box.textContent ?? "").slice(0, 1200).replace(/\s+/g, " ").trim();
+  if (/\bget back to work\b|\byou(?:'ve| have) been on (?:hacker news|here) (?:for )?too long\b/i.test(text)) {
+    const match = /\b(\d{1,4}) (minute|second)s?\b/i.exec(text);
+    const seconds = match ? Number(match[1]) * (match[2]?.toLowerCase() === "minute" ? 60 : 1) : 0;
+    return { kind: "break", until: seconds ? Date.now() + seconds * 1000 : 0 };
+  }
+  if (/\b(?:please slow down|too many requests|rate limit exceeded|you're submitting too fast)\b/i.test(text))
+    return { kind: "rate" };
+  if (/^(?:sorry, )?(?:this (?:story|item) (?:has been|is) )?flagged\b/i.test(text)) return { kind: "flagged" };
+  return null;
+}
+
 /**
  * Reads an HN page once and publishes what it shows under `key`, using the adapter's read
  * functions. Each page fills the feeds of its kind: a list, an item, a profile, an information
@@ -50,6 +66,12 @@ export function publishHn(page: PageRuntime, doc: Document, key: string) {
   const path = doc.location.pathname;
   const session = sessionOf(doc);
   if (session !== null) page.feed(FEEDS.session).set(session);
+
+  const notice = siteNotice(doc);
+  if (notice) {
+    page.feed("site_notice", key).set(notice);
+    return;
+  }
 
   // An item or profile publishes once HN's layout or its bare "No such" answer is there; a
   // missing one publishes nothing, so the screen can say so.

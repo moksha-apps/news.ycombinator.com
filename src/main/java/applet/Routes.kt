@@ -54,3 +54,23 @@ internal fun sharedPost(intent: Intent): SharedPost? {
     val title = limitTitle(subject.ifBlank { text.substringBefore(link).trim() }.lineSequence().first())
     return SharedPost(link, title)
 }
+
+internal fun articleUri(url: String): java.net.URI? = runCatching { java.net.URI(url) }.getOrNull()?.takeIf {
+    url.length <= 2048 && it.scheme in setOf("https", "http") && it.host != null && it.rawUserInfo == null
+}
+
+internal fun pdfContext(url: String): String? {
+    val uri = articleUri(url) ?: return null
+    val name = uri.path.substringAfterLast('/').takeIf { it.endsWith(".pdf", true) } ?: return null
+    val page = uri.fragment?.split('&')?.firstOrNull { it.matches(Regex("page=[1-9][0-9]{0,6}")) }
+    return name.filterNot { it.isISOControl() }.takeLast(96) + (page?.let { " · Page " + it.substringAfter('=') } ?: "")
+}
+
+// The archive receives only public-looking addresses, never fragments, credentials or query tokens.
+internal fun archiveLookup(url: String): String? {
+    val uri = articleUri(url) ?: return null
+    val host = uri.host.lowercase()
+    if (uri.rawQuery != null || uri.port != -1 || !host.matches(Regex("[a-z0-9.-]+[.][a-z]{2,}")) ||
+        host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".localhost")) return null
+    return "https://web.archive.org/web/*/" + url.substringBefore('#')
+}

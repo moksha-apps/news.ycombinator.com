@@ -481,3 +481,21 @@ test("local import requires the current account and excludes page controls", () 
   doc.querySelector("#me").remove();
   assert.throws(() => libraryRows(doc, "alice", "favorites"));
 });
+
+import { siteNotice } from "../src/page/hn.ts";
+test("standalone notices respect a site break without leaking the page or mistaking a story for one", () => {
+  const url = "https://news.ycombinator.com/";
+  const page = parse(layout("Get back to work! Try again in 15 minutes."), url);
+  const before = Date.now();
+  const result = siteNotice(page);
+  assert.equal(result.kind, "break");
+  assert.ok(result.until >= before + 900000 && result.until <= Date.now() + 900000);
+  const published = [];
+  publishHn({ feed: name => ({ set: value => published.push([name, value]) }) }, page, "/");
+  assert.deepEqual(published.map(row => row[0]), ["session", "site_notice"]);
+  assert.deepEqual(Object.keys(published[1][1]), ["kind", "until"]);
+  assert.deepEqual(siteNotice(parse(layout("Too many requests"), url)), { kind: "rate" });
+  assert.equal(siteNotice(parse(layout('<div class="commtext">Too many requests</div>'), url)), null);
+  assert.equal(siteNotice(parse(layout('<div class="titleline">Get back to work</div>'), url)), null);
+  assert.equal(siteNotice(parse(feedPage(), url)), null);
+});
