@@ -36,12 +36,21 @@ class DraftStore : androidx.lifecycle.ViewModel() {
     }
 }
 
+private val WORDS = listOf("title", "url", "text")
+
 /** A draft with its fields in one order, so two copies can be compared as text. */
 private fun canonical(source: JSONObject) = JSONObject().apply {
-    for (field in listOf("title", "url", "text")) put(field, source.text(field))
+    for (field in WORDS) put(field, source.text(field))
     if (source.optBoolean("reviewed")) put("reviewed", true)
     if (source.text("to").isNotEmpty()) put("to", source.text("to"))
+    source.optJSONObject("sent")?.let { sent ->
+        put("sent", JSONObject().apply { for (field in listOf("id") + WORDS + "before") put(field, sent.text(field)) })
+    }
 }
+
+/** The words of a draft as they are sent. */
+internal fun wordsOf(draft: JSONObject) = JSONObject().apply { for (field in WORDS) put(field, draft.text(field).trim()) }
+internal fun sameWords(first: JSONObject, second: JSONObject) = WORDS.all { first.text(it).trim() == second.text(it).trim() }
 
 class Draft(private val address: String) {
     private var client: Session? = null
@@ -101,19 +110,36 @@ class Draft(private val address: String) {
 
     fun edit(field: String, text: String) {
         if (!ready) return
-        value = canonical(JSONObject(value.toString()).put(field, text))
+        value = canonical(JSONObject(value.toString()).apply {
+            // Words that changed are no longer the words that were handed over.
+            if (field in WORDS && optBoolean("reviewed") && text(field) != text) { remove("reviewed"); remove("sent") }
+            put(field, text)
+        })
         save()
     }
 
-    suspend fun markReviewed(): Boolean {
+    /** What was handed to the site and is not settled yet: the words, and what the person had there before. */
+    val sent: JSONObject? get() = value.optJSONObject("sent")
+
+    /** Keeps [attempt] with the draft, or takes it off. Returns whether it is stored, which comes before sending. */
+    internal suspend fun record(attempt: JSONObject?): Boolean {
+        if (!ready || conflict) return false
+        value = canonical(JSONObject(value.toString()).put("sent", attempt))
+        finishWrite()
+        val stored = saved.ifEmpty { null }?.let { JSONObject(it).optJSONObject("sent") }
+        return !conflict && stored?.text("id") == attempt?.text("id")
+    }
+
+    suspend fun markReviewed(): Boolean = markReviewed(null)
+    internal suspend fun markReviewed(attempt: JSONObject?): Boolean {
         if (!ready || conflict || pending) return false
-        value = canonical(JSONObject(value.toString()).put("reviewed", true))
+        value = canonical(JSONObject(value.toString()).put("reviewed", true).put("sent", attempt))
         finishWrite()
         return !pending && !conflict && value.optBoolean("reviewed")
     }
 
     fun resumeEditing() {
-        value = JSONObject(value.toString()).apply { remove("reviewed") }
+        value = JSONObject(value.toString()).apply { remove("reviewed"); remove("sent") }
         save()
     }
 

@@ -14,7 +14,9 @@ import org.json.JSONObject
 
 internal data class Decision(val label: String, val command: String, val target: String, val args: JSONObject, val owner: String,
                     val wish: Wish? = null, val page: String? = null, val undo: (() -> Unit)? = null,
-                    val proof: Proof? = null)
+                    val proof: Proof? = null,
+                    /** Names the one attempt this decision may become, so its record can be found again. */
+                    val id: String = UUID.randomUUID().toString())
 
 /** How an action ended. UNSURE means it may have reached the site, so it must not simply be sent again. */
 internal enum class Fate { DONE, NOT_SENT, UNSURE }
@@ -194,18 +196,37 @@ class Actions(private val reader: Reader) {
     }
 
     /** One step of a longer task, such as filling in a form or sending it. Returns once its end is known. */
-    internal suspend fun carry(command: String, target: String, args: JSONObject, seen: (suspend () -> Boolean)? = null): Fate {
-        if (busy || review != null || reader.account.isEmpty() || reader.foreground() == null) return Fate.NOT_SENT
+    internal suspend fun carry(owner: String, command: String, target: String, args: JSONObject,
+                               id: String = UUID.randomUUID().toString(), seen: (suspend () -> Boolean)? = null): Fate {
+        if (busy || review != null || owner.isEmpty() || reader.account != owner || reader.foreground() == null) return Fate.NOT_SENT
         val answer = CompletableDeferred<Fate>()
-        run(Decision("", command, target, args, reader.account, proof = Proof(seen) { answer.complete(it) }), false)
+        run(Decision("", command, target, args, owner, proof = Proof(seen) { answer.complete(it) }, id = id), false)
         return answer.await()
     }
 
-    /** Closes the record of an action whose outcome the person has looked up. */
-    internal suspend fun settle() {
-        if (review != null && !busy) acknowledge()
-        snapshotFlow { busy }.first { !it }
+    /** Waits until nothing is running. It answers for nothing: an action that needs a review still needs it. */
+    internal suspend fun idle() { snapshotFlow { busy }.first { !it } }
+
+    /** Attempts whose end is known, by their own names. Nothing else is ever closed without being asked about. */
+    private val settled = HashSet<String>()
+
+    /**
+     * Closes the record of the attempt [id], once the person or the site has said how it ended. Without an account
+     * on the page it closes when the account is back. The record of any other action stays.
+     */
+    internal suspend fun clear(id: String) {
+        settled += id
+        idle()
+        if (reader.account.isEmpty() || review?.submissionId != id) return
+        acknowledge()
+        idle()
     }
+
+    /** Whether the site's form for [target] holds words already. A page that can't say counts as empty here. */
+    internal suspend fun occupied(target: String, command: String): Boolean = prepared == target || failedReply == target ||
+        try { client.actionRevision("primary", command, target) != "0" }
+        catch (stopped: CancellationException) { throw stopped }
+        catch (_: Exception) { false }
 
     /** Fills and sends the site's own profile form. [told] hears whether the site shows the new values. */
     internal fun saveProfile(changes: Map<String, String>, proof: suspend () -> Boolean, told: (Boolean) -> Unit): Boolean {
@@ -260,7 +281,7 @@ class Actions(private val reader: Reader) {
         // Filling in a form sends nothing.
         val fills = choice?.command in listOf("preparePost", "prepareReply")
         busy = true
-        quiet = show != null || choice?.wish != null || (choice == null && !acknowledge)
+        quiet = show != null || choice?.wish != null || choice?.proof != null && fills || (choice == null && !acknowledge)
         message = ""
         waiting = choice?.proof?.told
         job = scope.launch {
@@ -302,15 +323,19 @@ class Actions(private val reader: Reader) {
                         return@launch
                     }
                     val observed = previous.command == "signOut" && previous.submissionId == observedLogout
-                    if (acknowledge && previous == review) {
+                    val over = previous.submissionId in settled
+                    if (acknowledge && previous == review || over) {
                         if (undoHide && !verifiedHidden()) {
                             message = "Check Hidden before undoing."
                             return@launch
                         }
-                        if (receipt.status == "dispatched") return@launch
+                        if (receipt.status == "dispatched") {
+                            message = "Hacker News is still working on this. Try again in a moment."
+                            return@launch
+                        }
                         finish(previous, old, stored.revision)
                         if (observed) observedLogout = null
-                        message = if (observed) "" else "Reviewed"
+                        message = if (observed || over) "" else "Reviewed"
                         if (undoHide) {
                             val id = previous.target.substringAfter(':')
                             if (reader.path == "/hidden?id=$owner" &&
@@ -349,7 +374,7 @@ class Actions(private val reader: Reader) {
                     } else message = "This item changed. Refresh before trying again."
                     return@launch
                 }
-                val operation = Submission("primary", choice.command, choice.target, UUID.randomUUID().toString(),
+                val operation = Submission("primary", choice.command, choice.target, choice.id,
                     UUID.randomUUID().toString(), baseline)
                 if (!current()) return@launch
                 val record = JSONObject().put("context", operation.context)
@@ -450,6 +475,7 @@ class Actions(private val reader: Reader) {
         "rejected" -> "Hacker News rejected the action."
         else -> when (command) {
             "submit" -> "Posting isn’t confirmed. A redirect can lead to an existing story. Your draft is saved."
+            "preparePost", "prepareReply" -> "Your words may not have reached the form. Nothing was sent."
             "saveProfile" -> "Hacker News hasn’t shown the change yet. Look at your profile there before saving again."
             "signOut" -> "Sign-out isn’t confirmed. Check your account before trying again."
             "setHidden" -> if (review?.target?.startsWith("unhide:") == true)
@@ -475,7 +501,8 @@ fun ActionStatus(reader: Reader) {
     }
     val text = when {
         actions.busy -> if (actions.quiet) "" else "Checking Hacker News…"
-        actions.message.isEmpty() -> ""
+        // An open record stops every other action, so it is never without words.
+        actions.message.isEmpty() -> if (actions.review == null) "" else "Check the last action on Hacker News before the next one."
         actions.verifiedUnhidden() -> "The story now offers Hide. It is no longer hidden."
         actions.verifiedHidden() -> "This story is in your Hidden list."
         reader.form?.optBoolean("rejected") == true && actions.review?.command == "submit" ->

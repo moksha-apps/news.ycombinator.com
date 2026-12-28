@@ -165,10 +165,14 @@ fun SheetTitle(title: String, detail: String = "") {
     }
 }
 
-/** A question that needs an answer before anything else. */
-/** [other] is a second way out. It is marked as a loss when it [loses] something. An empty [no] leaves only those two. */
+/**
+ * A question that needs an answer before anything else. [other] is a second way out. It is marked as a loss when it
+ * [loses] something. An empty [no] leaves only those two. One that belongs to an [owner] closes when that account is
+ * no longer verified.
+ */
 class Question(val title: String, val text: String, val yes: String, val no: String = "Cancel", val harmful: Boolean = false,
-               val other: String = "", val loses: Boolean = false, val otherwise: () -> Unit = {}, val act: () -> Unit)
+               val other: String = "", val loses: Boolean = false, val owner: String = "",
+               val otherwise: () -> Unit = {}, val act: () -> Unit)
 
 @Composable
 fun Asking(value: Question?, close: () -> Unit) {

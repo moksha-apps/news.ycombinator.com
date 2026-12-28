@@ -72,7 +72,7 @@ internal class People(private val reader: Reader) {
         return value
     }
 
-    private suspend fun ask(part: String, name: String): List<JSONObject> {
+    internal suspend fun ask(part: String, name: String): List<JSONObject> {
         val token = JSONArray(listOf(part, name, UUID.randomUUID().toString())).toString()
         val answer = withTimeoutOrNull(20_000) {
             reader.library.session.readerRows("primary", "person_source", token, 2).use { stream ->

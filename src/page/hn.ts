@@ -57,6 +57,13 @@ export function siteNotice(doc: Document) {
   return null;
 }
 
+/** Whether a form holds something other than what HN sent with it. */
+function changed(form: Element): { changed?: true } {
+  const edited = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[name=title], [name=url], [name=text]")]
+    .some(field => typeof field.defaultValue === "string" && field.value !== field.defaultValue);
+  return edited ? { changed: true } : {};
+}
+
 /**
  * Reads an HN page once and publishes what it shows under `key`, using the adapter's read
  * functions. Each page fills the feeds of its kind: a list, an item, a profile, an information
@@ -100,14 +107,20 @@ export function publishHn(page: PageRuntime, doc: Document, key: string) {
     page.feed(FEEDS.profile, key).set(box ? profile.read(box) : null);
     return;
   }
+  if (path === "/submitlink") {
+    // The form HN fills in from a link. Only whether the person changed it is said, never the words.
+    const element = doc.querySelector(FORM);
+    page.feed(FEEDS.form, "/submit").set(element ? { unidentified: true, ...changed(element) } : null);
+    return;
+  }
   if (path === "/submit" || path === "/r") {
     const element = doc.querySelector(FORM);
     const owner = mainAccount(doc);
-    const result = element ? (owner ? { ...form.read(element), owner } : { unidentified: true }) : null;
+    const result = element ? (owner ? { ...form.read(element), owner } : { unidentified: true, ...changed(element) }) : null;
     page.feed(FEEDS.form, key).set(result);
     // The original editor can remain mounted across navigation to the rejection
     // page. Never send a different account's field values to that editor.
-    if (path === "/r" && element) page.feed(FEEDS.form, "/submit").set({ rejected: true });
+    if (path === "/r" && element) page.feed(FEEDS.form, "/submit").set({ rejected: true, ...changed(element) });
     return;
   }
   if (["/formatdoc", "/newsfaq.html", "/newsguidelines.html", "/lists", "/leaders", "/topcolors"].includes(path)) {

@@ -1,7 +1,8 @@
 import type { CommandSteps, FeedLoad } from "@nirvanacp/moksha/page";
 import { account, comment, entityPage } from "../adapter/read.ts";
+import { head } from "../adapter/item.ts";
 import { OWN_FIELDS, ownControls, profile, storedValue, type OwnField } from "../adapter/user.ts";
-import { ORIGIN, validUserName } from "../model.ts";
+import { ORIGIN, validItemId, validUserName } from "../model.ts";
 
 async function pageOf(path: string, signal: AbortSignal) {
   const response = await fetch(new URL(path, ORIGIN), { signal, mode: "same-origin", redirect: "error", cache: "no-store" });
@@ -11,11 +12,12 @@ async function pageOf(path: string, signal: AbortSignal) {
 
 /**
  * Reads about one person beside the page that is open: `["profile", name, visit]` is the
- * signed-in account's own profile, `["latest", name, visit]` anybody's newest comment.
+ * signed-in account's own profile, `["latest", name, visit]` anybody's newest comment and
+ * `["item", id, visit]` one story with its text, read as the account that is signed in.
  */
 export const loadPerson: FeedLoad = async (key, signal, feed) => {
   const [part, name] = JSON.parse(key);
-  if (!validUserName(name) || location.origin !== ORIGIN) throw Error("Reopen Hacker News");
+  if (!(part === "item" ? validItemId(name) : validUserName(name)) || location.origin !== ORIGIN) throw Error("Reopen Hacker News");
   if (part === "profile") {
     if (account(document) !== name) throw Error("Check the current account");
     const page = await pageOf("/user?id=" + name, signal);
@@ -25,6 +27,14 @@ export const loadPerson: FeedLoad = async (key, signal, feed) => {
     // The answer must still belong to the account that asked, on both sides.
     if (!value || value.name !== name || account(page) !== name || account(document) !== name) throw Error("Check the current account");
     feed.publish([{ key: name, value }], { complete: true });
+  } else if (part === "item") {
+    const owner = account(document);
+    const page = await pageOf("/item?id=" + name, signal);
+    const table = page.querySelector("table.fatitem");
+    const item = table && head.read(table);
+    if (signal.aborted) return;
+    if (!owner || account(page) !== owner || account(document) !== owner || item?.story?.id !== name || !item) throw Error("Check the current account");
+    feed.publish([{ key: name, value: { story: item.story, text: item.text } }], { complete: true });
   } else if (part === "latest") {
     const page = await pageOf("/threads?id=" + name, signal);
     if (signal.aborted) return;

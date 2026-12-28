@@ -90,6 +90,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         storyMenu = null
         commentMenu = null
         unsaved = null
+        offerReplies = false
+        posting.forget()
+        answers.forget()
     }
 
     private fun forgetKept() {
@@ -186,6 +189,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private var generation by mutableLongStateOf(0L)
     private fun revoke() {
         generation++
+        // An open menu or question was made for the account that was verified a moment ago.
+        if (account.isNotEmpty()) { storyMenu = null; commentMenu = null }
+        if (asking?.owner?.isNotEmpty() == true) asking = null
         account = ""
         if (picturedOwn) { picturedOwn = false; forgetPages() }
         actions.invalidate()
@@ -581,7 +587,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         val elsewhere = strayed
                         strayed = false
                         if (path == "@post") posting.returned()
-                        if (path.startsWith("@reply:")) { answers.returned(); read(true) }
+                        if (path.startsWith("@reply:")) { answers.returned(); read(false) }
                         else if (path == "/submit" || route in listOf("/hidden", "/upvoted")) read(false)
                         // The website left the page this screen shows. Load it again behind the rows on screen.
                         else if (elsewhere && !path.startsWith("@")) refresh()
@@ -1046,6 +1052,14 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                     }
                     if (key.startsWith("@reply:") && failure.isEmpty()) {
                         launch { observe("item_thread", target, 200) { publishedReplies = it } }
+                        // After a reply is posted the site can show another page. The thread is opened again then,
+                        // unless a form with the person's changes is still there.
+                        if (!load) launch {
+                            delay(5000)
+                            if (detail != null || inWebsite || path != key || actions.busy) return@launch
+                            if (submitForm(load = false)?.optBoolean("changed") != true && detail == null && !inWebsite && path == key)
+                                active?.launch { if (path == key && !inWebsite) read(true) }
+                        }
                         observe("item_head", target, 1) { records ->
                             detail = records.firstOrNull()?.optJSONObject("value")
                         }
@@ -1259,8 +1273,21 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         else if (partsLoaded >= parts) landing = null
     }
 
-    /** Leaves the finished post for the new stories, where it stands first. */
-    internal fun submitted(id: String) {
+    /** Opens this reply's page again with an empty form. Whatever the form held is gone, so ask before. */
+    internal suspend fun renewForm(owner: String): Boolean {
+        val here = path
+        val stamp = generation
+        open(here, false)
+        // The account of the old page still stands for a moment. Only the one read after it counts.
+        val back = withTimeoutOrNull(12000) { snapshotFlow { generation != stamp && account == owner }.first { it } } != null
+        if (back) actions.idle()
+        return back && account == owner && path == here
+    }
+
+    /** Leaves the finished post for the new stories, where it stands first. Words written since are [kept] as a draft. */
+    internal fun submitted(id: String, kept: Boolean) {
+        if (kept) return say("Submitted. What you changed since is still in your drafts.", "View") { open("@drafts") }
+        if (path != "@post") return say("Submitted", "View") { item(id) }
         unsaved = null
         tab("/newest")
         pointed = id

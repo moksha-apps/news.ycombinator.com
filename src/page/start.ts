@@ -61,7 +61,7 @@ export function start(page: PageRuntime) {
     read(doc);
     if (observer) return;
     const batch = readBatch(() => read(doc));
-    if (doc.location.pathname === "/submit") {
+    if (["/submit", "/submitlink", "/r"].includes(doc.location.pathname)) {
       const onInput = () => batch.schedule();
       doc.addEventListener("input", onInput, true);
       doc.defaultView?.addEventListener("pagehide", () => doc.removeEventListener("input", onInput, true), { once: true });
