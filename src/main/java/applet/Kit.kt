@@ -37,8 +37,11 @@ import androidx.compose.ui.node.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import applet.android.R
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -48,11 +51,20 @@ import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// The applet's shared pieces: colours, spacing, motion, controls and loading shapes.
+// The applet's shared pieces: colours, type, spacing, motion, controls and loading shapes.
 // Screens arrange these. They do not draw their own buttons, rows, sheets or placeholders.
 
+// Zen Maru Gothic carries every title, row and comment. IBM Plex Mono carries code, counts set as
+// labels and the uppercase eyebrows. Both are bundled, so the first screen reads offline, and the
+// platform fills in any glyph outside the Latin subsets.
+internal val Rounded = FontFamily(
+    Font(R.font.zen_maru_regular, FontWeight.Normal),
+    Font(R.font.zen_maru_medium, FontWeight.Medium),
+    Font(R.font.zen_maru_bold, FontWeight.Bold))
+internal val Mono = FontFamily(Font(R.font.ibm_plex_mono, FontWeight.Normal))
+
 class Palette(val dark: Boolean, canvas: Long, background: Long, chip: Long,
-              text: Long, meta: Long, border: Long, highlight: Long) {
+              text: Long, meta: Long, border: Long, highlight: Long, vote: Long = highlight) {
     val paper = Color(canvas)
     val card = Color(background)
     val surface = Color(chip)
@@ -60,6 +72,8 @@ class Palette(val dark: Boolean, canvas: Long, background: Long, chip: Long,
     val muted = Color(meta)
     val line = Color(border)
     val accent = Color(highlight)
+    // Hacker News marks an upvote in its own warm orange, kept apart from the screen's main action.
+    val up = Color(vote)
     val onAccent = if (dark) Color(0xff1b0d04) else Color.White
 }
 
@@ -71,6 +85,7 @@ internal val ink: Color @Composable get() = palettes.current.ink
 internal val muted: Color @Composable get() = palettes.current.muted
 internal val line: Color @Composable get() = palettes.current.line
 internal val accent: Color @Composable get() = palettes.current.accent
+internal val up: Color @Composable get() = palettes.current.up
 internal val onAccent: Color @Composable get() = palettes.current.onAccent
 
 @Composable
@@ -123,9 +138,11 @@ private class PressNode(private val source: InteractionSource) : Modifier.Node()
 
 @Composable
 fun Label(text: String, modifier: Modifier = Modifier, size: Int = 15, color: Color = ink,
-          weight: FontWeight = FontWeight.Normal, lines: Int = Int.MAX_VALUE, align: TextAlign = TextAlign.Unspecified) {
+          weight: FontWeight = FontWeight.Normal, lines: Int = Int.MAX_VALUE, align: TextAlign = TextAlign.Unspecified,
+          mono: Boolean = false) {
     BasicText(text, modifier, maxLines = lines, overflow = TextOverflow.Ellipsis, style = TextStyle(color = color,
-        fontSize = size.sp, lineHeight = (size * 1.35f).sp, fontWeight = weight, textAlign = align))
+        fontSize = size.sp, lineHeight = (size * 1.35f).sp, fontWeight = weight, textAlign = align,
+        fontFamily = if (mono) Mono else Rounded))
 }
 
 private const val ring = "M12 21a9 9 0 1 0 0-18a9 9 0 0 0 0 18Z"
@@ -256,7 +273,7 @@ fun Input(value: String, hint: String, modifier: Modifier = Modifier, symbol: St
     var focused by remember { mutableStateOf(false) }
     val edge by animateColorAsState(if (error || focused) accent else line, Motion.quick())
     BasicTextField(value, change, modifier.onFocusChanged { focused = it.isFocused }.semantics { contentDescription = hint },
-        singleLine = true, textStyle = TextStyle(color = ink, fontSize = 16.sp), cursorBrush = SolidColor(accent),
+        singleLine = true, textStyle = TextStyle(color = ink, fontSize = 16.sp, fontFamily = Rounded), cursorBrush = SolidColor(accent),
         keyboardOptions = KeyboardOptions(imeAction = if (submit == null) ImeAction.Done else ImeAction.Search),
         keyboardActions = if (submit == null) KeyboardActions.Default else KeyboardActions(onSearch = { submit() }),
         decorationBox = { edit ->

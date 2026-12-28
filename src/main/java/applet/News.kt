@@ -389,7 +389,7 @@ internal fun Points(row: JSONObject, reader: Reader) {
     val voted = row.optBoolean("voted")
     val score = count(row.text("score"))
     if (score.isEmpty() && vote == null) return
-    val tint = if (voted) accent else muted
+    val tint = if (voted) up else muted
     Row(Modifier.clip(CircleShape).then(if (vote == null) Modifier else Modifier.clickable(role = Role.Button, onClick = vote)
         .semantics { contentDescription = (if (voted) "Unvote" else "Upvote") + if (score.isEmpty()) "" else ", $score points" })
         .height(30.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -436,7 +436,7 @@ private fun Tray(row: JSONObject, reader: Reader, remove: (() -> Unit)?) {
     val comments = row.text("comments")
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         if (score.isNotEmpty() || vote != null) TrayItem("Vote", (when { vote == null -> "Score"; vote == signIn -> "Sign in to upvote"; voted -> "Unvote"; else -> "Upvote" }) +
-            if (score.isEmpty()) "" else ", $score points", Modifier.weight(1f), score, if (voted) accent else muted, voted, vote)
+            if (score.isEmpty()) "" else ", $score points", Modifier.weight(1f), score, if (voted) up else muted, voted, vote)
         // A job post has no discussion. A bookmark does not keep the number.
         if (comments.isNotBlank() || remove != null) TrayItem("Discussion", comments.replace('\u00a0', ' ').ifBlank { "Discussion" },
             Modifier.weight(1f), if (comments.isBlank()) "" else count(comments).ifEmpty { "0" }) { reader.item(id) }

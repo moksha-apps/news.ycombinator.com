@@ -126,8 +126,8 @@ internal fun SearchMatch(text: String, query: String, modifier: Modifier, excerp
     }
     BasicText(value, modifier, maxLines = if (excerpt) 2 else Int.MAX_VALUE,
         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        style = if (excerpt) TextStyle(color = muted, fontSize = 14.sp, lineHeight = 18.sp)
-        else TextStyle(color = ink, fontSize = 16.sp, lineHeight = 21.6.sp, fontWeight = FontWeight.Medium))
+        style = if (excerpt) TextStyle(color = muted, fontSize = 14.sp, lineHeight = 18.sp, fontFamily = Rounded)
+        else TextStyle(color = ink, fontSize = 16.sp, lineHeight = 21.6.sp, fontWeight = FontWeight.Medium, fontFamily = Rounded))
 }
 
 @Composable
@@ -145,7 +145,7 @@ internal fun Rich(parts: JSONArray?, reader: Reader, modifier: Modifier = Modifi
                 if (url.isNotEmpty()) pushLink(LinkAnnotation.Clickable(url) { reader.link(url) })
                 withStyle(SpanStyle(
                     color = if (url.isEmpty()) foreground else link,
-                    fontFamily = if (part.optBoolean("code")) FontFamily.Monospace else FontFamily.Default,
+                    fontFamily = if (part.optBoolean("code")) Mono else Rounded,
                     fontWeight = if (part.optBoolean("strong")) FontWeight.Bold else FontWeight.Normal,
                     fontStyle = if (part.optBoolean("em")) FontStyle.Italic else FontStyle.Normal
                 )) { append(part.text("text")) }
@@ -155,7 +155,7 @@ internal fun Rich(parts: JSONArray?, reader: Reader, modifier: Modifier = Modifi
         }
     }
     SelectionContainer {
-        BasicText(content, modifier, style = TextStyle(fontSize = (16 * scale).sp, lineHeight = (24 * scale).sp))
+        BasicText(content, modifier, style = TextStyle(fontSize = (16 * scale).sp, lineHeight = (24 * scale).sp, fontFamily = Rounded))
     }
 }
 
@@ -249,7 +249,7 @@ fun Comment(row: JSONObject, reader: Reader) {
                 FlowRow(Modifier.offset(x = (-8).dp)) {
                     voteOn(row, reader)?.let { vote ->
                         val voted = row.optBoolean("voted")
-                        Small(if (voted) "Unvote" else "Upvote", "Vote", if (voted) accent else muted, vote)
+                        Small(if (voted) "Unvote" else "Upvote", "Vote", if (voted) up else muted, vote)
                     }
                     if (row.optBoolean("canReply")) Small("Reply", "Reply") { reader.open("@reply:$id") }
                     val parent = row.text("parent")
@@ -428,6 +428,10 @@ fun PostReader(reader: Reader, settings: Appearance, end: Dp) {
     val saved = id in reader.library.ids
     Column(Modifier.fillMaxSize().background(card)) {
         Column(Modifier.weight(1f).verticalScroll(reader.articleScroll).padding(20.dp)) {
+            // The source reads as a small uppercase eyebrow above the headline, as in print.
+            val source = story.text("domain")
+            if (source.isNotBlank()) Label(source.uppercase(), Modifier.padding(bottom = 6.dp), 12, accent,
+                FontWeight.Medium, 1, mono = true)
             Label(story.text("title"), Modifier.semantics { heading() }, 24, weight = FontWeight.Bold)
             Row(Modifier.padding(top = 8.dp, bottom = 16.dp), Arrangement.spacedBy(10.dp)) {
                 val author = story.text("submitter")
@@ -443,7 +447,7 @@ fun PostReader(reader: Reader, settings: Appearance, end: Dp) {
                 description = story.text("comments").ifBlank { "Comments" }) { reader.closeArticle() }
             voteOn(story, reader)?.let { vote ->
                 val voted = story.optBoolean("voted")
-                IconAction("Vote", if (voted) "Unvote" else "Upvote", if (voted) accent else ink, voted, action = vote)
+                IconAction("Vote", if (voted) "Unvote" else "Upvote", if (voted) up else ink, voted, action = vote)
             }
             IconAction("Text", "Text size, ${settings.size}") {
                 settings.size = when (settings.size) { "Small" -> "Default"; "Default" -> "Large"; else -> "Small" }

@@ -23,9 +23,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 
-private val light = Palette(false, 0xfff8f6f2, 0xffffffff, 0xffefece6, 0xff1c1b18, 0xff656159, 0xffe8e2d7, 0xffc53f05)
-private val moksha = Palette(false, 0xfffbf7ef, 0xffffffff, 0xfff1e8da, 0xff1e1419, 0xff65585e, 0x1f3c1828, 0xff5e1a14)
-private val black = Palette(true, 0xff000000, 0xff000000, 0xff1c1d21, 0xfff3f4f6, 0xffa3a7b0, 0xff2a2c31, 0xffff6600)
+// Moksha's own cream-and-wine reading theme: the warm orange is reserved for the upvote alone.
+private val moksha = Palette(false, 0xfffbf7ef, 0xffffffff, 0xfff1e8da, 0xff1e1419, 0xff65585e, 0x1f3c1828, 0xff5e1a14, 0xffb4491f)
+// Classic Light reads like Hacker News on paper: warm off-white, near-black text, one burnt orange
+// standing in for the site's own, used for both the main action and the vote.
+private val light = Palette(false, 0xfff6f6ef, 0xffffffff, 0xffeceae1, 0xff1b1a17, 0xff6b6760, 0x14000000, 0xffc2410c)
+// Classic Dark keeps that single orange on a neutral near-black, lifted bars over darker content.
+private val black = Palette(true, 0xff1b1b1d, 0xff121214, 0xff2a2a2e, 0xfff3f3f1, 0xff9b968d, 0x1fffffff, 0xfffb8b3c)
 private val themes = linkedMapOf("Moksha theme" to moksha, "Classic Light" to light, "Classic Dark" to black)
 internal val readingScale = staticCompositionLocalOf { 1f }
 class Appearance(private val prefs: SharedPreferences) {
@@ -117,7 +121,7 @@ private fun Settings(reader: Reader, settings: Appearance) {
         Box(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(card)
             .border(1.dp, line, RoundedCornerShape(16.dp)).padding(16.dp).animateContentSize(Motion.quick())) {
             BasicText("Comments and posts use this size. Titles and menus stay the same.",
-                style = TextStyle(color = ink, fontSize = (16 * scale).sp, lineHeight = (24 * scale).sp))
+                style = TextStyle(color = ink, fontSize = (16 * scale).sp, lineHeight = (24 * scale).sp, fontFamily = Rounded))
         }
     }
 }

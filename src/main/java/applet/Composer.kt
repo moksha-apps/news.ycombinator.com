@@ -334,7 +334,7 @@ private fun DraftBody(text: String, reply: Boolean, onEdit: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().clip(shape).background(card).border(1.dp, edge, shape)) {
         BasicTextField(current, ::update, Modifier.fillMaxWidth().heightIn(min = 160.dp).focusRequester(focus).onFocusChanged { focused = it.isFocused }
             .padding(14.dp).semantics { contentDescription = "Draft text" },
-            textStyle = TextStyle(color = ink, fontSize = 16.sp, lineHeight = 23.sp), cursorBrush = SolidColor(accent),
+            textStyle = TextStyle(color = ink, fontSize = 16.sp, lineHeight = 23.sp, fontFamily = Rounded), cursorBrush = SolidColor(accent),
             decorationBox = { inner ->
                 if (text.isEmpty()) Label(if (reply) "Write your reply" else "Add some context", color = muted)
                 inner()
