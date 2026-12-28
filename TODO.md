@@ -21,10 +21,12 @@
 - [x] ✅ Offer Show guidelines, monthly hiring, domain lists and earlier discussions.
 - [x] ✅ Offer Save, copy and share for the appropriate item or link. Show upvote, unvote, hide or flag only where the site offers the action.
 - [x] ✅ Add or remove public favorites for stories and comments. Source tests require the current owner, exact item and inverse control.
-- [ ] Verify votes, favorites, hide, unhide and flag with synthetic controls, including missing evidence. Site writes remain unverified on this build.
+- [x] ✅ In synthetic tests the adapter confirmed votes, Hide, Unhide and Flag only after the matching inverse control appeared. Duplicate or opposing moderation controls leave the outcome uncertain.
+- [x] ✅ A missing story row leaves moderation and favorite results unconfirmed in the adapter tests.
+- [ ] Check votes, favorites, Hide, Unhide and Flag through the Android UI on controlled pages. Verify recovery when evidence disappears. Live writes remain unverified.
 - [x] ✅ Offer a text reader for Hacker News posts, adjustable text size, optional context over outside pages and system browser handoff.
 - [x] ✅ Offer Wayback Machine lookup for eligible public links. Exclude URLs with credentials or queries and omit fragments.
-- [x] ✅ Package Reader view and text sizing for readable HTTPS articles in isolated WebView pages. The Dev APK's `res/raw/moksha_reader.js` matches the platform source byte for byte.
+- [x] ✅ Package Reader view and text sizing for readable HTTPS articles in isolated WebView pages.
 - [x] ✅ On Dev build `7180a0a`, Reader opened an outside HTTPS article and A+ enlarged the text. Back restored the original page, then Top.
 - [ ] Check unreadable articles and browser handoff when shared GeckoView cannot open an isolated link.
 - [x] ✅ Keep a one-line source title while scrolling down an outside page in WebView. Restore the details on a reverse drag or at the top.
@@ -46,8 +48,8 @@
 - [x] ✅ Filter loaded replies by publication time since the previous visit. Leave undated replies unmarked.
 - [x] ✅ Show how many comments Find searches and distinguish previews from live results. Load one more part on request, retaining the query and hiring filters. Leave other pages outside the search.
 - [ ] Verify that repeated taps cannot skip a part and that a failed load can retry without losing filters.
-- [x] ✅ Show poll options with their own vote targets. Source tests check choice IDs.
-- [ ] Verify poll vote outcomes and unavailable choices on controlled pages.
+- [x] ✅ In synthetic polls the adapter identified each choice separately and disabled voting when its link was absent. Only a visible, unambiguous Undo for the selected option confirmed a vote.
+- [ ] Check poll voting through the Android UI on controlled pages, including unavailable choices and inconclusive results.
 - [x] ✅ Offer comment upvote or unvote when available, copy text, share a link and save a comment privately.
 - [x] ✅ Open the item on Hacker News for downvote, flag or vouch review when the site offers that control.
 - [x] ✅ Open a reply draft for a story or comment, including the first comment. Insert italics, code, links and paragraphs. Preserve interrupted edits and hand off to the site for final review.
@@ -114,8 +116,10 @@
 ## Recovery and verification
 
 - [x] ✅ Keep the synthetic account switch across reload in `voteAndSwitchAccount`. The earlier nine-case Standalone run verified dismissal of the original review and proof of the new owner.
-- [x] ✅ Source checks and 31 Node tests passed at `7ee2b07`. The default Dev APK built and 24 Android cases compiled. The earlier 15-case suite passed.
-- [x] ✅ The APK matched the checked bookmarks Wasm and digest, browser trust file, four font files and both font licenses.
+- [x] ✅ At `6cbd688`, `npm run verify:source` passed all 33 Node tests and the default Dev APK built.
+- [x] ✅ All 24 Android cases compiled at `7ee2b07`. The earlier 15-case suite passed.
+- [x] ✅ The packaged bookmarks Wasm and digest, browser trust file, Reader script, four font files and both font licenses matched their inputs byte for byte.
+- [x] ✅ Visual inspection covered isolated Layoutlib host renders of Top, Search and a discussion at 390 × 844 dp with synthetic stories.
 - [x] ✅ The Standalone Dev lint report before the narrow-tab fix showed 0 errors and 29 warnings.
 - [ ] Run the [24-case interaction suite](src/androidTest/java/applet/InteractionTest.kt), including Find and narrow tabs. The new 160 dp case selects Top, Jobs and Top again and checks that each selected tab is visible.
 - [ ] Verify swiping both ways and resizing with large text in all three themes. Check the selected tab and underline, header menu and story controls.
