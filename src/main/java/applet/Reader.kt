@@ -315,11 +315,12 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     internal fun clearPreviews() {
         forgetKept()
         profiles.clear()
+        library.forgetIndex()
         recent.clear()
         previousResults = emptyList()
     }
 
-    internal fun previewCount() = profiles.size + recent.size + history.count { it.kept != null } +
+    internal fun previewCount() = library.cachedPages + profiles.size + recent.size + history.count { it.kept != null } +
         pages.count { it.kept != null } + if (returning != null) 1 else 0
 
     private var problem by mutableStateOf("")

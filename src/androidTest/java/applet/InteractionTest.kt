@@ -891,4 +891,19 @@ class InteractionTest {
         check(archiveLookup("https://127.0.0.1/doc") == null)
         check(pdfContext("javascript:alert(1)") == null)
     }
+
+    @Test fun rankedFirstPagesMatchStableSortAcrossBatches() {
+        val rows = List(421) { n -> JSONObject().put("itemId", n.toString()).put("snapshot", JSONObject()
+            .put("submitter", if (n % 3 == 0) "alice" else "bob")
+            .put("score", (n / 3).toString() + " points").put("publishedAt", 421 - n)) }
+        val index = SavedIndex("all", "")
+        rows.forEach(index::add)
+        for (order in LibraryOrder.entries.filterNot { it == LibraryOrder.SAVED }) {
+            val expected = rows.map(::SavedRank).sortedWith(SavedRank.orderBy(order)).map { it.id }
+            check(index.ordered(order) == expected)
+            val page = index.firstPage(order)
+            check(page.keys == expected.take(20).toSet())
+            check(page.all { (id, row) -> rows[id.toInt()] === row })
+        }
+    }
 }

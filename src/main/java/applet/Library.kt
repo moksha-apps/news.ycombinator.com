@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import java.util.PriorityQueue
 
 internal object Json : Codec<JSONObject> {
     override fun encode(value: JSONObject) = value.toString()
@@ -47,6 +48,33 @@ internal class SavedRank(row: JSONObject) {
     }
 }
 
+// Keep the first page of each order during a single pass over the local
+// service. The other entries retain just their sort keys, never their notes.
+internal class SavedIndex(val folder: String, val query: String) {
+    private class Item(val rank: SavedRank, val position: Int, val record: JSONObject)
+    private val keys = ArrayList<SavedRank>()
+    private val pages = LibraryOrder.entries.filter { it != LibraryOrder.SAVED }.associateWith { order ->
+        val compare = SavedRank.orderBy(order)
+        PriorityQueue<Item>(21) { a, b ->
+            val byKey = compare.compare(b.rank, a.rank)
+            if (byKey != 0) byKey else b.position.compareTo(a.position)
+        }
+    }
+
+    fun add(row: JSONObject) {
+        val item = Item(SavedRank(row), keys.size, row)
+        keys.add(item.rank)
+        for (page in pages.values) {
+            if (page.size == 20 && page.comparator().compare(item, page.peek()) <= 0) continue
+            page.add(item)
+            if (page.size > 20) page.remove()
+        }
+    }
+
+    fun ordered(order: LibraryOrder) = keys.sortedWith(SavedRank.orderBy(order)).map { it.id }
+    fun firstPage(order: LibraryOrder) = pages.getValue(order).associate { it.rank.id to it.record }
+}
+
 class Library {
     lateinit var session: Session
     private val gate = Mutex()
@@ -58,12 +86,18 @@ class Library {
     var after by mutableStateOf("")
     internal var order by mutableStateOf(LibraryOrder.SAVED)
     private var ranking = emptyList<String>()
+    private var index by mutableStateOf<SavedIndex?>(null)
+    internal val cachedPages get() = if (index == null) 0 else 1
+
+    internal fun forgetIndex() { index = null }
     var filter by mutableStateOf("all")
     var query by mutableStateOf("")
     var removed by mutableStateOf<JSONObject?>(null)
     var counts by mutableStateOf(JSONObject())
 
     private suspend fun request(method: String, path: String, body: JSONObject? = null, optional: Boolean = false): JSONObject? {
+        // Invalidate even if the service applies a change but the reply is lost.
+        if (method != "GET") forgetIndex()
         val args = JSONObject().put("method", method).put("path", BASE + path).put("body", body)
         val reply = session.call("library", "request", args, Json, Json, 30000)
         val status = reply.getInt("status")
@@ -91,6 +125,7 @@ class Library {
         refresh()
         // This install is the sole writer. Save and remove update ids under the same lock.
         if (indexed && counts.getInt("all") == ids.size) return@withLock
+        forgetIndex()
         val seen = mutableSetOf<String>()
         var cursor = ""
         do {
@@ -127,22 +162,25 @@ class Library {
         } else {
             var buffer = emptyMap<String, JSONObject>()
             if (!append) {
-                val keys = ArrayList<SavedRank>()
-                var cursor = ""
-                do {
-                    val page = readPage(cursor, 100)
-                    if (!current()) return@withLock
-                    val batch = page.getJSONArray("bookmarks").objects()
-                    if (cursor.isEmpty()) buffer = batch.associateBy { it.getString("itemId") }
-                    batch.mapTo(keys, ::SavedRank)
-                    val following = page.text("next")
-                    check(following.isEmpty() || following != cursor)
-                    cursor = following
-                } while (cursor.isNotEmpty())
-                ranking = withContext(Dispatchers.Default) {
-                    keys.sortWith(SavedRank.orderBy(sort))
-                    keys.map { it.id }
+                val normalized = text.trim()
+                val cached = index?.takeIf { it.folder == selected && it.query == normalized }
+                val build = cached ?: SavedIndex(selected, normalized)
+                if (cached == null) {
+                    var cursor = ""
+                    do {
+                        val page = readPage(cursor, 100)
+                        if (!current()) return@withLock
+                        withContext(Dispatchers.Default) {
+                            page.getJSONArray("bookmarks").objects().forEach(build::add)
+                        }
+                        val following = page.text("next")
+                        check(following.isEmpty() || following != cursor)
+                        cursor = following
+                    } while (cursor.isNotEmpty())
+                    index = build
                 }
+                buffer = build.firstPage(sort)
+                ranking = withContext(Dispatchers.Default) { build.ordered(sort) }
             }
             val start = if (append) after.toIntOrNull() ?: return@withLock else 0
             val end = minOf(start + 20, ranking.size)
