@@ -152,22 +152,26 @@ internal class Shelf(private val reader: Reader) {
     })
 
     /** Removes a story. One with a note or categories asks first, because they go too. */
-    fun remove(record: JSONObject, done: () -> Unit = {}) {
+    fun remove(record: JSONObject, done: () -> Unit = {}) = remove(record, false, done)
+
+    /** [changed] when another window changed the story since the first question. */
+    private fun remove(record: JSONObject, changed: Boolean, done: () -> Unit) {
         show(null)
         val places = record.folderIds().size
         val note = record.savedNote().isNotBlank()
         fun go() = act {
-            // Another change may have given it a newer revision.
-            val now = library.find(record.getString("itemId")) ?: record
-            library.remove(now)
+            // Only what the person saw goes. A newer one may hold a note they never read.
+            val now = library.removeAll(listOf(record)).firstOrNull()
+            if (now != null) return@act remove(now, true, done)
             done()
-            reader.say("Removed from saved", "Undo") { act { library.restore(now) } }
+            reader.say("Removed from saved", "Undo") { act { library.restore(record) } }
         }
-        if (places == 0 && !note) return go()
+        if (places == 0 && !note && !changed) return go()
         val inside = "It’s in " + if (places == 1) "1 category" else "$places categories"
-        reader.asking = Question("Remove from saved?", when {
+        reader.asking = Question(if (changed) "This changed. Still remove it?" else "Remove from saved?", when {
             places > 0 && note -> "$inside and has a note. Both go too."
             places > 0 -> "$inside."
+            !note -> "It has no note and is in no category now."
             else -> "It has a note. That goes too."
         }, "Remove", "Keep", harmful = true, act = ::go)
     }
@@ -183,16 +187,18 @@ internal class Shelf(private val reader: Reader) {
     }
 
     fun removeTicked() {
-        val ids = ticked?.keys?.toSet().orEmpty()
-        if (ids.isEmpty()) return
-        val one = ids.size == 1
-        reader.asking = Question(if (one) "Remove 1 story?" else "Remove ${ids.size} stories?",
+        val records = ticked?.values?.toList().orEmpty()
+        if (records.isEmpty()) return
+        val one = records.size == 1
+        reader.asking = Question(if (one) "Remove 1 story?" else "Remove ${records.size} stories?",
             if (one) "It leaves your saved list and every category. Its note goes too." else "They leave your saved list and every category. Notes go too.",
             "Remove", harmful = true) {
             act {
-                ids.chunked(100).forEach { library.bulk(it.toSet(), delete = true) }
-                ticked = null
-                reader.say("${stories(ids.size)} removed from saved")
+                val newer = library.removeAll(records)
+                // Those stay selected with what they hold now, so removing them is a new decision.
+                ticked = newer.associateBy { it.getString("itemId") }.ifEmpty { null }
+                reader.say(if (newer.isEmpty()) "${stories(records.size)} removed from saved"
+                    else "${stories(newer.size)} changed since you selected ${if (newer.size == 1) "it, so it stays" else "them, so they stay"}. Look before you remove ${if (newer.size == 1) "it" else "them"}.")
             }
         }
     }

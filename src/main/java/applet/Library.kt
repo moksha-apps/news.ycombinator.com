@@ -5,6 +5,7 @@ import androidx.compose.runtime.*
 import computer.nirvana.moksha.client.Codec
 import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -381,11 +382,23 @@ class Library {
         changed()
     }
 
-    suspend fun remove(entry: JSONObject) = gate.withLock {
-        val id = entry.getString("itemId")
-        request("DELETE", "/bookmarks/" + Uri.encode(id) + "?revision=" + entry.getLong("revision"))
-        savedIds.remove(id)
-        changed()
+    /** Deletes these exact revisions. Gives back the ones that changed since they were read, as they are now. */
+    suspend fun removeAll(entries: Collection<JSONObject>): List<JSONObject> = gate.withLock {
+        val newer = mutableListOf<JSONObject>()
+        try {
+            for (entry in entries) {
+                val id = entry.getString("itemId")
+                val path = "/bookmarks/" + Uri.encode(id)
+                try { request("DELETE", path + "?revision=" + entry.getLong("revision"), optional = true) }
+                catch (error: LibraryError) {
+                    if (error.status != 409) throw error
+                    val now = request("GET", path, optional = true)
+                    if (now != null) { newer += now; continue }
+                }
+                savedIds.remove(id)
+            }
+        } finally { withContext(NonCancellable) { changed() } }
+        newer
     }
 
     suspend fun save(story: JSONObject, previous: JSONObject?, note: String, folderIds: Set<String>,
