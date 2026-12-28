@@ -1,18 +1,54 @@
 # Hacker News for Android
 
-Standalone runs independently. Experimental Lite uses the renderer in the Moksha app after you approve access. Both builds are named Hacker News and use the same Kotlin screens. Developer builds are named Hacker News (Dev). The Lite icon has a small Moksha badge in its bottom right corner, which you can hide in Moksha. Home and Me use the primary Hacker News context. Search opens a separate context for Algolia when needed. Saved uses a local SQLite database through the bundled bookmarks module. Each installation owns its session and saved data.
+Hacker News is a Kotlin and Compose applet. A story row opens its discussion. The separate article button opens the linked page. Save keeps an item on this installation. Voting uses the signed-in account on Hacker News.
 
-## Where to start
+[The product spec](SPEC.md) describes the intended experience. [The task list](TODO.md) separates implemented behavior from open work and device checks.
 
-Read [the current specification](.specs/current.md) for a screen-by-screen source map. A story title comes from a website reader. Opening a discussion changes the current visit. Saving a story writes to the local library. A vote goes through the website and needs confirmation there. You can inspect these paths independently.
+## Source map
+
+The [manifest](moksha.json), [Android build](build.gradle.kts) and [page entry](page.ts) share this repository root. The applet ID is `hn-bookmarks`.
+
+| Start here | Responsibility |
+| --- | --- |
+| [MainActivity](src/main/java/applet/MainActivity.kt), [Reader](src/main/java/applet/Reader.kt), [Routes](src/main/java/applet/Routes.kt) | Open the session, select feeds, handle incoming links and restore visits. |
+| [News](src/main/java/applet/News.kt), [Discussion](src/main/java/applet/Discussion.kt), [DiscussionTools](src/main/java/applet/DiscussionTools.kt) | Display stories, threads, profiles and hiring filters. |
+| [Search](src/main/java/applet/Search.kt), [Algolia reader](src/page/search.ts) | Keep the query, filters and result page together in a separate search context. |
+| [Composer](src/main/java/applet/Composer.kt), [Actions](src/main/java/applet/Actions.kt), [page module](src/page/module.ts) | Preserve drafts, check the site controls and reconcile action receipts. |
+| [Library](src/main/java/applet/Library.kt), [LibraryFiles](src/main/java/applet/LibraryFiles.kt) | Store bookmarks, folders and notes locally. Export or restore through Android's file picker. |
+| [Appearance](src/main/java/applet/Appearance.kt), [Reading](src/main/java/applet/Reading.kt) | Manage themes, reading preferences, history and mutes. |
+
+See [site and storage decisions](docs/site.md) before changing readers, actions or Saved.
 
 ## Local build
 
-Use Node 24.15.0, npm 11.14.1, Go 1.26.2, JDK 17 and the Android SDK. Set ANDROID_HOME. The Moksha SDK and CLI come from npm and the Android libraries from Maven Central, at the versions in package.json and [the Gradle build](android/build.gradle.kts). Keep those versions the same. Check out the companion repository at the revision in [the service builder](tools/service.mjs). It must be clean. Set MOKSHA_SERVELETS_DIR to the directory that contains bookmarks, or keep both projects in the Moksha workspace, where it is found at ../../servelets.
+### Check the sources
 
-### Prepare the bookmark service
+Use Node 24.15.0 and npm 11.14.1. From a fresh applet clone, run the same check as the [source workflow](.github/workflows/android-check.yml).
 
-Clone [Generic bookmarks](https://github.com/moksha-apps/servelet.generic-bookmarks) once into a separate directory. Set `MOKSHA_SERVELETS_DIR` to the repository root containing `bookmarks/`. From the applet root, a fresh setup looks like this.
+```sh
+unset MOKSHA_HOME
+npm ci
+npm run verify:source
+```
+
+This runs TypeScript, the Node tests and the manifest and page checks. It needs neither a platform checkout nor the bookmarks repository. In a nested workspace [tsconfig.json](tsconfig.json) can resolve local declarations first. Use an independent clone to verify published dependencies alone.
+
+### Prepare the APK inputs
+
+The current Android code uses newer Moksha APIs, including object feeds and browser settings. The npm source check alone cannot establish Android compatibility. Use a matching [Moksha checkout](https://github.com/nirvanacp/moksha), JDK 17, Android SDK Platform 37 and Go 1.26.2. Set `ANDROID_HOME` to the Android SDK directory. Follow the platform's build guide for the native toolchain.
+
+In the Moksha root, run setup on first use and rebuild local packages after SDK changes. Build the Moksha (Dev) APK there to supply the signing certificate for GeckoView trust. This step requires no installation.
+
+```sh
+export MOKSHA_HOME="$PWD"
+npm run setup
+npm run build:local
+android/gradlew -p android :app:assembleDeveloper
+```
+
+Return to this applet root in the same shell. [The CLI wrapper](tools/moksha.mjs) uses the workspace CLI and Gradle wrapper when `MOKSHA_HOME` is set. Otherwise it uses the installed npm CLI. Record the platform revision alongside build results.
+
+[The service builder](tools/service.mjs) requires a clean [bookmarks checkout](https://github.com/moksha-apps/servelet.generic-bookmarks) at its exact pin. It looks for `../../servelets/bookmarks` by default. For a fresh external checkout, use an unused directory and point `MOKSHA_SERVELETS_DIR` at the parent of `bookmarks/`.
 
 ```sh
 export MOKSHA_SERVELETS_DIR="$HOME/moksha-bookmarks"
@@ -20,34 +56,29 @@ git clone https://github.com/moksha-apps/servelet.generic-bookmarks.git "$MOKSHA
 git -C "$MOKSHA_SERVELETS_DIR" switch --detach 2bfa5dda92df6035be260908bfe0d289071e4949
 ```
 
-Already have a checkout? Point the variable at a clean worktree at the revision in [the packaging script](tools/service.mjs). If the check fails, compare `git -C "$MOKSHA_SERVELETS_DIR" rev-parse HEAD` with the pin. Keep local service edits in another worktree. The build verifies the source before packaging the module and digest.
+For an existing checkout, compare its HEAD and status with the pin. Keep local service changes in another worktree.
 
-### Check and build
+### Build Hacker News (Dev)
 
-From the applet root run
+From this applet root with dependencies installed and the workspace environment above, run
 
 ```sh
-npm ci
 npm run verify:source
 npm run build
 ```
 
-The build checks and packages the service, generates the Kotlin bindings, and builds the developer APK in android/build/outputs/apk/standalone/developer. Lite developer builds trust one Moksha (Dev) app, so set MOKSHA_RUNTIME_APK to its APK. Then use `npm run build -- --runtime shared` for android/build/outputs/apk/lite/developer. Each variant has its own sign-in, drafts, bookmarks and settings. Do not assemble directly against stale generated files.
+The npm prebuild checks the service and packages its Wasm and SHA-256 digest. The build generates bindings and produces `build/outputs/apk/standalone/developer/applet-standalone-developer.apk`. Avoid direct Gradle assembly against stale generated files. Check [the packaged assets](CONTRIBUTING.md#check-your-change) before relying on browser support.
+
+Standalone runs independently. Experimental Lite uses Moksha's renderer after consent. Both share the same source. Each package has its own session, drafts, settings and Saved data. Use only the default Standalone Dev build for development.
 
 ## Verify an emulator
 
-Set ANDROID_SERIAL to an assigned emulator with empty fixture slots. Run
+Set `ANDROID_SERIAL` to the assigned emulator's serial. Use empty fixture and test package slots. From the applet root run
 
 ```sh
 npm run verify:android -- --suite hn --device "$ANDROID_SERIAL" --application computer.nirvana.moksha.dev
 ```
 
-Ordinary feature checks run Standalone. Append `--runtime shared` for Lite or `--runtime all` for integration. Lite tests require MOKSHA_RUNTIME_APK and an empty Moksha (Dev) slot. The verifier installs that APK for the fixture and removes it afterwards. For release verification append `--release` with MOKSHA_RUNTIME_RELEASE_SHA256 set to the digest of the public Moksha certificate. This runs both fixtures and builds unsigned release APKs. Signing and publication are separate.
+[The verifier](tools/verify.mjs) repeats the source checks and build, inspects the app identity and service assets, and runs [the interaction suite](src/androidTest/java/applet/InteractionTest.kt) under a separate fixture ID. It requires a fresh report with every case passing. Leave occupied slots intact. Use only synthetic accounts and forms for writes.
 
-The fixture uses a separate application ID. Its WebView serves synthetic account and form pages for write tests. No login or real site mutation is required. The source workflow checks the adapter, manifest and tests without access to the companion checkout. The APK and emulator gate runs locally before release.
-
-The [acceptance ledger](.specs/acceptance.archive.md#native-migration-acceptance) tracks remaining comparisons. Historical bundles in published/ are immutable reference material. The old tag and publication automation has been retired. No workflow here signs or publishes a release.
-
-## Contributing
-
-Start with [the contribution guide](CONTRIBUTING.md). See [project instructions](AGENTS.md) for local conventions and [open follow-ups](TODO.md) for work that still needs verification.
+See [Contributing](CONTRIBUTING.md) for manual checks and [project instructions](AGENTS.md) for private release limits. No workflow here signs or publishes releases.
