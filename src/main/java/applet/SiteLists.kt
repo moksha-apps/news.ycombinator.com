@@ -13,7 +13,8 @@ internal data class ListBatch(val next: String, val items: List<JSONObject>)
 
 /** How far a copy of someone's lists has come. */
 internal data class Bringing(val stage: Stage, val added: Int = 0, val here: Int = 0, val failed: Int = 0, val reason: String = "") {
-    enum class Stage { RUNNING, DONE, STOPPED, FAILED }
+    /** PARTLY is the end of the lists with stories that could not be saved. */
+    enum class Stage { RUNNING, DONE, PARTLY, STOPPED, FAILED }
 }
 /** Stands for a category that is made when the first story arrives. */
 internal const val ARRIVALS = "new"
@@ -41,11 +42,15 @@ internal class SiteLists(private val reader: Reader, private val store: SharedPr
     fun destination(owner: String, list: String) = store.getString(key(owner, list) + ".folder", "").orEmpty()
     fun automatic(owner: String, list: String) = store.getBoolean(key(owner, list) + ".auto", false)
     fun resume(owner: String, list: String) = store.contains(key(owner, list))
+    /** Stories of a list that could not be saved yet. */
+    private fun missing(owner: String, list: String) = store.getStringSet(key(owner, list) + ".missing", null).orEmpty().toSet()
+    fun unsaved(owner: String, lists: List<String>) = lists.flatMap { missing(owner, it) }.toSet().size
+    private var askedAt = 0L
     fun options(owner: String, list: String, folder: String, auto: Boolean) {
         if (owner.isBlank() || reader.account != owner || busy) return
         val prefix = key(owner, list)
         val edit = store.edit().putString("$prefix.folder", folder).putBoolean("$prefix.auto", auto)
-        if (destination(owner, list) != folder) edit.remove(prefix)
+        if (destination(owner, list) != folder) edit.remove(prefix).remove("$prefix.missing")
         edit.apply()
     }
 
@@ -90,10 +95,9 @@ internal class SiteLists(private val reader: Reader, private val store: SharedPr
         val job = scope.launch(start = CoroutineStart.LAZY) {
             var added = 0
             var here = 0
-            var failed = 0
             fun tell(stage: Bringing.Stage, reason: String = "") {
                 if (!launch && reader.account == owner && running === coroutineContext.job)
-                    progress = Bringing(stage, added, here, failed, reason)
+                    progress = Bringing(stage, added, here, unsaved(owner, sources), reason)
             }
             try {
                 tell(Bringing.Stage.RUNNING)
@@ -105,36 +109,53 @@ internal class SiteLists(private val reader: Reader, private val store: SharedPr
                     val first = "/$source?id=$owner"
                     var path = if (launch) first else store.getString(prefix, first) ?: first
                     // A finished list is not read again when the other one stopped half way.
-                    if (!launch && path == FINISHED) continue
+                    val left = missing(owner, source).toMutableSet()
+                    if (!launch && path == FINISHED) { if (left.isEmpty()) continue else path = first }
+                    val fromStart = path == first
                     val visited = mutableSetOf<String>()
+                    val failed = mutableSetOf<String>()
+                    fun keepLeft() { store.edit().putStringSet("$prefix.missing", left.toSet()).apply() }
+                    // The stored place stays at the first page with a story that could not be saved.
+                    var whole = true
                     do {
                         ensureActive()
                         check(reader.account == owner && visited.add(path))
-                        if (!launch) store.edit().putString(prefix, path).apply()
+                        if (!launch && whole) store.edit().putString(prefix, path).apply()
+                        // The same pause before every page, also between the two lists and after a stop.
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (askedAt > 0) delay((askedAt + 900 - now).coerceIn(0, 900))
+                        askedAt = android.os.SystemClock.elapsedRealtime()
                         val batch = page(owner, source, path)
+                        askedAt = android.os.SystemClock.elapsedRealtime()
                         for (story in batch.items) {
                             ensureActive()
                             check(reader.account == owner)
-                            if (story.text("id") in library.ids) here++
+                            val id = story.text("id")
+                            if (id in library.ids) { here++; if (left.remove(id)) keepLeft() }
                             else try {
                                 val into = folder ?: arrivals(destination(owner, source)).also { folder = it }
                                 library.save(story, null, "", into, refreshAfter = false)
                                 added++
+                                if (left.remove(id)) keepLeft()
                             } catch (cancel: CancellationException) { throw cancel }
-                            catch (_: Exception) { failed++ }
+                            catch (_: Exception) { failed += id; whole = false; if (left.add(id)) keepLeft() }
                             tell(Bringing.Stage.RUNNING)
                         }
                         ensureActive()
                         if (launch) break
                         path = batch.next
-                        store.edit().putString(prefix, path.ifEmpty { FINISHED }).apply()
-                        if (path.isNotEmpty()) delay(900)
+                        if (whole) store.edit().putString(prefix, path.ifEmpty { FINISHED }).apply()
                     } while (path.isNotEmpty())
+                    // A story that failed before and was not seen now has left the list, or sits on a page before
+                    // the one this began with. Only a reading from the first page can tell.
+                    if (!launch && left.any { it !in failed }) {
+                        if (fromStart) { left.retainAll(failed); keepLeft() } else store.edit().putString(prefix, first).apply()
+                    }
                 }
-                if (!launch) store.edit().apply { sources.forEach { remove(key(owner, it)) } }.apply()
-                tell(Bringing.Stage.DONE)
-                if (!launch) reader.say("Added ${grouped(added)}." + (if (here > 0) " ${grouped(here)} ${if (here == 1) "was" else "were"} already here." else "") +
-                    if (failed > 0) " ${grouped(failed)} couldn’t be saved." else "", "See them") { reader.open("@saved/all") }
+                val done = launch || unsaved(owner, sources) == 0
+                if (!launch && done) store.edit().apply { sources.forEach { remove(key(owner, it)); remove(key(owner, it) + ".missing") } }.apply()
+                tell(if (done) Bringing.Stage.DONE else Bringing.Stage.PARTLY)
+                if (!launch && done) reader.say("Added ${grouped(added)}." + (if (here > 0) " ${grouped(here)} ${if (here == 1) "was" else "were"} already here." else ""), "See them") { reader.open("@saved/all") }
             } catch (e: CancellationException) {
                 tell(Bringing.Stage.STOPPED)
                 throw e

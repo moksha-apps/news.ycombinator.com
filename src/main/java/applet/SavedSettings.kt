@@ -63,6 +63,7 @@ internal fun SavedSettings(reader: Reader, body: Modifier, end: Dp) {
 }
 
 private val sources = listOf("favorites", "upvoted")
+private fun notSaved(count: Int) = if (count == 1) "1 story couldn’t be saved." else "${grouped(count)} stories couldn’t be saved."
 
 /** Copies favorites and upvoted stories from the site into the saved list. It never changes them there. */
 @Composable
@@ -89,23 +90,34 @@ internal fun BringOver(reader: Reader, body: Modifier, end: Dp) {
             Column(body.background(page).padding(horizontal = 24.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.Center) {
                 Label("${grouped(count)} so far", 24f, weight = FontWeight.Bold)
                 Working(true, Modifier.padding(vertical = 14.dp))
+                if (progress.failed > 0) Label(notSaved(progress.failed), 15f, Modifier.padding(bottom = 10.dp), danger)
                 Label("You can leave this screen. It carries on while the applet is open and picks up where it stopped.", 15f, color = muted, height = 1.45f)
             }
             Foot(Modifier.padding(bottom = end)) { Action("Stop", Modifier.fillMaxWidth()) { lists.stop() } }
         }
-        Bringing.Stage.FAILED, Bringing.Stage.STOPPED -> LazyColumn(body.background(page)) {
+        Bringing.Stage.FAILED, Bringing.Stage.STOPPED, Bringing.Stage.PARTLY -> LazyColumn(body.background(page)) {
             item {
                 val count = progress.added + progress.here
                 val saved = if (count == 1) "1 is saved." else "${grouped(count)} are saved."
-                Empty(Art.PEAK, if (stage == Bringing.Stage.FAILED) "Hacker News stopped answering" else "Stopped",
-                    if (count == 0) "Nothing was brought over yet. Try again in a minute." else "$saved The rest can wait: try again and it carries on from there.") {
+                val rest = when {
+                    stage == Bringing.Stage.PARTLY -> "Try again and only those are added."
+                    count == 0 -> "Nothing was brought over yet. Try again in a minute."
+                    else -> "The rest can wait: try again and it carries on from there."
+                }
+                Empty(Art.PEAK, when (stage) {
+                    Bringing.Stage.FAILED -> "Hacker News stopped answering"
+                    Bringing.Stage.PARTLY -> "Some are missing"
+                    else -> "Stopped"
+                }, listOf(if (count == 0) "" else saved, if (progress.failed == 0) "" else notSaved(progress.failed), rest).filter { it.isNotEmpty() }.joinToString(" ")) {
                     Action("Carry on", tone = Tone.MAIN, symbol = "Refresh", action = ::start)
                     Action("Leave it") { lists.forget(); reader.back() }
                 }
             }
         }
         else -> {
+            val missing = if (lists == null || owner.isBlank()) 0 else lists.unsaved(owner, sources)
             LazyColumn(body.background(page)) {
+                if (missing > 0) item("missing") { Note(notSaved(missing) + " Carry on to try again.", symbol = "Warning") }
                 item {
                     Group("Put them in") {
                         Entry("No category", chosen = place.isEmpty()) { set("", watch) }
@@ -119,7 +131,7 @@ internal fun BringOver(reader: Reader, body: Modifier, end: Dp) {
                 }
             }
             Foot(Modifier.padding(bottom = end)) {
-                Action(if (owner.isNotBlank() && lists?.resume(owner, "favorites") == true) "Carry on" else "Start", Modifier.fillMaxWidth(), Tone.MAIN, action = ::start)
+                Action(if (owner.isNotBlank() && lists != null && (missing > 0 || sources.any { lists.resume(owner, it) })) "Carry on" else "Start", Modifier.fillMaxWidth(), Tone.MAIN, action = ::start)
             }
         }
     }
