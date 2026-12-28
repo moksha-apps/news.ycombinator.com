@@ -61,6 +61,7 @@ export function favorite(doc: Document, args: unknown): CommandSteps | { availab
     return rows[0];
   };
   const row = current();
+  if (!row && dryRun === true) return { available: false, inverse: false };
   if (!row) throw Error("Item or account changed");
   const action = undo ? "unfavorite" : "favorite";
   const link = offered(row, action);

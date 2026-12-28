@@ -1,5 +1,5 @@
 import { favorite } from "../adapter/itemActions.ts";
-import { toggleEvidence } from "./evidence.ts";
+import { toggleEvidence, voteControl } from "./evidence.ts";
 import { preparePost, formEvidence } from "./forms.ts";
 import { moderate } from "../adapter/moderation.ts";
 import { definePageModule, value } from "@nirvanacp/moksha/page";
@@ -66,16 +66,16 @@ export default definePageModule({
       const same = () => typeof account === "string" && accountEvidence(document) === account;
       const result = setVoted(document, args);
       if (!("steps" in result)) return result;
-      const id = (args.voted ? "up_" : "un_") + args.id;
-      const link = document.getElementById(id);
+      const direction = args.voted ? "up" : "un";
+      const link = document.getElementById(direction + "_" + args.id);
+      const href = link?.getAttribute("href");
       return {
         ...result,
-        guard: (target: Element | null) => same() && !!link && target === link &&
-          link.isConnected && document.querySelectorAll('[id="' + id + '"]').length === 1 &&
-          !link.classList.contains("nosee") && (link as HTMLAnchorElement).origin === ORIGIN &&
-          (link as HTMLAnchorElement).pathname === "/vote" &&
-          new URL((link as HTMLAnchorElement).href).searchParams.get("id") === args.id &&
-          new URL((link as HTMLAnchorElement).href).searchParams.get("how") === (args.voted ? "up" : "un"),
+        guard: (target: Element | null) => {
+          if (!same() || !link || target !== link || !link.isConnected || link.getAttribute("href") !== href) return false;
+          const offered = voteControl(document, args.id);
+          return offered?.link === link && offered.direction === direction;
+        },
       };
     },
     loadMore: () => loadMore(),

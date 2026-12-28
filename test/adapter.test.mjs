@@ -499,3 +499,75 @@ test("standalone notices respect a site break without leaking the page or mistak
   assert.equal(siteNotice(parse(layout('<div class="titleline">Get back to work</div>'), url)), null);
   assert.equal(siteNotice(parse(feedPage(), url)), null);
 });
+
+test("moderation waits for a single live direction and a matching result", async () => {
+  const { toggleEvidence } = await import("../src/page/evidence.ts");
+  for (const [verb, name, field] of [["hide", "setHidden", "canHide"], ["flag", "setFlagged", "canFlag"]]) {
+    const doc = parse(feedPage(), "https://news.ycombinator.com/");
+    const row = doc.querySelector("tr.athing");
+    const scope = row.nextElementSibling.querySelector(".subtext");
+    const control = doc.createElement("a");
+    control.textContent = verb;
+    scope.append(control);
+    const args = { id: "1001", account: "alice", undo: false, receipt: "example" };
+    const check = () => toggleEvidence(doc, { target: verb + ":1001" });
+    assert.equal(check(), null);
+    control.setAttribute("href", verb + "?id=1001&auth=fixture");
+    assert.equal(readStory(row)[field], true);
+    assert.equal(check().accepted, false);
+    assert.throws(() => call(name, doc, { ...args, account: "bob" }));
+    const command = call(name, doc, args);
+    assert.equal(command.guard(control), true);
+    const undo = control.cloneNode(true);
+    scope.append(undo);
+    assert.equal(command.guard(control), false);
+    assert.equal(check(), null);
+    undo.textContent = "un" + verb;
+    undo.setAttribute("href", verb + "?id=1001&un=t&auth=fixture");
+    assert.equal(readStory(row)[field], undefined);
+    assert.throws(() => call(name, doc, args));
+    assert.equal(check(), null);
+    control.remove();
+    assert.equal(check().accepted, true);
+    if (verb === "hide") {
+      const reverse = call(name, doc, { ...args, undo: true });
+      assert.equal(reverse.guard(undo), true);
+      undo.remove();
+      scope.append(control);
+      assert.equal(reverse.guard(undo), false);
+      assert.equal(toggleEvidence(doc, { target: "unhide:1001" }).accepted, true);
+    }
+    row.remove();
+    assert.equal(check(), null);
+    assert.equal(toggleEvidence(doc, { target: "favorite:1001" }), null);
+  }
+});
+
+test("poll vote checks the selected option and only accepts an unambiguous undo", async () => {
+  const { toggleEvidence } = await import("../src/page/evidence.ts");
+  const doc = parse(layout('<table><tr class="athing pollopt" id="201"><td>' +
+    '<a id="up_201" href="vote?id=201&how=up&auth=fixture">up</a></td></tr></table>'),
+    "https://news.ycombinator.com/item?id=200");
+  const command = call("setVoted", doc, { id: "201", account: "alice", voted: true });
+  const link = doc.getElementById("up_201");
+  const check = () => toggleEvidence(doc, { target: "vote:201" });
+  assert.equal(command.guard(link), true);
+  assert.equal(check().accepted, false);
+  assert.equal(toggleEvidence(doc, { target: "vote:200" }), null);
+  link.parentElement.setAttribute("hidden", "");
+  assert.equal(command.guard(link), false);
+  assert.equal(check(), null);
+  link.parentElement.removeAttribute("hidden");
+  const undo = doc.createElement("a");
+  undo.id = "un_201";
+  undo.setAttribute("href", "vote?id=201&how=un&auth=fixture");
+  link.parentElement.append(undo);
+  assert.equal(command.guard(link), false);
+  assert.equal(check(), null);
+  link.classList.add("nosee");
+  assert.equal(check().accepted, true);
+  undo.setAttribute("href", "vote?id=202&how=un&auth=fixture");
+  assert.equal(check(), null);
+  undo.remove();
+  assert.equal(check(), null);
+});

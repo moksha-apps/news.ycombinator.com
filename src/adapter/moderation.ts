@@ -4,29 +4,39 @@ import { ORIGIN, validItemId, validUserName } from "../model.ts";
 type Operation = "hide" | "flag";
 
 /** Match only HN's own signed control, in the subtext belonging to this exact story. */
-function linkFor(row: Element, operation: Operation, undo = false) {
+function controls(row: Element, operation: Operation) {
   const scope = row.nextElementSibling?.querySelector(".subtext");
-  if (!scope) return null;
-  const action = undo ? "un" + operation : operation;
-  const links = [...scope.querySelectorAll<HTMLAnchorElement>("a[href]")].filter(link => {
-    if (link.textContent?.trim().replace("-", "") !== action || link.closest(".nosee,[hidden]")) return false;
-    try {
-      const url = new URL(link.getAttribute("href")!, row.ownerDocument.location.href);
-      const reverse = url.searchParams.getAll("un");
-      const direction = reverse.length === 0 ? url.pathname === "/" + action
-        : undo && reverse.length === 1 && reverse[0] === "t" && url.pathname === "/" + operation;
-      return url.origin === ORIGIN && direction && !!url.searchParams.get("auth")
-        && url.searchParams.getAll("id").length === 1 && url.searchParams.get("id") === row.id;
-    } catch { return false; }
-  });
-  return links.length === 1 ? links[0] : null;
+  const absent = { forward: null, reverse: null };
+  if (!scope) return absent;
+  let match: HTMLAnchorElement | null = null;
+  let undo = false;
+  for (const link of scope.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+    const label = link.textContent?.trim().replace("-", "");
+    if ((label !== operation && label !== "un" + operation) || link.closest(".nosee,[hidden]")) continue;
+    let url: URL;
+    try { url = new URL(link.getAttribute("href")!, row.ownerDocument.location.href); }
+    catch { continue; }
+    const params = url.searchParams;
+    if (url.origin !== ORIGIN || url.username || url.password || params.getAll("id").length !== 1 ||
+        params.get("id") !== row.id || params.getAll("auth").length !== 1 || !params.get("auth")) continue;
+    const reverse = params.getAll("un");
+    const direction = reverse.length === 0 ? url.pathname === "/" + label
+      : label !== operation && reverse.length === 1 && reverse[0] === "t" && url.pathname === "/" + operation;
+    if (!direction) continue;
+    // A duplicate or opposing control during a page refresh proves neither state.
+    if (match) return absent;
+    match = link;
+    undo = label !== operation;
+  }
+  return undo ? { forward: null, reverse: match } : { forward: match, reverse: null };
 }
 
 export function moderationControls(row: Element) {
+  const hide = controls(row, "hide");
   return {
-    ...(linkFor(row, "hide") && { canHide: true }),
-    ...(linkFor(row, "hide", true) && { canUnhide: true }),
-    ...(linkFor(row, "flag") && { canFlag: true }),
+    ...(hide.forward && { canHide: true }),
+    ...(hide.reverse && { canUnhide: true }),
+    ...(controls(row, "flag").forward && { canFlag: true }),
   };
 }
 
@@ -44,9 +54,12 @@ export function moderate(doc: Document, args: unknown, operation: Operation): Co
     return rows[0];
   };
   const row = current();
+  if (!row && dryRun === true) return { available: false, inverse: false };
   if (!row) throw new Error("Story or account changed.");
-  const link = linkFor(row, operation, undo);
-  if (dryRun === true) return { available: !!link, inverse: !!linkFor(row, operation, !undo) };
+  const action = undo ? "reverse" : "forward";
+  const pair = controls(row, operation);
+  const link = pair[action];
+  if (dryRun === true) return { available: !!link, inverse: !!pair[undo ? "forward" : "reverse"] };
   if (!link || typeof receipt !== "string" || !receipt) throw new Error("No verified control for this story.");
   const selector = rowSelector + " + tr .subtext a[href]";
   const index = [...doc.querySelectorAll(selector)].indexOf(link);
@@ -54,9 +67,9 @@ export function moderate(doc: Document, args: unknown, operation: Operation): Co
   const href = link.getAttribute("href");
   return {
     steps: [{ op: "click", target: { css: selector, nth: index } }],
-    guard: target => target === link && link.isConnected && current() === row && linkFor(row, operation, undo) === link
+    guard: target => target === link && link.isConnected && current() === row && controls(row, operation)[action] === link
       && link.getAttribute("href") === href,
-    until: () => current() !== row || linkFor(row, operation, undo) !== link,
+    until: () => current() !== row || controls(row, operation)[action] !== link,
     deadlineMs: 4500,
   };
 }
