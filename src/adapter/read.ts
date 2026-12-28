@@ -16,6 +16,15 @@ export function clean(value: string | null | undefined, limit = 300): string {
   return (value ?? "").replace(/\s+/g, " ").trim().slice(0, limit);
 }
 
+export function publishedAt(scope: Element | null): number | undefined {
+  const value = scope?.querySelector(".age[title]")?.getAttribute("title")?.trim();
+  const match = value?.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})Z?(?: \d{10})?$/);
+  if (!match) return undefined;
+  const millis = Date.parse(match[1] + "Z");
+  if (!Number.isFinite(millis) || new Date(millis).toISOString().slice(0, 19) !== match[1]) return undefined;
+  return millis / 1000;
+}
+
 /** An item's age as HN writes it, with "0 minutes ago" (and seconds) said as "just now". */
 export function ageText(value: string | null | undefined): string | null {
   const age = clean(value, 40);
@@ -156,6 +165,7 @@ export function story(row: Element): Story | null {
     domain: clean(row.querySelector(".sitestr")?.textContent, 120) || hostOf(articleUrl),
     submitter: userOf(sub),
     score: clean(sub?.querySelector(".score")?.textContent, 40) || null,
+    publishedAt: publishedAt(sub),
     age: ageText(sub?.querySelector(".age")?.textContent),
     comments: commentsLink ? clean(commentsLink.textContent, 40) : null,
     rank: clean(row.querySelector(".rank")?.textContent, 8).replace(/\.$/, "") || null,
@@ -251,6 +261,7 @@ export function comment(row: Element, { links = false } = {}): CommentEntry | nu
   return fitComment({
     id: row.id,
     author: userOf(row.querySelector(".comhead")),
+    publishedAt: publishedAt(row),
     age: ageText(row.querySelector(".age")?.textContent),
     depth: Math.min(20, Math.max(0, Number(row.querySelector(".ind")?.getAttribute("indent") ?? 0) || 0)),
     parent: parentOf(row),

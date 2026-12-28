@@ -1,6 +1,7 @@
 package applet
 
 import android.net.Uri
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -100,6 +101,12 @@ private fun Feeds(reader: Reader) {
     var directory by remember { mutableStateOf(false) }
     if (directory) StoryDirectory(reader) { directory = false }
     val state = rememberLazyListState(feeds.indexOf(reader.chosen).coerceAtLeast(0).let { if (it > 2) it - 1 else 0 })
+    LaunchedEffect(reader.chosen) {
+        val index = feeds.indexOf(reader.chosen)
+        if (index in 0..5 && state.layoutInfo.visibleItemsInfo.none {
+            it.index == index && it.offset >= 0 && it.offset + it.size <= state.layoutInfo.viewportEndOffset
+        }) state.animateScrollToItem((index - 1).coerceAtLeast(0))
+    }
     LazyRow(Modifier.fillMaxWidth().padding(vertical = 4.dp), state, PaddingValues(horizontal = Gutter),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(feeds.take(6), key = { it.path }) { feed ->
@@ -120,6 +127,25 @@ private fun arrival(waiting: Boolean): Animatable<Float, *> {
         before[0] = waiting
     }
     return shown
+}
+
+private val Reader.primaryList get() = !pushed && feeds.indexOf(chosen) in 0..5
+
+private fun Modifier.switchLists(reader: Reader): Modifier {
+    if (!reader.primaryList) return this
+    return pointerInput(reader.path) {
+        val current = feeds.indexOf(reader.chosen)
+        val threshold = 72.dp.toPx()
+        var distance = 0f
+        detectHorizontalDragGestures(onDragStart = { distance = 0f }, onDragEnd = {
+            val next = when {
+                distance <= -threshold -> current + 1
+                distance >= threshold -> current - 1
+                else -> return@detectHorizontalDragGestures
+            }
+            if (next in 0..5) reader.open(feeds[next].path, false)
+        }) { change, dx -> change.consume(); distance += dx }
+    }
 }
 
 @Composable
@@ -145,7 +171,7 @@ private fun Listing(reader: Reader, end: Dp) = Column(Modifier.fillMaxSize()) {
         }
         val stale = waiting && reader.searching && reader.previousResults.isNotEmpty()
         val arrived = arrival(waiting && !stale)
-        Box(Modifier.weight(1f).fillMaxWidth().background(card)) {
+        Box(Modifier.weight(1f).fillMaxWidth().background(card).switchLists(reader)) {
             Pull(reader.refreshing, Modifier.fillMaxSize(), { reader.refresh() }) {
                 LazyColumn(Modifier.fillMaxSize(), if (waiting) rememberLazyListState() else scroll,
                     PaddingValues(bottom = end + if (reader.route == "/item") 72.dp else 0.dp)) {
@@ -429,7 +455,9 @@ private fun ExactTouch(content: @Composable () -> Unit) {
 internal fun Story(row: JSONObject, reader: Reader, note: String = "", remove: (() -> Unit)? = null) {
     val id = row.text("id")
     val vote = voteOn(row, reader)?.takeIf { !row.optBoolean("voted") }
-    Swipeable(right = vote?.let { Swipe("Vote", it) }, left = Swipe(if (remove == null) "Saved" else "Close", remove ?: { reader.keep(row) })) {
+    // On the six main lists a horizontal gesture changes list and never writes to the site.
+    val switch = reader.primaryList
+    Swipeable(right = if (switch) null else vote?.let { Swipe("Vote", it) }, left = if (switch) null else Swipe(if (remove == null) "Saved" else "Close", remove ?: { reader.keep(row) })) {
         Column(Modifier.fillMaxWidth().background(card).held("Story actions") { reader.storyMenu = row }
             .clickable(role = Role.Button) { reader.item(id) }) {
             Row {

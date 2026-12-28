@@ -6,7 +6,7 @@ import { parseHTML } from "linkedom";
 import { submit } from "../src/adapter/submit.ts";
 import module from "../src/page.ts";
 import { showComment, threadParts } from "../src/adapter/item.ts";
-import { ageText, COMMENT_TEXT_MAX, fitComment, linkify, story as readStory } from "../src/adapter/read.ts";
+import { ageText, publishedAt, COMMENT_TEXT_MAX, fitComment, linkify, story as readStory } from "../src/adapter/read.ts";
 import { publishHn } from "../src/page/hn.ts";
 import { FEEDS, THREAD_MAX, threadPartKey } from "../src/shared/feeds.ts";
 
@@ -123,7 +123,7 @@ test("feed stories are keyed by item id and read their subtext row", () => {
   assert.deepEqual(stories.map(story => story.key), ["1001", "1002"]);
   assert.deepEqual(stories[0].data, {
     id: "1001", title: "A story about parsers", articleUrl: "https://example.com/parsers", domain: "example.com",
-    submitter: "bob", score: "120 points", age: "3 hours ago", comments: "12 comments", rank: "1",
+    submitter: "bob", score: "120 points", age: "3 hours ago", publishedAt: Date.parse("2026-11-08T08:00:00Z") / 1000, comments: "12 comments", rank: "1",
     canVote: true, voted: false,
   });
   assert.equal(stories[1].data.articleUrl, null, "a text post links to its own discussion");
@@ -404,4 +404,13 @@ test("only a signed-out front page qualifies for a public launch preview", () =>
       } else assert.equal(lists.has(FEEDS.front), false);
     }
   }
+});
+
+test("publication times use UTC, never a guessed relative age", () => {
+  const read = title => publishedAt(parse(layout('<span class="age" title="' + title + '">1 day ago</span>')).querySelector("#bigbox"));
+  const expected = Date.parse("2026-11-08T08:00:00Z") / 1000;
+  assert.equal(read("2026-11-08T08:00:00 " + expected), expected);
+  assert.equal(read("2026-11-08T08:00:00"), expected);
+  assert.equal(read("2026-02-31T13:00:00"), undefined);
+  assert.equal(read(""), undefined);
 });

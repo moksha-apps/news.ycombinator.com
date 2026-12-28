@@ -57,7 +57,9 @@ internal class Reading(private val store: SharedPreferences) {
     fun clearHistory() {
         order.clear()
         history.clear()
-        store.edit().remove("recentStories").apply()
+        val editor = store.edit().remove("recentStories")
+        for (key in store.all.keys) if (key.startsWith("visited:")) editor.remove(key)
+        editor.apply()
     }
 
     fun seen(id: String) = history.containsKey(id)
@@ -67,11 +69,12 @@ internal class Reading(private val store: SharedPreferences) {
         return ((count(story.text("comments")).toIntOrNull() ?: 0) - before).coerceAtLeast(0)
     }
 
-    fun mark(story: JSONObject) {
+    fun lastVisit(id: String): Long = store.getLong("visited:$id", 0)
+    fun mark(story: JSONObject, now: Long = System.currentTimeMillis() / 1000) {
         val id = story.text("id")
         if (id.isEmpty()) return
         val current = count(story.text("comments")).toIntOrNull() ?: history[id] ?: 0
-        if (history[id] == current) return
+        val edit = store.edit().putLong("visited:$id", now)
         history[id] = current
         order.remove(id)
         order.add(id)
@@ -79,8 +82,9 @@ internal class Reading(private val store: SharedPreferences) {
             val oldest = order.first()
             order.remove(oldest)
             history.remove(oldest)
+            edit.remove("visited:$oldest")
         }
-        store.edit().putString("recentStories", order.joinToString(",") { it + ":" + history[it] }).apply()
+        edit.putString("recentStories", order.joinToString(",") { it + ":" + history[it] }).apply()
     }
 }
 

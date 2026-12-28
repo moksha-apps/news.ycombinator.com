@@ -35,6 +35,12 @@ private fun jobKind(kind: String) = when (kind) {
 }
 
 internal class DiscussionFilter {
+    var since by mutableStateOf<Long?>(null)
+    var freshOnly by mutableStateOf(false)
+    fun fresh(row: JSONObject): Boolean {
+        val cutoff = since ?: return false
+        return cutoff > 0 && row.optLong("publishedAt") > cutoff
+    }
     var open by mutableStateOf(false)
     var term by mutableStateOf("")
     var newest by mutableStateOf(false)
@@ -45,7 +51,7 @@ internal class DiscussionFilter {
     private var index = emptyList<Match>()
 
     fun apply(rows: List<JSONObject>, collapsed: Map<String, Boolean>): List<JSONObject> {
-        if (!jobs && term.isBlank() && !newest) return visibleThread(rows, collapsed)
+        if (!freshOnly && !jobs && term.isBlank() && !newest) return visibleThread(rows, collapsed)
         if (source !== rows) {
             index = rows.map { row ->
                 val text = row.commentText()
@@ -55,9 +61,9 @@ internal class DiscussionFilter {
         }
         val query = term.trim().lowercase()
         val kindPattern = jobKind(kind)
-        if (jobs || query.isNotEmpty()) {
+        if (freshOnly || jobs || query.isNotEmpty()) {
             val matches = index.asSequence().filter {
-                (!jobs || it.row.optInt("depth") == 0 &&
+                (!freshOnly || fresh(it.row)) && (!jobs || it.row.optInt("depth") == 0 &&
                     it.heading.contains(location.trim(), ignoreCase = true) &&
                     kindPattern?.containsMatchIn(it.heading.lowercase()) != false) && it.search.contains(query)
             }.map { it.row }.toList()
@@ -86,6 +92,9 @@ internal fun DiscussionTools(reader: Reader) {
             Chip("Find", filter.open) {
                 filter.open = !filter.open
                 if (!filter.open) { filter.term = ""; filter.jobs = false }
+            }
+            if ((filter.since ?: 0) > 0) Chip("New since last visit", filter.freshOnly) {
+                filter.freshOnly = !filter.freshOnly
             }
             Chip("Newest first", filter.newest) { filter.newest = !filter.newest }
             if (hiring) Chip("Other months") { reader.open("/submitted?id=whoishiring") }

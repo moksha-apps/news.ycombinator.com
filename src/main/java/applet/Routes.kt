@@ -51,6 +51,6 @@ internal fun sharedPost(intent: Intent): SharedPost? {
         }.getOrDefault(false)
     } ?: return null
     val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.take(256)?.trim().orEmpty()
-    val title = subject.ifBlank { text.substringBefore(link).trim() }.lineSequence().first().take(80)
+    val title = limitTitle(subject.ifBlank { text.substringBefore(link).trim() }.lineSequence().first())
     return SharedPost(link, title)
 }

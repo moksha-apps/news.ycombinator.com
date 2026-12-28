@@ -130,7 +130,7 @@ internal fun SearchMatch(text: String, query: String, modifier: Modifier, excerp
 }
 
 @Composable
-private fun Rich(parts: JSONArray?, reader: Reader, modifier: Modifier = Modifier) {
+internal fun Rich(parts: JSONArray?, reader: Reader, modifier: Modifier = Modifier) {
     if (parts == null || parts.length() == 0) return
     val foreground = ink
     val link = accent
@@ -208,6 +208,7 @@ fun Comment(row: JSONObject, reader: Reader) {
             Row(Modifier.weight(1f), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Quiet(author.ifEmpty { "Deleted" }, Modifier.weight(1f, false), if (author.isEmpty()) muted else ink, FontWeight.Bold, 14,
                 action = if (author.isBlank()) null else ({ reader.user(author) }))
+            if (foldable && reader.threadFilter.fresh(row)) Tag("New")
             if (author.isNotEmpty() && author == reader.detail?.optJSONObject("head")?.optJSONObject("story")?.text("submitter")) Tag("OP")
             if (reader.account.isNotEmpty()) {
                 if (author == reader.account) Tag("You")

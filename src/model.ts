@@ -24,6 +24,7 @@ export interface Story {
   submitter: string | null;
   score: string | null;
   age: string | null;
+  publishedAt?: number;
   /** "123 comments", "discuss", or null for job posts. */
   comments: string | null;
   rank: string | null;
@@ -36,6 +37,7 @@ export interface CommentEntry {
   id: string;
   author: string | null;
   age: string | null;
+  publishedAt?: number;
   /** Nesting level from HN's indent, 0 for a top-level comment. */
   depth: number;
   /** The id of the comment it answers, from HN's "parent" link, or null at the top level. */

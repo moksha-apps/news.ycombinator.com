@@ -806,9 +806,12 @@ class InteractionTest {
             val story = JSONObject().put("id", "100").put("comments", "2 comments")
                 .put("domain", "example.org/user").put("title", "Short guide").put("submitter", "writer")
             val initial = Reading(prefs)
-            initial.mark(story)
+            initial.mark(story, 12345)
             story.put("comments", "5 comments")
             val next = Reading(prefs)
+            val filter = DiscussionFilter().apply { since = next.lastVisit("100"); freshOnly = true }
+            val replies = listOf(JSONObject(), JSONObject().put("publishedAt", 12345), JSONObject().put("publishedAt", 12346))
+            check(filter.apply(replies, emptyMap()) == listOf(replies.last()))
             check(next.seen("100") && next.newCount(story) == 3)
             for ((kind, word) in listOf(Mute.DOMAIN to "Example.ORG", Mute.TITLE to "guide", Mute.AUTHOR to "WRITER")) {
                 next.mute(kind, word)
@@ -817,9 +820,21 @@ class InteractionTest {
                 check(next.accepts(story))
             }
             next.clearHistory()
+            check(next.lastVisit("100") == 0L)
             check(!Reading(prefs).seen("100") && next.newCount(story) == 0)
         } finally {
             prefs.edit().clear().apply()
         }
+    }
+
+    @Test fun previewAndTitleStayLocal() {
+        val preview = previewDraft("*hi* https://example.org.\n\n  <script>text</script>")
+        val parts = List(preview.length()) { preview.getJSONObject(it) }
+        check(parts.first().optBoolean("em") && parts.first().text("text") == "hi")
+        check(parts.single { it.has("href") }.text("href") == "https://example.org")
+        check(parts.last().optBoolean("code") && parts.last().text("text") == "<script>text</script>")
+        check(suggestTitle("https://example.org/long-title.html?private=1") == "Long title")
+        check(suggestTitle("https://example.org/1234567") == null)
+        check(limitTitle("A".repeat(79) + "🙂").length == 79)
     }
 }

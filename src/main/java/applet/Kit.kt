@@ -597,6 +597,10 @@ class Swipe(val symbol: String, val action: () -> Unit)
 
 @Composable
 fun Swipeable(modifier: Modifier = Modifier, right: Swipe? = null, left: Swipe? = null, content: @Composable () -> Unit) {
+    if (left == null && right == null) {
+        content()
+        return
+    }
     val threshold = with(LocalDensity.current) { 72.dp.toPx() }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current

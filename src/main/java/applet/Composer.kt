@@ -106,9 +106,9 @@ fun Composer(reader: Reader, end: Dp) {
                     Column {
                         Row(Modifier.padding(end = 4.dp)) {
                             Heading("Title", Modifier.weight(1f))
-                            Label("${title.trim().length} of 80", size = 13, color = muted)
+                            Label("${title.length} of 80", size = 13, color = muted)
                         }
-                        Input(title, "Say what it is about", Modifier.fillMaxWidth()) { editor.edit("title", it.take(80)) }
+                        Input(title, "Say what it is about", Modifier.fillMaxWidth()) { editor.edit("title", limitTitle(it)) }
                     }
                     Column { Heading("Link"); Input(url, "https://", Modifier.fillMaxWidth()) { editor.edit("url", it.take(2048)) } }
                 }
@@ -119,12 +119,23 @@ fun Composer(reader: Reader, end: Dp) {
                         else "*text* for italics. Leave a blank line between paragraphs. Indent code by two spaces.",
                         Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp), 13, muted)
                 }
+                if (text.isNotBlank()) {
+                    var preview by remember { mutableStateOf(false) }
+                    Entry(if (preview) "Hide preview" else "Preview formatting") { preview = !preview }
+                    if (preview) Group("Preview on this device") {
+                        Rich(remember(text) { previewDraft(text) }, reader, Modifier.fillMaxWidth().padding(Gutter))
+                    }
+                }
+                if (!post) Entry("Formatting help") { reader.open("/formatdoc") }
                 val validUrl = url.isBlank() || runCatching {
                     val uri = java.net.URI(url.trim())
                     uri.scheme in listOf("https", "http") && uri.host != null && uri.userInfo == null
                 }.getOrDefault(false)
                 if (!validUrl) Label("Enter an http or https URL.", size = 14, color = accent)
                 if (post) {
+                    if (title.isBlank() && validUrl) remember(url) { suggestTitle(url) }?.let { suggestion ->
+                        Entry("Use title from link", suggestion) { editor.edit("title", suggestion) }
+                    }
                     if (url.isNotBlank() && validUrl) Entry("Check previous submissions") {
                         reader.findStories(url.trim())
                     }
@@ -158,6 +169,7 @@ fun Composer(reader: Reader, end: Dp) {
                     if (saved == encoded) Wide("Sign in", Tone.MAIN) { reader.site("/login?goto=submit") }
                 } else if (reviewed) {
                     Note("This draft may have been opened on Hacker News. Check whether you posted it before using it again.") {
+                        Action("Check my comments", tone = Tone.PLAIN) { reader.open("/threads?id=$owner") }
                         Action("Keep editing", tone = Tone.PLAIN) { checkPrevious = true; editor.resumeEditing() }
                     }
                 } else if (post && live == null) {

@@ -976,7 +976,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         }
         val index = displayedRows(comments).indexOfFirst { it.text("id") == id }
         if (index < 0) return false
-        if (index < 0) return false
         val offset = (if (detail == null) 0 else 1) + (if (failure.isEmpty()) 0 else 1)
         scroll.requestScrollToItem(index + offset)
         return true
@@ -1014,7 +1013,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 openingStory = null
                 detail = values.firstOrNull()?.optJSONObject("value")
                 val head = detail?.optJSONObject("head")
-                head?.optJSONObject("story")?.let { preferences?.mark(it) }
+                head?.optJSONObject("story")?.let { story ->
+                    val prefs = preferences ?: return@let
+                    if (threadFilter.since == null) threadFilter.since = prefs.lastVisit(story.text("id"))
+                    prefs.mark(story)
+                }
                 if (firstTextPost && (head?.optJSONArray("text")?.length() ?: 0) > 0) openArticle()
                 firstTextPost = false
                 more = ""
