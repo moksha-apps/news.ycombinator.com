@@ -894,6 +894,24 @@ class InteractionTest {
         check(limitTitle("A".repeat(79) + "🙂").length == 79)
     }
 
+    @Test fun savedMembershipKeepsStableSnapshotsDuringImportAndRemoval() {
+        val saved = SavedIds()
+        val before = saved.snapshot
+        for (i in 1..2500) saved.add(i.toString())
+        saved.add("1")
+        val imported = saved.snapshot
+        check(before.isEmpty() && imported.size == 2500)
+        saved.remove("1")
+        saved.removeAll(setOf("2", "3"))
+        check(saved.snapshot.size == 2497 && saved.snapshot.none { it in setOf("1", "2", "3") })
+        val source = mutableSetOf("4", "5")
+        saved.replace(source)
+        source.clear()
+        check(saved.snapshot == setOf("4", "5"))
+        saved.clear()
+        check(saved.snapshot.isEmpty() && imported.size == 2500 && "1" in imported)
+    }
+
     @Test fun savedOrderUsesNumericValuesAndPutsMissingFieldsLast() {
         fun rank(id: String, author: String, points: String, published: Long) = SavedRank(
             JSONObject().put("itemId", id).put("snapshot", JSONObject().put("submitter", author)

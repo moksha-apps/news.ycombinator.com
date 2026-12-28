@@ -135,7 +135,8 @@ private suspend fun Library.importFile(resolver: ContentResolver, uri: Uri, prog
                 withContext(Dispatchers.Main) {
                     if (story.text("id") in ids) duplicates++
                     else {
-                        save(story, null, note, assigned, savedAt = saved)
+                        // LibraryFiles reloads counts on completion, cancellation or failure.
+                        save(story, null, note, assigned, savedAt = saved, refreshAfter = false)
                         added++
                     }
                     progress(added, duplicates)

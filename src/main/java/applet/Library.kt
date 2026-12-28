@@ -75,13 +75,29 @@ internal class SavedIndex(val folder: String, val query: String) {
     fun firstPage(order: LibraryOrder) = pages.getValue(order).associate { it.rank.id to it.record }
 }
 
+// Import one record at a time without copying the entire library on every write.
+// Hand callers an immutable snapshot so selection and confirmation use stable IDs.
+internal class SavedIds {
+    private var values by mutableStateOf(mutableStateSetOf<String>(), referentialEqualityPolicy())
+    val snapshot: Set<String> get() = values.toSet()
+
+    fun replace(items: Set<String>) {
+        values = mutableStateSetOf<String>().apply { addAll(items) }
+    }
+    fun add(id: String) { values.add(id) }
+    fun remove(id: String) { values.remove(id) }
+    fun removeAll(items: Set<String>) { values.removeAll(items) }
+    fun clear() { values.clear() }
+}
+
 class Library {
     lateinit var session: Session
     private val gate = Mutex()
     private var ready = false
     private var indexed = false
     var folders by mutableStateOf<List<JSONObject>>(emptyList())
-    var ids by mutableStateOf<Set<String>>(emptySet())
+    private val savedIds = SavedIds()
+    val ids: Set<String> get() = savedIds.snapshot
     var entries by mutableStateOf<List<JSONObject>>(emptyList())
     var after by mutableStateOf("")
     internal var order by mutableStateOf(LibraryOrder.SAVED)
@@ -136,7 +152,7 @@ class Library {
             check(next.isEmpty() || next > cursor)
             cursor = next
         } while (cursor.isNotEmpty() && seen.size < 50000)
-        ids = seen
+        savedIds.replace(seen)
         indexed = true
     }
 
@@ -236,7 +252,7 @@ class Library {
         if (detach != null) operation.put("removeFolderIds", JSONArray(listOf(detach)))
         if (delete) operation.put("remove", true)
         request("POST", "/bookmarks/batch", operation)
-        if (delete) ids = ids - items
+        if (delete) savedIds.removeAll(items)
         removed = null
         refresh()
     }
@@ -268,7 +284,7 @@ class Library {
         request("DELETE", "?revision=$revision")
         ready = false
         indexed = false
-        ids = emptySet()
+        savedIds.clear()
         entries = emptyList()
         folders = emptyList()
         removed = null
@@ -281,7 +297,7 @@ class Library {
     suspend fun remove(entry: JSONObject) = gate.withLock {
         val id = entry.getString("itemId")
         request("DELETE", "/bookmarks/" + Uri.encode(id) + "?revision=" + entry.getLong("revision"))
-        ids = ids - id
+        savedIds.remove(id)
         removed = entry
         refresh()
     }
@@ -310,7 +326,7 @@ class Library {
             .put("revision", previous?.getLong("revision") ?: JSONObject.NULL)
         if (savedAt != null) body.put("savedAtMs", savedAt)
         request("PUT", "/bookmarks/" + id, body)
-        ids = ids + id
+        savedIds.add(id)
         removed = null
         if (refreshAfter) refresh()
     }
