@@ -63,7 +63,15 @@ open class MainActivity : ComponentActivity() {
         root.addView(primary)
         root.addView(search)
         fun screen(searching: Boolean) = ComposeView(this).apply {
-            setContent { if (searching == (reader.searching && !reader.lent)) ThemedNews(reader, settings) }
+            // An opaque host lets the browser skip drawing behind the active screen.
+            setBackgroundColor(background)
+            setContent {
+                if (searching == (reader.searching && !reader.lent)) {
+                    val paper = settings.palette.paper.toArgb()
+                    SideEffect { setBackgroundColor(paper) }
+                    ThemedNews(reader, settings)
+                }
+            }
         }
         val view = screen(false)
         // Show the screen's shape while the session opens. Nothing in it reacts until then.

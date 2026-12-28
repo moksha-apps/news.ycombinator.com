@@ -41,7 +41,7 @@ fun News(reader: Reader, settings: Appearance) {
     val tabs = !reader.pushed && !reader.reading
     var showDirectory by remember { mutableStateOf(false) }
     if (showDirectory) StoryDirectory(reader) { showDirectory = false }
-    Column(Modifier.fillMaxSize().background(paper)
+    Column(Modifier.fillMaxSize()
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)).imePadding()) {
         if (reader.siteNotice != null) {
             SiteInterruption(reader)
