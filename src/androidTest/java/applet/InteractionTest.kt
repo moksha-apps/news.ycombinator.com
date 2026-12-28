@@ -212,6 +212,38 @@ class InteractionTest {
         }
     }
 
+    @Test fun narrowFeedStripRevealsTheSelectedListInBothDirections() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val ui = instrumentation.uiAutomation
+        val app = instrumentation.targetContext.packageName
+        fun selected(node: AccessibilityNodeInfo?, label: String, insideTab: Boolean = false): Boolean {
+            if (node == null || node.className?.toString() == "android.webkit.WebView") return false
+            val active = insideTab || node.isSelected
+            if (active && node.isVisibleToUser && node.text?.toString() == label) return true
+            return (0 until node.childCount).any { selected(node.getChild(it), label, active) }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val content = activity.findViewById<ViewGroup>(android.R.id.content)
+                content.layoutParams = content.layoutParams.apply {
+                    width = (160 * activity.resources.displayMetrics.density).toInt()
+                }
+            }
+            fun select(path: String, label: String) {
+                scenario.onActivity { it.reader.open(path, false) }
+                repeat(150) {
+                    if (android.os.Build.VERSION.SDK_INT >= 33) ui.clearCache()
+                    if (selected(ui.rootInActiveWindow?.takeIf { it.packageName?.toString() == app }, label)) return
+                    Thread.sleep(100)
+                }
+                error("Selected feed tab stayed off screen: $label")
+            }
+            select("/", "Top")
+            select("/jobs", "Jobs")
+            select("/", "Top")
+        }
+    }
+
     @Test fun nativeListLinksStayOnHackerNews() {
         fun route(link: String) = nativeList(java.net.URI(link))
         check(route("https://news.ycombinator.com/news") == "/")

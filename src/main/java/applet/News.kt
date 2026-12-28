@@ -10,6 +10,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -127,10 +129,20 @@ private fun Feeds(reader: Reader) {
                 items.forEachIndexed { i, feed ->
                     FeedTab(feed.label, i == selected, Modifier.weight(1f)) { if (i != selected) reader.open(feed.path, false) }
                 }
-            } else Row(Modifier.fillMaxWidth().horizontalScroll(scroll)
-                .padding(horizontal = (Gutter - 14.dp).coerceAtLeast(0.dp))) {
-                items.forEachIndexed { i, feed ->
-                    FeedTab(feed.label, i == selected, scrolling = true) { if (i != selected) reader.open(feed.path, false) }
+            } else {
+                val current = remember { BringIntoViewRequester() }
+                Row(Modifier.fillMaxWidth().horizontalScroll(scroll)
+                    .padding(horizontal = (Gutter - 14.dp).coerceAtLeast(0.dp))) {
+                    items.forEachIndexed { i, feed ->
+                        val target = if (i == selected) Modifier.bringIntoViewRequester(current) else Modifier
+                        FeedTab(feed.label, i == selected, target, scrolling = true) {
+                            if (i != selected) reader.open(feed.path, false)
+                        }
+                    }
+                }
+                // A swipe or restored route can select a tab outside the visible strip.
+                if (selected in items.indices) LaunchedEffect(selected, constraints.maxWidth, LocalDensity.current) {
+                    current.bringIntoView()
                 }
             }
         }.first().measure(constraints)
