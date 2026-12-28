@@ -1,5 +1,5 @@
 import { ORIGIN, validItemId } from "../model.ts";
-import { favorite } from "../adapter/itemActions.ts";
+import { mark, type Mark } from "../adapter/itemActions.ts";
 import { moderate } from "../adapter/moderation.ts";
 import { account } from "../adapter/read.ts";
 
@@ -13,6 +13,8 @@ export function voteControl(doc: Document, id: string) {
     const link = links[0];
     if (!link || link.closest(".nosee,[hidden]")) continue;
     if (offered || !link.closest("#hnmain")) return null;
+    // The same link takes back a downvote. It says nothing about an upvote.
+    if (direction === "un" && link.textContent?.trim() === "undown") return null;
     let url: URL;
     try { url = new URL(link.getAttribute("href") ?? "", doc.location.href); }
     catch { return null; }
@@ -24,6 +26,13 @@ export function voteControl(doc: Document, id: string) {
   }
   return offered;
 }
+
+const marks: Record<string, [Mark, boolean]> = {
+  favorite: ["favorite", false], unfavorite: ["favorite", true],
+  downvote: ["downvote", false], undown: ["downvote", true],
+  "flag-comment": ["flagComment", false], "unflag-comment": ["flagComment", true],
+  vouch: ["vouch", false], unvouch: ["vouch", true],
+};
 
 // A revision is relative to the requested transition. Only the inverse website
 // control proves the change. A disappearing row or ambiguous link proves nothing.
@@ -38,8 +47,9 @@ export function toggleEvidence(doc: Document, args: unknown) {
     const vote = voteControl(doc, id);
     if (!vote) return null;
     changed = operation === "vote" ? vote.direction === "un" : vote.direction === "up";
-  } else if (operation === "favorite" || operation === "unfavorite") {
-    const state = favorite(doc, { id, account: owner, dryRun: true, undo: operation === "unfavorite" });
+  } else if (Object.hasOwn(marks, operation)) {
+    const [name, undo] = marks[operation];
+    const state = mark(doc, { id, account: owner, dryRun: true, undo }, name);
     if (!("inverse" in state) || state.available === state.inverse) return null;
     changed = state.inverse;
   } else if (operation === "hide" || operation === "flag" || operation === "unhide") {

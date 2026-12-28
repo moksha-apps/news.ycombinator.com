@@ -143,8 +143,18 @@ function voteState(id: string, ...holders: (Element | null | undefined)[]) {
   };
   const up = find("up");
   const undo = find("un");
-  const voted = up?.classList.contains("nosee") === true || (!!undo && !undo.closest(".nosee,[hidden]"));
-  return { canVote: up !== null && !voted, voted };
+  // A downvote hides the arrows too, and its link says `undown` instead.
+  const down = undo?.textContent?.trim() === "undown";
+  const voted = !down && (up?.classList.contains("nosee") === true || (!!undo && !undo.closest(".nosee,[hidden]")));
+  return { canVote: up !== null && !voted && !down, voted };
+}
+
+/** Why HN put an item away: its readers flagged it, or it is dead. The mark sits before the title or in the comment's head. */
+function killedAs(holder: Element | null): { killed?: "flagged" | "dead" } {
+  const text = [...(holder?.childNodes ?? [])].filter(node => node.nodeType === 3 || (node as Element).matches?.("span:not([class])"))
+    .map(node => node.textContent ?? "").join(" ");
+  const mark = /\[(flagged|dead)\]/.exec(text)?.[1];
+  return mark ? { killed: mark as "flagged" | "dead" } : {};
 }
 
 /** A story row (`tr.athing.submission`) and the subtext row after it, which is its extent. */
@@ -170,6 +180,7 @@ export function story(row: Element): Story | null {
     age: ageText(sub?.querySelector(".age")?.textContent),
     comments: commentsLink ? clean(commentsLink.textContent, 40) : null,
     rank: clean(row.querySelector(".rank")?.textContent, 8).replace(/\.$/, "") || null,
+    ...killedAs(row.querySelector(".titleline")),
     ...voteState(row.id, row, sub),
     ...moderationControls(row),
     ...itemControls(row),
@@ -260,9 +271,15 @@ export function comment(row: Element, { links = false } = {}): CommentEntry | nu
   // One character past the limit tells a text the limit cut from one that just fits.
   const read = text ? richText(text, COMMENT_TEXT_MAX + 1) : [{ text: clean(body.textContent, 100) || "[no text]" }];
   const cut = read.reduce((length, part) => length + part.text.length, 0) > COMMENT_TEXT_MAX;
+  // HN writes the names of new accounts in green, and fades a text that lost votes in steps from c00.
+  const comhead = row.querySelector(".comhead");
+  const fade = text?.className.match(/\bc[0-9a-f]{2}\b/i)?.[0] ?? "c00";
   return fitComment({
     id: row.id,
-    author: userOf(row.querySelector(".comhead")),
+    author: userOf(comhead),
+    ...(comhead?.querySelector('.hnuser font[color="#3c963c" i]') && { newcomer: true }),
+    ...(fade !== "c00" && { faded: true }),
+    ...killedAs(comhead),
     publishedAt: publishedAt(row),
     age: ageText(row.querySelector(".age")?.textContent),
     depth: Math.min(20, Math.max(0, Number(row.querySelector(".ind")?.getAttribute("indent") ?? 0) || 0)),

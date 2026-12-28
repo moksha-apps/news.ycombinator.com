@@ -1,4 +1,4 @@
-import { favorite } from "../adapter/itemActions.ts";
+import { mark } from "../adapter/itemActions.ts";
 import { toggleEvidence, voteControl } from "./evidence.ts";
 import { preparePost, formEvidence } from "./forms.ts";
 import { moderate } from "../adapter/moderation.ts";
@@ -51,12 +51,15 @@ export default definePageModule({
     signedOut: value(doc => accountEvidence(doc) === false),
   },
   allowCommand(doc, name, args) {
-    if (!["setFavorite", "setHidden", "setFlagged", "prepareReply", "preparePost", "setField", "setVoted", "submit", "signOut"].includes(name)) return true;
+    if (!["setFavorite", "setDownvoted", "setCommentFlagged", "setVouched", "setHidden", "setFlagged", "prepareReply", "preparePost", "setField", "setVoted", "submit", "signOut"].includes(name)) return true;
     const owner = (args as { account?: unknown } | null)?.account;
     return typeof owner === "string" && owner.length > 0 && accountEvidence(doc) === owner;
   },
   commands: {
-    setFavorite: ({ document }, args) => favorite(document, args),
+    setFavorite: ({ document }, args) => mark(document, args, "favorite"),
+    setDownvoted: ({ document }, args) => mark(document, args, "downvote"),
+    setCommentFlagged: ({ document }, args) => mark(document, args, "flagComment"),
+    setVouched: ({ document }, args) => mark(document, args, "vouch"),
     setHidden: ({ document }, args) => moderate(document, args, "hide"),
     setFlagged: ({ document }, args) => moderate(document, args, "flag"),
     preparePost: ({ document }, args) => preparePost(document, args),

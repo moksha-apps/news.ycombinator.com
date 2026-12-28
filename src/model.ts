@@ -22,6 +22,8 @@ export interface Story {
   articleUrl: string | null;
   domain: string | null;
   submitter: string | null;
+  /** HN put the story away: readers flagged it, or it is dead. */
+  killed?: "flagged" | "dead";
   score: string | null;
   age: string | null;
   publishedAt?: number;
@@ -36,6 +38,11 @@ export interface Story {
 export interface CommentEntry {
   id: string;
   author: string | null;
+  /** The author's account is new. HN writes the name in green. */
+  newcomer?: boolean;
+  /** HN shows the text in grey, because it lost votes. */
+  faded?: boolean;
+  killed?: "flagged" | "dead";
   age: string | null;
   publishedAt?: number;
   /** Nesting level from HN's indent, 0 for a top-level comment. */

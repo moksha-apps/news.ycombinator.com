@@ -105,6 +105,24 @@
       "accountReader": "account",
       "evidenceReader": "toggleEvidence"
     },
+    "setDownvoted": {
+      "context": "primary",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "toggleEvidence"
+    },
+    "setCommentFlagged": {
+      "context": "primary",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "toggleEvidence"
+    },
+    "setVouched": {
+      "context": "primary",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "toggleEvidence"
+    },
     "setHidden": {
       "context": "primary",
       "actionClass": "toggle",
