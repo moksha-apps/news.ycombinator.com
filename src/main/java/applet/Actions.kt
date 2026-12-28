@@ -9,14 +9,18 @@ import computer.nirvana.moksha.sdk.Session
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 
 internal data class Decision(val label: String, val command: String, val target: String, val args: JSONObject, val owner: String,
                     val wish: Wish? = null, val page: String? = null, val undo: (() -> Unit)? = null,
                     val proof: Proof? = null)
 
+/** How an action ended. UNSURE means it may have reached the site, so it must not simply be sent again. */
+internal enum class Fate { DONE, NOT_SENT, UNSURE }
+
 /** For an action that leaves the page: [seen] reads the site to find out whether it took hold, [told] hears the answer. */
-internal class Proof(val seen: suspend () -> Boolean, val told: (Boolean) -> Unit)
+internal class Proof(val seen: (suspend () -> Boolean)?, val told: (Fate) -> Unit)
 
 /** A mark turned on or off, with the state and score it had before. */
 internal class Wish(val key: String, val on: Boolean, val was: Boolean, val score: Int?, val done: String)
@@ -178,6 +182,29 @@ class Actions(private val reader: Reader) {
         review = null
         message = ""
         busy = false
+        tell(Fate.UNSURE)
+    }
+
+    /** Who waits to hear how the running action ends. */
+    private var waiting: ((Fate) -> Unit)? = null
+    private fun tell(fate: Fate) {
+        val hears = waiting ?: return
+        waiting = null
+        hears(fate)
+    }
+
+    /** One step of a longer task, such as filling in a form or sending it. Returns once its end is known. */
+    internal suspend fun carry(command: String, target: String, args: JSONObject, seen: (suspend () -> Boolean)? = null): Fate {
+        if (busy || review != null || reader.account.isEmpty() || reader.foreground() == null) return Fate.NOT_SENT
+        val answer = CompletableDeferred<Fate>()
+        run(Decision("", command, target, args, reader.account, proof = Proof(seen) { answer.complete(it) }), false)
+        return answer.await()
+    }
+
+    /** Closes the record of an action whose outcome the person has looked up. */
+    internal suspend fun settle() {
+        if (review != null && !busy) acknowledge()
+        snapshotFlow { busy }.first { !it }
     }
 
     /** Fills and sends the site's own profile form. [told] hears whether the site shows the new values. */
@@ -185,7 +212,7 @@ class Actions(private val reader: Reader) {
         if (busy || review != null || reader.account.isEmpty()) return false
         val args = JSONObject().apply { changes.forEach { (name, value) -> put(name, value) } }
         run(Decision("Save profile", "saveProfile", "profile", args, reader.account, page = "/user?id=" + reader.account,
-            proof = Proof(proof, told)), false)
+            proof = Proof(proof) { told(it == Fate.DONE) }), false)
         return true
     }
 
@@ -226,12 +253,16 @@ class Actions(private val reader: Reader) {
             if (stamp != generation || owner != reader.account) throw CancellationException()
         }
         // Automatic receipt lookup should never hold the UI open.
-        val showUntil = if (show == null && choice?.wish == null && (choice != null || acknowledge)) android.os.SystemClock.elapsedRealtime() + 800 else 0L
+        val showUntil = if (show == null && choice?.wish == null && choice?.proof == null && (choice != null || acknowledge)) android.os.SystemClock.elapsedRealtime() + 800 else 0L
         var pendingUndo: Decision? = null
         var proved = false
+        var sent = false
+        // Filling in a form sends nothing.
+        val fills = choice?.command in listOf("preparePost", "prepareReply")
         busy = true
         quiet = show != null || choice?.wish != null || (choice == null && !acknowledge)
         message = ""
+        waiting = choice?.proof?.told
         job = scope.launch {
             var scrolled = false
             val address = key(owner)
@@ -336,14 +367,16 @@ class Actions(private val reader: Reader) {
                     logoutDeadline = android.os.SystemClock.elapsedRealtime() + 5000
                 }
                 val args = if (show != null) choice.args else JSONObject(choice.args.toString()).put("account", owner)
+                sent = !fills
                 val result = client.perform(operation, args, Json).await()
+                if (result.status in listOf("rejected", "cancelled")) sent = false
                 ensureCurrent()
                 if (show != null) {
                     scrolled = result.status == "confirmed"
                     if (result.status != "dispatched") finish(operation, record, revision)
                     return@launch
                 }
-                if (choice.proof != null && result.status !in listOf("rejected", "cancelled")) {
+                if (choice.proof?.seen != null && result.status !in listOf("rejected", "cancelled")) {
                     for (attempt in 0..2) {
                         if (attempt > 0) delay(1500)
                         proved = try { choice.proof.seen() } catch (stopped: CancellationException) { throw stopped } catch (_: Exception) { false }
@@ -354,6 +387,14 @@ class Actions(private val reader: Reader) {
                         finish(operation, record, revision)
                         return@launch
                     }
+                }
+                if (choice.proof != null && fills) {
+                    // The form on the page is what counts, and nothing has left the phone yet.
+                    proved = result.status == "confirmed"
+                    if (choice.command == "prepareReply") failedReply = if (proved) "" else choice.target
+                    if (proved) { prepared = choice.target; preparedDigest = key(choice.args.text("text")) }
+                    if (result.status != "dispatched") finish(operation, record, revision)
+                    return@launch
                 }
                 val wish = choice.wish
                 if (wish != null) {
@@ -393,7 +434,7 @@ class Actions(private val reader: Reader) {
                 } finally {
                     if (stamp == generation) {
                         busy = false
-                        choice?.proof?.told?.invoke(proved)
+                        tell(if (proved) Fate.DONE else if (sent) Fate.UNSURE else Fate.NOT_SENT)
                         if (show != null && current() && reader.account == owner) show(scrolled)
                         if (reader.path == "/hidden?id=$owner" && pendingUndo != null) decision = pendingUndo
                         next()

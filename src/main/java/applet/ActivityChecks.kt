@@ -60,6 +60,13 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
         revision++
         schedule(owner)
     }
+    /** True once, for the first reply of someone who has not turned the check on. */
+    fun firstReply(owner: String): Boolean {
+        val asked = "asked:" + key(owner, "threads")
+        if (owner.isBlank() || enabled(owner, "threads") || store.getBoolean(asked, false)) return false
+        store.edit().putBoolean(asked, true).apply()
+        return true
+    }
     fun frequency(owner: String, minutes: Int) {
         if (owner != reader.account || owner.isBlank()) return
         store.edit().putInt(key(owner, "minutes"), minutes).apply()

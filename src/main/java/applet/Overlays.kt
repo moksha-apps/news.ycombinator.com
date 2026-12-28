@@ -162,8 +162,9 @@ fun SheetTitle(title: String, detail: String = "") {
 }
 
 /** A question that needs an answer before anything else. */
+/** [other] is a second way out. It is marked as a loss when it [loses] something. An empty [no] leaves only those two. */
 class Question(val title: String, val text: String, val yes: String, val no: String = "Cancel", val harmful: Boolean = false,
-               val other: String = "", val otherwise: () -> Unit = {}, val act: () -> Unit)
+               val other: String = "", val loses: Boolean = false, val otherwise: () -> Unit = {}, val act: () -> Unit)
 
 @Composable
 fun Asking(value: Question?, close: () -> Unit) {
@@ -181,8 +182,8 @@ fun Asking(value: Question?, close: () -> Unit) {
             if (question.text.isNotEmpty()) Label(question.text, 14.5f, Modifier.padding(top = 8.dp), height = 1.45f)
             FlowRow(Modifier.align(Alignment.End).padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Action(question.no, tone = Tone.PLAIN, small = true, action = close)
-                if (question.other.isNotEmpty()) Action(question.other, small = true) { close(); question.otherwise() }
+                if (question.no.isNotEmpty()) Action(question.no, tone = Tone.PLAIN, small = true, action = close)
+                if (question.other.isNotEmpty()) Action(question.other, tone = if (question.loses) Tone.DANGER else Tone.SOFT, small = true) { close(); question.otherwise() }
                 Action(question.yes, tone = if (question.harmful) Tone.DANGER else Tone.MAIN, small = true) { close(); question.act() }
             }
         }

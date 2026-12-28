@@ -26,10 +26,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -280,6 +282,14 @@ fun Input(value: String, hint: String, modifier: Modifier = Modifier, symbol: St
 /** Text of any length. It grows with what is typed. */
 @Composable
 fun Area(value: String, hint: String, modifier: Modifier = Modifier, least: Dp = 112.dp, error: Boolean = false, change: (String) -> Unit) {
+    var typed by remember { mutableStateOf(TextFieldValue(value)) }
+    val current = if (typed.text == value) typed else TextFieldValue(value, TextRange(value.length))
+    Area(current, hint, modifier, least, error) { typed = it; if (it.text != value) change(it.text) }
+}
+
+/** The same, for a page that also moves the cursor. */
+@Composable
+fun Area(value: TextFieldValue, hint: String, modifier: Modifier = Modifier, least: Dp = 112.dp, error: Boolean = false, change: (TextFieldValue) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val rim by animateColorAsState(if (error || focused) danger else edge, Motion.quick(), label = "rim")
     val halo by animateFloatAsState(if (focused) .12f else 0f, Motion.quick(), label = "halo")
@@ -290,7 +300,7 @@ fun Area(value: String, hint: String, modifier: Modifier = Modifier, least: Dp =
         decorationBox = { edit ->
             Box(Modifier.fillMaxWidth().halo(halo).background(fill, Corner).border(1.dp, rim, Corner)
                 .heightIn(min = least).padding(horizontal = 14.dp, vertical = 12.dp)) {
-                if (value.isEmpty()) Label(hint, 15f, color = muted, height = 1.45f)
+                if (value.text.isEmpty()) Label(hint, 15f, color = muted, height = 1.45f)
                 edit()
             }
         })
@@ -507,11 +517,16 @@ fun Middle(part: Float = .72f, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxWidth().heightIn(min = window * part), Alignment.CenterStart) { content() }
 }
 
+/** An empty page outside a list. It scrolls when large text needs more room. */
+@Composable
+fun ColumnScope.Alone(content: @Composable () -> Unit) =
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) { Middle(content = content) }
+
 /** A message across the page with its next steps, which move below a long message. */
 @Composable
 fun Note(text: String, modifier: Modifier = Modifier, symbol: String = "Info", actions: (@Composable FlowRowScope.() -> Unit)? = null) {
     Column(modifier.fillMaxWidth().background(palettes.current.tint)) {
-        FlowRow(Modifier.fillMaxWidth().padding(start = Gutter, end = 6.dp), itemVerticalAlignment = Alignment.CenterVertically,
+        FlowRow(Modifier.fillMaxWidth().padding(start = Gutter, end = 6.dp, top = 4.dp, bottom = 4.dp), itemVerticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.End) {
             Row(Modifier.weight(1f).widthIn(min = 200.dp).padding(top = 11.dp, bottom = 11.dp, end = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(11.dp)) {

@@ -19,6 +19,8 @@ internal fun Overlays(reader: Reader) {
     OrderSheet(reader)
     ShareSheet(reader)
     AccountSheet(reader)
+    SharedSheet(reader)
+    RepliesSheet(reader)
     SavedSheets(reader)
     val activity = LocalContext.current as? MainActivity
     LaunchedEffect(activity?.files?.result) {
@@ -74,6 +76,11 @@ private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMe
     if (inThread) {
         if (reader.rows.orEmpty().size > 1) Entry("Order of comments", symbol = "Sort") { close(); reader.ordering = true }
         Entry("Open original page", symbol = "Website") { close(); reader.site() }
+    }
+    val left = 7200 - (System.currentTimeMillis() / 1000 - row.optLong("publishedAt"))
+    if (reader.account.isNotEmpty() && author == reader.account && left > 0) {
+        Entry("Edit title", "For another " + (if (left >= 3600) "${left / 3600} h " else "") + "${left % 3600 / 60} min, on Hacker News", symbol = "Edit") { close(); reader.site("/edit?id=$id") }
+        Entry("Delete", "Finish on Hacker News", symbol = "Delete", tint = danger) { close(); reader.site("/item?id=$id") }
     }
     if (row.optBoolean("canFlag")) Entry("Flag", symbol = "Flag", tint = danger) {
         close()

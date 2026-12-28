@@ -47,7 +47,7 @@ open class MainActivity : ComponentActivity() {
             reader.search = reader.searchDefault
             reader.home = settings.openingList
             reader.sharedPost = sharedPost(intent)
-            val destination = if (reader.sharedPost != null) "@post" else publicDestination(intent) ?: reader.home
+            val destination = publicDestination(intent) ?: reader.home
             if (destination != "/") reader.startAt(destination)
         }
         val palette = settings.palette
@@ -192,12 +192,13 @@ open class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val shared = sharedPost(intent)
-        val destination = if (shared != null) "@post" else publicDestination(intent) ?: return
+        // A shared link only opens a question. Nothing on the screen changes until it is answered.
+        if (shared != null) { reader.sharedPost = shared; return }
+        val destination = publicDestination(intent) ?: return
         incoming?.cancel()
         incoming = scope.launch {
             val source = reader.path
             if (reader.canFollowLink() && drafts.flush() && reader.path == source && reader.canFollowLink()) {
-                reader.sharedPost = shared
                 if (source != destination) reader.followLink(destination)
             } else if (!isFinishing && !isDestroyed) {
                 android.widget.Toast.makeText(this@MainActivity, "Finish the current edit or action before opening this link.",

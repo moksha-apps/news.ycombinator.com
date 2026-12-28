@@ -191,6 +191,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     var storyMenu by mutableStateOf<JSONObject?>(null)
     internal val shelf = Shelf(this)
     internal val people = People(this)
+    internal val posting = Posting(this)
+    internal val answers = Replying(this)
+    /** Asked once, after the first reply went through. */
+    var offerReplies by mutableStateOf(false)
     /** What to ask before the page is left with changes that were not saved. */
     internal var unsaved by mutableStateOf<Question?>(null)
     internal val savedFiles = SavedFiles(this)
@@ -540,7 +544,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         observeAccount(foreground)
                         val elsewhere = strayed
                         strayed = false
-                        if (path.startsWith("@reply:")) read(true)
+                        if (path == "@post") posting.returned()
+                        if (path.startsWith("@reply:")) { answers.returned(); read(true) }
                         else if (path == "/submit" || route in listOf("/hidden", "/upvoted")) read(false)
                         // The website left the page this screen shows. Load it again behind the rows on screen.
                         else if (elsewhere && !path.startsWith("@")) refresh()
@@ -772,7 +777,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         resumeArticle(-1)
         if (next != path) {
             shelf.ticked = null
-            if (path == "@post") sharedPost = null
+            if (path == "@post") posting.leave()
+            if (path.startsWith("@reply:")) answers.leave()
             form = null
             collapsed.clear()
             opened.clear()
@@ -1210,6 +1216,25 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (revealComment(comment)) landing = null
         else if (parts < (detail?.optInt("parts")?.coerceIn(1, 12) ?: 1)) loadNextPart()
         else if (partsLoaded >= parts) landing = null
+    }
+
+    /** Leaves the finished post for the new stories, where it stands first. */
+    internal fun submitted(id: String) {
+        unsaved = null
+        tab("/newest")
+        pointed = id
+        say("Submitted")
+    }
+
+    /** Leaves the finished comment for its thread and stops there. */
+    internal fun answered(story: String, id: String) {
+        unsaved = null
+        val page = "/item?id=$story"
+        // The page behind was read before the comment existed.
+        if (history.lastOrNull()?.path == page) { history.last().kept = null; back() } else open(page, false)
+        landing = page to id
+        say("Posted", "Edit") { site("/edit?id=$id") }
+        if (activityChecks?.firstReply(account) == true) offerReplies = true
     }
 
     fun item(id: String) {

@@ -5,10 +5,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
@@ -49,7 +51,13 @@ internal class SavedLook(val categories: List<String>, val note: String, val men
 internal fun Story(row: JSONObject, reader: Reader, kept: SavedLook? = null) {
     val id = row.text("id")
     val linked = row.text("articleUrl").isNotBlank()
-    Column(Modifier.fillMaxWidth().background(page).held(if (kept == null) "Story options" else "Select") {
+    if (reader.pointed == id) LaunchedEffect(id) {
+        kotlinx.coroutines.delay(2400)
+        if (reader.pointed == id) reader.pointed = ""
+    }
+    val glow = animateFloatAsState(if (reader.pointed == id) 1f else 0f, Motion.page(), label = "pointed")
+    val marked = palettes.current.marked
+    Column(Modifier.fillMaxWidth().background(page).drawBehind { drawRect(marked, alpha = glow.value) }.held(if (kept == null) "Story options" else "Select") {
         if (kept == null) reader.storyMenu = row else kept.hold()
     }) {
         Column(Modifier.padding(start = Gutter, end = 4.dp, top = 4.dp)) {

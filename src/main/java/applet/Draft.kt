@@ -51,6 +51,8 @@ class Draft(private val address: String) {
     private var interrupted: String? = null
     var alternative by mutableStateOf<JSONObject?>(null)
         private set
+    /** The title another app gave with its link, as long as this draft is in memory. */
+    var shared = ""
     val conflict get() = alternative != null
     val pending get() = ready && (saved != value.toString() || writer?.isActive == true || conflict)
 

@@ -51,6 +51,10 @@ private fun ColumnScope.Screen(reader: Reader, settings: Appearance, end: Dp) {
     val body = Modifier.weight(1f).fillMaxWidth()
     if (reader.onMainList) return Feed(reader, body)
     if (reader.path.startsWith("@saved")) return SavedPages(reader, end)
+    if (reader.siteNotice == null) {
+        if (reader.path in listOf("/submit", "@post")) return SubmitPage(reader, end)
+        if (reader.path.startsWith("@reply:")) return ReplyPage(reader, end)
+    }
     if (reader.personal) return PersonalPages(reader, settings, end)
     if (reader.route == "/user" && reader.siteNotice == null) return PersonPage(reader, end)
     Top(reader)
@@ -64,7 +68,6 @@ private fun ColumnScope.Screen(reader: Reader, settings: Appearance, end: Dp) {
             reader.path == "@search-help" -> BetterSearch(reader, end)
             reader.path == "@search-years" -> OtherYears(reader, end)
             reader.searching && reader.search.idle && !reader.typing -> SearchHome(reader, end)
-            reader.path in listOf("/submit", "@post") || reader.path.startsWith("@reply:") -> Composer(reader, end)
             else -> Listing(reader, end)
         }
     }
