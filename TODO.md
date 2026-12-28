@@ -19,8 +19,12 @@
 - [x] ✅ Add or remove public favorites for stories and comments. Source tests require the current owner, exact item and inverse control.
 - [ ] Verify votes, favorites, hide, unhide and flag with synthetic controls, including missing evidence.
 - [x] ✅ Offer a text reader for Hacker News posts, adjustable text size, optional context over outside pages and system browser handoff.
-- [ ] Add reader view for outside articles, archived copies and a source panel that tucks on scroll and expands for comments.
-- [ ] Show file and page context for PDFs. Keep votes and reader actions tied to the story after navigation.
+- [x] ✅ Offer Wayback Machine lookup for eligible public links. Exclude URLs with credentials or queries and omit fragments.
+- [x] ✅ Package Reader view and text sizing for readable HTTPS articles in isolated WebView pages. The Dev APK's `res/raw/moksha_reader.js` matches the platform source byte for byte.
+- [ ] Check Reader, text size, unreadable articles and Back on a device. Verify browser handoff when shared GeckoView cannot open an isolated link.
+- [ ] Tuck the source panel on scroll and expand it for comments.
+- [x] ✅ Show the PDF filename and linked page number when available. Offer browser handoff for PDF downloads.
+- [ ] Check PDF handoff and cancellation with and without a viewer. Verify that returning restores the original discussion and vote target.
 
 ## 3. Special lists and hiring
 
@@ -65,12 +69,13 @@
 
 - [x] ✅ Save stories and comments locally. Hold Save on a story to edit folders and a private note. Browse All, Unfiled and individual folders. Search saved items.
 - [x] ✅ Create, rename, recolor and delete folders. Reject case-insensitive duplicate names and offer six colors. Move folders up or down and move contents while retaining other memberships.
-- [x] ✅ Drag folders to reorder. Sort by save date, story date, points or author across matching pages. Put missing values last.
+- [x] ✅ Drag folders to reorder. Sort by save date, story date, points or author. Reuse one index for the current folder and query across all three ranked orders. Keep ties in service order and missing values last.
+- [x] ✅ Match a stable full sort in all three ranked orders at eight synthetic sizes. At 5,000 items, the host model counted 50 service reads instead of 190 to load the first page of each order.
 - [ ] Decide picker order and substring matching.
 - [x] ✅ Edit or clear one searchable note up to 1,000 code points. Read older short notes and keep longer notes in the local snapshot.
 - [x] ✅ File multiple items, remove a membership without deleting the item, undo a single removal and confirm permanent bulk removal or clearing. Warn about uninstall loss.
 - [x] ✅ Confirm removal of a bookmark with a note. Estimate item and folder storage separately from database overhead.
-- [ ] Verify offline reopen, concurrent edits, note removal and sorting on large paged lists.
+- [ ] Verify offline reopen, concurrent edits and note removal. Check sort order after writes and measure large-list latency on Android.
 - [x] ✅ Offer HTML, CSV and backup export through the system picker. Omit notes by default. Validate backup links, reuse folders, count restored and skipped items and skip existing IDs on restart.
 - [ ] Verify file round trips with and without notes, malformed files, interruption and duplicate IDs. Confirm what happens to existing notes and folder colors.
 - [x] ✅ Copy favorites or upvoted stories to Unfiled or a folder without changing the site. Count additions, duplicates and failures. Keep completed saves on stop and resume at the interrupted page. Offer first-page checks at launch.
@@ -89,18 +94,22 @@
 - [x] ✅ Offer the Moksha theme, Classic Light and Classic Dark, opening list, text size, link destination, text-post reader preference and source panel setting.
 - [x] ✅ Track up to 500 story counts locally. Toggle read dimming and new-comment counts and clear history. Mute or unmute people, domains and title terms.
 - [x] ✅ Select a default folder or ask on each save. Offer Moksha Settings, Refresh, the original website, guidelines and FAQ.
-- [ ] Respect site time limits and delayed comments. Show when a timed break ends. Offer storage cleanup, version checks and site contact.
+- [x] ✅ Link to the site profile for time limits and comment delay. Show a return time when a break notice gives a duration.
+- [x] ✅ Clear in-memory previews without erasing bookmarks, notes or drafts. Show the installed version and link to releases and site contact.
+- [ ] Verify timed breaks, retry after expiry and delayed comment visibility on controlled pages.
 - [x] ✅ Choose a frequency for per-account checks of replies, submission comment counts and saved searches. While the applet is open, establish a baseline and show changes on the latest page.
 - [ ] Verify first and repeat checks, new matches and cancellation on account loss. Private activity remains unverified.
 
 ## Recovery and verification
 
 - [x] ✅ Keep the synthetic account switch across reload in `voteAndSwitchAccount`. The earlier nine-case Standalone run verified dismissal of the original review and proof of the new owner.
-- [x] ✅ Pass 30 source tests, the default Dev build and lint. Compile 20 Android cases. The earlier 15-case suite passed on an emulator.
-- [ ] Run the current [20-case interaction suite](src/androidTest/java/applet/InteractionTest.kt) on an assigned emulator. Require a fresh report without failures or skips.
-- [x] ✅ On a physical Dev install, load signed-out Top in Android WebView and shared GeckoView and switch both ways. A public Algolia search returned matching stories in GeckoView before the list import update.
-- [ ] Recheck search after the import update. Verify browser recovery, signed-out settings, Back, rotation, narrow layouts, TalkBack, large text and reduced motion.
-- [ ] Check signed-out You, FAQ and Comments destinations, refresh, offline retry and expired previews. Distinguish delays on lists, linked pages and search from rate limits, changed markup, missing or flagged items and closed discussions.
+- [x] ✅ Pass 31 source tests, the default Dev build and lint. Compile 22 Android cases. The earlier 15-case suite passed.
+- [ ] Verify the current [22-case interaction suite](src/androidTest/java/applet/InteractionTest.kt). The full suite has yet to run.
+- [x] ✅ Default to Android WebView with debug mode off. Preserve existing browser preferences.
+- [x] ✅ Before the list import update, a phone running Dev loaded signed-out Top in WebView and shared GeckoView, switched both ways and returned matching Algolia results for `Linux` in GeckoView.
+- [ ] Recheck search on the current build. Verify browser recovery, signed-out settings, Back, rotation, narrow layouts, TalkBack, large text and reduced motion.
+- [x] ✅ Recognize standalone break, rate-limit and flagged-item notices. Clear previews and stop imports and activity checks. Source tests distinguish breaks and rate limits from quoted text.
+- [ ] Check signed-out You, FAQ and Comments destinations, refresh, offline retry and expired previews. Verify that delays, missing items, closed discussions and site changes remain distinct from site notices.
 - [ ] Exercise account changes in flight, process death after dispatch, receipt acknowledgement and reply draft recreation. Verify no stale data or second write.
 - [ ] Check eligibility against the controls on synthetic pages, including dead stories, Undo and proposed 30-point flag and 500-point downvote thresholds. Never infer permission from points alone.
 - [ ] Before any combined private archive, verify that the platform tool reads the root manifest and APK output paths. Its current nested layout assumption blocks that workflow.
