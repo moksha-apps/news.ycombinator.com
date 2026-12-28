@@ -152,8 +152,8 @@ private fun Feeds(reader: Reader) {
 
 @Composable
 private fun FeedTab(label: String, active: Boolean, modifier: Modifier = Modifier, scrolling: Boolean = false, choose: () -> Unit) {
-    val tint by animateColorAsState(if (active) accent else muted, tween(160))
-    val bar by animateFloatAsState(if (active) 1f else 0f, tween(160))
+    val tint by animateColorAsState(if (active) accent else muted, Motion.quick())
+    val bar by animateFloatAsState(if (active) 1f else 0f, Motion.quick())
     Column(modifier
         .selectable(active, role = Role.Tab, onClick = choose)
         .heightIn(min = 48.dp)
@@ -172,7 +172,7 @@ private fun arrival(waiting: Boolean): Animatable<Float, *> {
     val shown = remember { Animatable(1f) }
     val before = remember { booleanArrayOf(waiting) }
     LaunchedEffect(waiting) {
-        if (before[0] && !waiting) { shown.snapTo(0f); shown.animateTo(1f, tween(220)) }
+        if (before[0] && !waiting) { shown.snapTo(0f); shown.animateTo(1f, Motion.quick()) }
         before[0] = waiting
     }
     return shown
@@ -244,7 +244,7 @@ private fun Listing(reader: Reader, end: Dp) = Column(Modifier.fillMaxSize()) {
                         else if (reader.failure.isEmpty()) item(key = "loading") { Waiting(reader) }
                     } else if (list.isEmpty()) item(key = "empty") { Nothing(reader) }
                     else items(list, key = { it.getString("id") }, contentType = { it.has("parts") }) {
-                        Box(Modifier.animateItem(fadeInSpec = tween(180), placementSpec = tween(220, easing = Motion.ease), fadeOutSpec = tween(90))
+                        Box(Modifier.animateItem(Motion.quick(), Motion.page(), Motion.quickOut())
                             .graphicsLayer { alpha = arrived.value }) { Record(it, reader) }
                     }
                     if (reader.searching && list != null) item(key = "pages") { SearchPages(reader) }
@@ -289,7 +289,7 @@ private fun Record(row: JSONObject, reader: Reader) {
 
 @Composable
 private fun Failure(reader: Reader) {
-    if (reader.rows.isNullOrEmpty()) Empty("Info", reader.failure, "Check your connection, or see the page itself.") {
+    if (reader.rows.isNullOrEmpty()) Empty(Art.PEAK, reader.failure, "Check your connection, or see the page itself.") {
         Action("View website") { reader.site() }
         Action("Try again", tone = Tone.MAIN) { reader.refresh() }
     } else Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -302,21 +302,21 @@ private fun Failure(reader: Reader) {
 private fun Nothing(reader: Reader) {
     when {
         reader.route == "/item" && reader.threadFilter.open && reader.rows.orEmpty().isNotEmpty() ->
-            Empty("Search", "No matches in loaded comments", "Try another term or check your filters.")
-        reader.rows.orEmpty().isNotEmpty() -> Empty("Search", "No matching items", "Try other words, load more or review your mute list.")
-        reader.route == "/item" -> if (reader.detail?.optJSONObject("head") == null) Empty("Info", "No such item")
-            else Empty("Discussion", "No comments yet")
-        reader.route == "/user" -> Empty("Me", "No such user")
-        reader.searching -> Empty("Search", "No results", "Try other words or a wider filter.") {
+            Empty(Art.STILL, "No matches in loaded comments", "Try another term or check your filters.")
+        reader.rows.orEmpty().isNotEmpty() -> Empty(Art.STILL, "No matching items", "Try other words, load more or review your mute list.")
+        reader.route == "/item" -> if (reader.detail?.optJSONObject("head") == null) Empty(Art.PEAK, "No such item")
+            else Empty(Art.DUNES, "No comments yet")
+        reader.route == "/user" -> Empty(Art.ORBIT, "No such user")
+        reader.searching -> Empty(Art.STILL, "No results", "Try other words or a wider filter.") {
             if (reader.search.type !in setOf("comment", "all") && reader.search.query.isNotBlank())
                 Action("Search comments") { reader.searchFor(reader.search.copy(type = "comment", page = 0)) }
         }
-        reader.route == "/submitted" -> Empty("Post", "No posts yet")
-        reader.route == "/threads" -> Empty("Discussion", "No comments yet")
-        reader.route == "/favorites" -> Empty("Favorite", "No favorites yet", "Stories marked as favorite on Hacker News appear here.")
-        reader.route == "/upvoted" -> Empty("Vote", "No upvoted stories yet")
-        reader.route == "/hidden" -> Empty("Hide", "No hidden stories")
-        reader.detail == null -> Empty("Guide", "Nothing here yet")
+        reader.route == "/submitted" -> Empty(Art.STRATA, "No posts yet")
+        reader.route == "/threads" -> Empty(Art.DUNES, "No comments yet")
+        reader.route == "/favorites" -> Empty(Art.ARCH, "No favorites yet", "Stories marked as favorite on Hacker News appear here.")
+        reader.route == "/upvoted" -> Empty(Art.PEAK, "No upvoted stories yet")
+        reader.route == "/hidden" -> Empty(Art.STILL, "No hidden stories")
+        reader.detail == null -> Empty(Art.STRATA, "Nothing here yet")
     }
 }
 
@@ -561,7 +561,7 @@ internal fun BrowserSettingsButton() {
 @Composable
 fun Recovery(reason: String, retry: () -> Unit) {
     Column(Modifier.fillMaxSize().background(paper).safeDrawingPadding(), Arrangement.Center) {
-        Empty("Refresh", "Connection interrupted", "Couldn’t keep the page open ($reason).") {
+        Empty(Art.PEAK, "Connection interrupted", "Couldn’t keep the page open ($reason).") {
             BrowserSettingsButton()
             Action("Reopen Hacker News", tone = Tone.MAIN, action = retry)
         }

@@ -37,7 +37,7 @@ fun Composer(reader: Reader, end: Dp) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(start = Gutter, end = Gutter, top = 12.dp, bottom = 24.dp + end), Arrangement.spacedBy(16.dp)) {
         if (reader.failure.isNotEmpty()) {
-            Empty("Info", reader.failure) { Action("Retry", tone = Tone.MAIN) { reader.open(reader.path, false) } }
+            Empty(Art.PEAK, reader.failure) { Action("Retry", tone = Tone.MAIN) { reader.open(reader.path, false) } }
             return@Column
         }
         if (reader.path == "/submit" && reader.form?.optBoolean("rejected") == true) {
@@ -53,7 +53,7 @@ fun Composer(reader: Reader, end: Dp) {
             return@Column
         }
         if (owner.isEmpty()) {
-            if (reader.signedOut || reader.accountUnavailable) Empty("Me", "Sign in to continue", "Your account stays on the Hacker News website.") {
+            if (reader.signedOut || reader.accountUnavailable) Empty(Art.ORBIT, "Sign in to continue", "Your account stays on the Hacker News website.") {
                 Action("View website") { reader.site() }
                 Action("Sign in", tone = Tone.MAIN) { reader.site("/login?goto=" + Uri.encode(if (post) "submit" else "item?id=$parent")) }
             } else ComposerBones(post)

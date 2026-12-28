@@ -420,7 +420,7 @@ fun PostReader(reader: Reader, settings: Appearance, end: Dp) {
             Bone(.6f, size = 24)
             Bone(.4f, Modifier.padding(vertical = 12.dp), 14)
             repeat(9) { Bone(if (it % 4 == 3) .7f else 1f, size = 18) }
-        } else Empty("Text", reader.failure.ifEmpty { "Post text unavailable" }, "Return to the discussion and refresh the post.") {
+        } else Empty(Art.STRATA, reader.failure.ifEmpty { "Post text unavailable" }, "Return to the discussion and refresh the post.") {
             Action("Back to discussion", tone = Tone.MAIN) { reader.closeArticle() }
         }
         return

@@ -273,8 +273,8 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
                     LazyColumn(Modifier.fillMaxSize(), if (waiting) rememberLazyListState() else reader.scroll, PaddingValues(bottom = end)) {
                         if (waiting) { if (error.isEmpty()) item { Loading { repeat(6) { StoryBones(it) } } } }
                         else if (library.entries.isEmpty() && error.isEmpty()) item {
-                            if (library.query.isEmpty()) Empty("Saved", "No saved stories here", "Tap the bookmark under a story to save it here.")
-                            else Empty("Search", "No matches", "Try other words.")
+                            if (library.query.isEmpty()) Empty(Art.ARCH, "No saved stories here", "Tap the bookmark under a story to save it here.")
+                            else Empty(Art.STILL, "No matches", "Try other words.")
                         }
                         items(library.entries, key = { it.getString("itemId") }) { record ->
                             val row = remember(record) { runCatching { record.story() }.getOrNull() }
@@ -308,7 +308,7 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
                 }
                 NewFolder(if (folder == null) name else "", { name = it }) { change { library.folder(null, name.trim()); name = "" } }
                 if (!loaded) { if (error.isEmpty()) Group { Loading { repeat(3) { EntryBones() } } } }
-                else if (library.folders.isEmpty()) Empty("Folder", "No folders yet", "Folders keep saved stories together on this device.")
+                else if (library.folders.isEmpty()) Empty(Art.ARCH, "No folders yet", "Folders keep saved stories together on this device.")
                 else Group {
                     val centers = remember(library.folders) { mutableMapOf<Int, Float>() }
                     for ((index, item) in library.folders.withIndex()) key(item.text("id")) {

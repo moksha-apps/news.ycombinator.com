@@ -1,0 +1,190 @@
+package applet
+
+import android.os.Build
+import android.view.accessibility.AccessibilityManager
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.nestedscroll.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+// What floats over a page: a passing message, a sheet of choices, and a question.
+
+/** Says what just happened, with one step such as Undo, and leaves by itself. */
+@Composable
+fun <T : Any> Passing(value: T?, text: String, close: () -> Unit, offer: String, modifier: Modifier = Modifier, act: (T) -> Unit) {
+    var last by remember { mutableStateOf(value) }
+    var words by remember { mutableStateOf(text to offer) }
+    if (value != null) { last = value; words = text to offer }
+    val context = LocalContext.current
+    val leave by rememberUpdatedState(close)
+    LaunchedEffect(value) {
+        if (value == null) return@LaunchedEffect
+        val manager = context.getSystemService(AccessibilityManager::class.java)
+        delay(if (Build.VERSION.SDK_INT >= 29) manager.getRecommendedTimeoutMillis(5000,
+            AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS).toLong() else 5000L)
+        leave()
+    }
+    AnimatedVisibility(value != null, modifier, slideInVertically(Motion.quick()) { it / 2 } + fadeIn(Motion.quick()),
+        slideOutVertically(Motion.quickOut()) { it / 2 } + fadeOut(Motion.quickOut())) {
+        val colors = palettes.current
+        Row(Modifier.padding(horizontal = 12.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 48.dp).clip(Corner).background(colors.message)
+            .semantics { liveRegion = LiveRegionMode.Polite }.padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Label(words.first, 14.5f, Modifier.weight(1f).padding(top = 12.dp, bottom = 12.dp, end = 10.dp), colors.onMessage)
+            if (words.second.isNotEmpty()) Box(Modifier.heightIn(min = 44.dp).clip(Corner)
+                .clickable(role = Role.Button) { last?.let(act) }.padding(horizontal = 10.dp), Alignment.Center) {
+                Label(words.second, 14.5f, color = colors.messageAction, weight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/** The window under a sheet or a question. It keeps the last value on screen until [open] has run back to zero. */
+@Composable
+private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>, enter: AnimationSpec<Float>, close: () -> Unit,
+                           speed: () -> Float = { 0f }, content: @Composable BoxScope.(T) -> Unit) {
+    var last by remember { mutableStateOf<T?>(null) }
+    LaunchedEffect(value) {
+        if (value != null) {
+            last = value
+            open.animateTo(1f, enter)
+        } else if (last != null) {
+            val fling = speed()
+            if (fling < 0f) open.animateTo(0f, Motion.settle(), fling) else open.animateTo(0f, Motion.sheetOut())
+            last = null
+        }
+    }
+    val shown = value ?: last ?: return
+    val dismiss by rememberUpdatedState(close)
+    Dialog({ dismiss() }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            window?.setDimAmount(0f)
+            window?.setWindowAnimations(0)
+        }
+        Box(Modifier.fillMaxSize()) {
+            Spacer(Modifier.fillMaxSize().drawBehind { drawRect(scrim, alpha = open.value.coerceIn(0f, 1f)) }
+                .pointerInput(Unit) { detectTapGestures { dismiss() } }.clearAndSetSemantics { })
+            content(shown)
+        }
+    }
+}
+private val scrim = Color(0x7a22100c)
+
+/** A bottom sheet for menus and choices. It follows the finger, also when its own list is already at the top. */
+@Composable
+fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnScope.(T) -> Unit) {
+    val open = remember { Animatable(0f) }
+    var speed by remember { mutableFloatStateOf(0f) }
+    val current by rememberUpdatedState(value)
+    val dismiss by rememberUpdatedState(close)
+    Over(value, open, Motion.sheet(), close, { speed.also { speed = 0f } }) { shown ->
+        val scope = rememberCoroutineScope()
+        var height by remember { mutableIntStateOf(0) }
+        val drag = remember {
+            object : NestedScrollConnection {
+                fun move(delta: Float) {
+                    if (height > 0) scope.launch { open.snapTo((open.value - delta / height).coerceIn(0f, 1f)) }
+                }
+                /** [velocity] is in pixels a second, down the screen. */
+                fun drop(velocity: Float) {
+                    val rate = if (height > 0) -velocity / height else 0f
+                    if (velocity > 900f || open.value < .6f && velocity > -300f) {
+                        speed = rate.coerceAtMost(-.01f)
+                        dismiss()
+                        // The owner may keep the sheet, for example while work is running.
+                        scope.launch { withFrameNanos { }; withFrameNanos { }; if (current != null) open.animateTo(1f, Motion.settle()) }
+                    } else scope.launch { open.animateTo(1f, Motion.settle(), rate) }
+                }
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (source != NestedScrollSource.UserInput || available.y >= 0 || open.value >= 1f || height == 0) return Offset.Zero
+                    val used = maxOf(available.y, -(1f - open.value) * height)
+                    move(used)
+                    return Offset(0f, used)
+                }
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    if (source != NestedScrollSource.UserInput || available.y <= 0) return Offset.Zero
+                    move(available.y)
+                    return Offset(0f, available.y)
+                }
+                override suspend fun onPreFling(available: Velocity): Velocity {
+                    if (open.value >= 1f) return Velocity.Zero
+                    drop(available.y)
+                    return available
+                }
+            }
+        }
+        val shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
+        Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().padding(top = 24.dp).widthIn(max = 560.dp).fillMaxWidth()
+            .onSizeChanged { height = it.height }
+            .graphicsLayer { translationY = (1f - open.value) * size.height }
+            // A lighter top edge keeps the sheet visible on a dark page.
+            .clip(shape).background(edge).padding(top = 1.dp).clip(shape).background(card)
+            .pointerInput(Unit) { detectTapGestures { } }
+            .draggable(rememberDraggableState { drag.move(it) }, Orientation.Vertical, onDragStopped = { drag.drop(it) })
+            .nestedScroll(drag).navigationBarsPadding().imePadding().semantics { paneTitle = "Options" }) {
+            Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 9.dp, bottom = 5.dp).size(36.dp, 4.dp)
+                .background(if (palettes.current.dark) edge else Color(0xffcdbfb3), RoundedCornerShape(2.dp)))
+            Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(bottom = 18.dp)) { content(shown) }
+        }
+    }
+}
+
+@Composable
+fun SheetTitle(title: String, detail: String = "") {
+    Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(start = Gutter, end = Gutter, top = 5.dp, bottom = 12.dp)) {
+            Label(title, 17f, Modifier.semantics { heading() }, weight = FontWeight.Bold, height = 1.3f)
+            if (detail.isNotEmpty()) Label(detail, 13f, Modifier.padding(top = 2.dp), muted)
+        }
+        Divider()
+    }
+}
+
+/** A question that needs an answer before anything else. */
+class Question(val title: String, val text: String, val yes: String, val no: String = "Cancel", val harmful: Boolean = false,
+               val other: String = "", val otherwise: () -> Unit = {}, val act: () -> Unit)
+
+@Composable
+fun Asking(value: Question?, close: () -> Unit) {
+    val open = remember { Animatable(0f) }
+    Over(value, open, Motion.quick(), close) { question ->
+        Column(Modifier.align(Alignment.Center).systemBarsPadding().padding(24.dp).widthIn(max = 420.dp).fillMaxWidth()
+            .graphicsLayer {
+                alpha = open.value
+                scaleX = .95f + .05f * open.value
+                scaleY = scaleX
+            }.clip(RoundedCornerShape(4.dp)).background(card).border(1.dp, edge, RoundedCornerShape(4.dp))
+            .pointerInput(Unit) { detectTapGestures { } }.verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 18.dp).semantics { paneTitle = question.title }) {
+            Label(question.title, 19f, Modifier.semantics { heading() }, weight = FontWeight.Bold, height = 1.3f)
+            if (question.text.isNotEmpty()) Label(question.text, 14.5f, Modifier.padding(top = 8.dp), height = 1.45f)
+            FlowRow(Modifier.align(Alignment.End).padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Action(question.no, tone = Tone.PLAIN, small = true, action = close)
+                if (question.other.isNotEmpty()) Action(question.other, small = true) { close(); question.otherwise() }
+                Action(question.yes, tone = if (question.harmful) Tone.DANGER else Tone.MAIN, small = true) { close(); question.act() }
+            }
+        }
+    }
+}
