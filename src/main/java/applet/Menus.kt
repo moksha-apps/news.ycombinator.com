@@ -41,6 +41,10 @@ private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMe
     // Inside a thread the head already shows the title, the vote and the way to share.
     val inThread = reader.route == "/item" && row.text("id") == reader.threadStory?.text("id")
     SheetTitle(if (inThread) "This story" else row.text("title"))
+    val author = row.text("submitter")
+    val left = 7200 - (System.currentTimeMillis() / 1000 - row.optLong("publishedAt"))
+    val editable = reader.account.isNotEmpty() && author == reader.account && left > 0
+    if (editable) Entry("Edit title", timeToEdit(left), symbol = "Edit") { close(); reader.site("/edit?id=$id") }
     val vote = actions.voteOf(row)
     if (!local && !inThread && vote.act != null) Entry(if (vote.on) "Take back your vote" else "Upvote", symbol = "Vote") { close(); vote.act.invoke() }
     Entry(if (id in reader.library.ids) "Saved, change categories" else "Save", symbol = "Saved") { close(); reader.keep(row) }
@@ -54,7 +58,6 @@ private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMe
     }
     if (!inThread) Entry("Share", symbol = "Share") { close(); reader.sharing = row }
     if (row.text("title").isNotBlank()) Entry("Earlier discussions", symbol = "Clock") { close(); reader.openEarlier(row) }
-    val author = row.text("submitter")
     if (author.isNotBlank()) Entry(author, symbol = "Me") { close(); reader.user(author) }
     val domain = row.text("domain")
     if (domain.matches(Regex("[A-Za-z0-9./_-]{1,253}"))) Entry("More from $domain", symbol = "Globe") { close(); reader.open("/from?site=$domain") }
@@ -77,9 +80,7 @@ private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMe
         if (reader.rows.orEmpty().size > 1) Entry("Order of comments", symbol = "Sort") { close(); reader.ordering = true }
         Entry("Open original page", symbol = "Website") { close(); reader.site() }
     }
-    val left = 7200 - (System.currentTimeMillis() / 1000 - row.optLong("publishedAt"))
-    if (reader.account.isNotEmpty() && author == reader.account && left > 0) {
-        Entry("Edit title", timeToEdit(left), symbol = "Edit") { close(); reader.site("/edit?id=$id") }
+    if (editable) {
         if (row.text("comments").firstOrNull()?.isDigit() != true)
             Entry("Delete", "While nobody has commented, on Hacker News", symbol = "Delete", tint = danger) { close(); reader.site("/item?id=$id") }
     }
