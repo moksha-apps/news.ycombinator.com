@@ -34,7 +34,11 @@ private val sorts = linkedMapOf("byPopularity" to "Popularity", "byDate" to "Dat
 
 data class Search(val query: String = "", val type: String = "story", val sort: String = "byPopularity",
                   val period: String = "all", val page: Int = 0, val prefix: Boolean = true,
-                  val start: Long = 0, val end: Long = 0) {
+                  val start: Long = 0, val end: Long = 0, val size: Int = 20,
+                  val body: Boolean = true, val usernames: Boolean = true, val typo: Boolean = true) {
+    val archiveKey by lazy {
+        "archive:" + JSONArray(listOf(query.trim(), type, sort, period, start, end, page, size, body, usernames, typo))
+    }
     fun snapshot() = Bundle().apply {
         putString("query", query)
         putString("type", type)
@@ -44,11 +48,16 @@ data class Search(val query: String = "", val type: String = "story", val sort: 
         putBoolean("prefix", prefix)
         putLong("start", start)
         putLong("end", end)
+        putInt("size", size)
+        putBoolean("body", body)
+        putBoolean("users", usernames)
+        putBoolean("typo", typo)
     }
     companion object {
         fun restore(state: Bundle) = with(state) {
             Search(getString("query", ""), getString("type", "story"), getString("sort", "byPopularity"),
-                getString("period", "all"), getInt("page"), getBoolean("prefix"), getLong("start"), getLong("end"))
+                getString("period", "all"), getInt("page"), getBoolean("prefix"), getLong("start"), getLong("end"),
+                getInt("size", 20), getBoolean("body", true), getBoolean("users", true), getBoolean("typo", true))
         }
     }
     private val range get() = if (period == "custom") "$start-$end" else period
@@ -86,6 +95,7 @@ fun SearchHeader(reader: Reader) {
     val owner = reader.account.takeIf { it.isNotEmpty() }?.let { "user:$it" } ?: "guest".takeIf { reader.signedOut }
     val history = remember(owner) { owner?.let { SearchHistory(context, it) } }
     var draft by remember { mutableStateOf(request.query) }
+    var editing by remember(owner) { mutableStateOf<Search?>(null) }
     var filter by remember { mutableStateOf("") }
     val focus = LocalFocusManager.current
     val field = remember { FocusRequester() }
@@ -112,6 +122,7 @@ fun SearchHeader(reader: Reader) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Gutter, vertical = 4.dp),
             Arrangement.spacedBy(8.dp)) {
             fun choose(name: String) { focus.clearFocus(); filter = name }
+            Chip("More filters", menu = true, role = Role.Button) { choose("More filters") }
             Chip("Search tools", menu = true, role = Role.Button) { choose("Search tools") }
             Chip(types.getValue(request.type), menu = true, role = Role.DropdownList) { choose("Type") }
             Chip(sorts.getValue(request.sort), menu = true, role = Role.DropdownList) { choose("Sort by") }
@@ -120,18 +131,32 @@ fun SearchHeader(reader: Reader) {
     }
     Sheet(filter.ifEmpty { null }, { filter = "" }) { shown ->
         SheetTitle(shown)
-        if (shown == "Search tools") {
-            val current = request.copy(query = draft.trim(), page = 0, prefix = false)
-            fun choose(search: Search) {
-                draft = search.query
-                reader.searchFor(search)
-                filter = ""
-            }
-            Entry("Clear filters") { choose(Search(query = draft.trim(), prefix = false)) }
+        val current = request.copy(query = draft.trim(), page = 0, prefix = false)
+        fun choose(search: Search) {
+            draft = search.query
+            reader.searchFor(search)
+            filter = ""
+        }
+        if (shown == "More filters") RefineArchive(current, ::choose)
+        else if (shown == "Look back") LookBack(current, ::choose)
+        else if (shown == "Search settings") SearchOptions(current, reader, ::choose)
+        else if (shown == "Search tools") {
+            Entry("Clear filters") { choose(Search(query = ArchiveFilters(draft).keywords, prefix = false)) }
+            Entry("Look back", "Popular stories from the past", arrow = true) { filter = "Look back" }
+            Entry("Search settings", arrow = true) { filter = "Search settings" }
+            Entry("Ways to search better", "Try author:pg, site:example.org, story:123, points>99 or comments>20. Combine them with a phrase.")
             Entry("Open search website") { filter = ""; reader.site() }
             Entry("Share search") { filter = ""; share(context, "https://hn.algolia.com" + current.path) }
             if (history != null) {
-                if (current.query.isNotEmpty()) {
+                editing?.let { old ->
+                    if (current.query.isNotBlank()) Entry("Update saved search", old.query) {
+                        history.replace(old, current)
+                        editing = null
+                        filter = ""
+                    }
+                    Entry("Cancel editing") { editing = null }
+                }
+                if (current.query.isNotEmpty() && editing == null) {
                     val exists = current in history.saved
                     Entry(if (exists) "Remove saved search" else "Save search") {
                         history.toggle(current)
@@ -150,9 +175,16 @@ fun SearchHeader(reader: Reader) {
                 if (recent && items.isNotEmpty()) Entry("Clear recent searches") { history.clear() }
                 for (search in items) {
                     Entry(search.query, listOf(types[search.type], sorts[search.sort], dates[search.period]).joinToString(" · ")) {
-                        draft = search.query
-                        reader.searchFor(search)
-                        filter = ""
+                        editing = null
+                        choose(search)
+                    }
+                    if (!recent) Entry("Edit saved search", search.query) {
+                        editing = search
+                        choose(search)
+                    }
+                    Entry("Remove", search.query) {
+                        if (recent) history.forget(search) else history.toggle(search)
+                        if (editing == search) editing = null
                     }
                 }
             }
@@ -242,6 +274,15 @@ private class SearchHistory(context: Context, owner: String) {
         write(recentKey, recent)
     }
 
+    fun forget(search: Search) {
+        recent = recent - search
+        write(recentKey, recent)
+    }
+    fun replace(before: Search, after: Search) {
+        saved = saved.map { if (it == before) after else it }.distinct()
+        write(savedKey, saved)
+    }
+
     fun toggle(search: Search) {
         saved = if (search in saved) saved - search else listOf(search) + saved
         write(savedKey, saved)
@@ -250,7 +291,8 @@ private class SearchHistory(context: Context, owner: String) {
     private fun write(key: String, searches: List<Search>) {
         val rows = JSONArray()
         for (s in searches) rows.put(JSONObject().put("q", s.query).put("type", s.type)
-            .put("sort", s.sort).put("period", s.period).put("start", s.start).put("end", s.end))
+            .put("sort", s.sort).put("period", s.period).put("start", s.start).put("end", s.end)
+            .put("size", s.size).put("body", s.body).put("users", s.usernames).put("typo", s.typo))
         store.edit().putString(key, rows.toString()).apply()
     }
 
@@ -259,8 +301,41 @@ private class SearchHistory(context: Context, owner: String) {
         return (0 until rows.length()).mapNotNull { index ->
             val row = rows.optJSONObject(index) ?: return@mapNotNull null
             Search(row.text("q"), row.text("type"), row.text("sort"), row.text("period"),
-                prefix = false, start = row.optLong("start"), end = row.optLong("end"))
+                prefix = false, start = row.optLong("start"), end = row.optLong("end"),
+                size = row.optInt("size", 20), body = row.optBoolean("body", true),
+                usernames = row.optBoolean("users", true), typo = row.optBoolean("typo", true))
                 .takeIf { it.query.isNotBlank() && it.type in types && it.sort in sorts && it.period in dates }
         }
+    }
+}
+
+internal fun Context.searchDefaults(): Search {
+    val prefs = getSharedPreferences("archive-defaults", Context.MODE_PRIVATE)
+    return Search(type = prefs.getString("type", null)?.takeIf { it in types } ?: "story",
+        sort = prefs.getString("sort", null)?.takeIf { it in sorts } ?: "byPopularity",
+        period = prefs.getString("period", null)?.takeIf { it in dates && it != "custom" } ?: "all",
+        size = prefs.getInt("size", 20), body = prefs.getBoolean("body", true),
+        usernames = prefs.getBoolean("users", true), typo = prefs.getBoolean("typo", true))
+}
+
+@Composable
+private fun SearchOptions(request: Search, reader: Reader, apply: (Search) -> Unit) {
+    val context = LocalContext.current
+    var settings by remember { mutableStateOf(request) }
+    Label("Use the selected type, order and time period on launch. Custom dates apply to this search only.",
+        Modifier.padding(Gutter), color = muted)
+    Entry("Results per page", settings.size.toString()) {
+        settings = settings.copy(size = if (settings.size == 30) 10 else settings.size + 10)
+    }
+    Entry("Search body text", chosen = settings.body) { settings = settings.copy(body = !settings.body) }
+    Entry("Match usernames", chosen = settings.usernames) { settings = settings.copy(usernames = !settings.usernames) }
+    Entry("Allow typos", chosen = settings.typo) { settings = settings.copy(typo = !settings.typo) }
+    Entry("Apply and save defaults") {
+        context.getSharedPreferences("archive-defaults", Context.MODE_PRIVATE).edit()
+            .putString("type", settings.type).putString("sort", settings.sort).putString("period", settings.period)
+            .putInt("size", settings.size).putBoolean("body", settings.body)
+            .putBoolean("users", settings.usernames).putBoolean("typo", settings.typo).apply()
+        apply(settings)
+        reader.notice = "Search defaults saved"
     }
 }

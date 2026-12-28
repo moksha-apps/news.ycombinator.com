@@ -414,3 +414,18 @@ test("publication times use UTC, never a guessed relative age", () => {
   assert.equal(read("2026-02-31T13:00:00"), undefined);
   assert.equal(read(""), undefined);
 });
+
+import { archiveRequest } from "../src/page/archive.ts";
+test("archive queries bind the original owner, thread, threshold and interval without leaking parameters", () => {
+  const key = (q, period = "custom") => "archive:" + JSON.stringify([q, "comment", "byDate", period, 120, 240, 1, 20, true, false, false]);
+  const request = archiveRequest(key("C++ & x author:dev story:12 points>99 comments>4 site:Example.org"));
+  assert.equal(request.url.origin, "https://hn.algolia.com");
+  assert.equal(request.url.pathname, "/api/v1/search_by_date");
+  assert.equal(request.domain, "example.org");
+  assert.equal(request.url.searchParams.get("query"), "C++ & x example.org");
+  assert.equal(request.url.searchParams.get("tags"), "comment,author_dev,story_12");
+  assert.equal(request.url.searchParams.get("numericFilters"), "points>99,num_comments>4,created_at_i>=120,created_at_i<240");
+  assert.equal(archiveRequest(key("a", "pastWeek"), 700000).url.searchParams.get("numericFilters"), "created_at_i>=95200");
+  assert.throws(() => archiveRequest(key("a", "unknown")));
+  assert.throws(() => archiveRequest(key("story:0")));
+});

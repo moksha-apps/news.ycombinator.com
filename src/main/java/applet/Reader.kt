@@ -703,6 +703,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             try {
                 val context = if (searching && target == null) "search" else "primary"
                 ask(context)
+                if (context == "search" && !session.loadPath(context, search.path)) {
+                    unavailable()
+                    return@launch
+                }
                 if (target != null && !session.loadPath("primary", target)) {
                     unavailable()
                     return@launch
@@ -726,7 +730,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                     is FeedState.Rows -> {
                         currentCoroutineContext().ensureActive()
                         val current = when {
-                            context == "search" -> searching && key == search.key
+                            context == "search" -> searching && (key == search.archiveKey || key == search.key)
                             name == "item_head" && path.startsWith("@reply:") ->
                                 key == "/item?id=" + path.substringAfter(':')
                             else -> key.substringBefore('#') == path
@@ -830,35 +834,17 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 if (searching) {
                     val request = search
                     if (previewAge == null) results = null
-                    if (!session.loadPath("search", request.path)) {
-                        failure = "Couldn’t open search"
-                        return@launch
-                    }
-                    // Restore against the final list shape, including the total and page controls.
-                    var pendingHits: List<JSONObject>? = null
-                    var metaReady = false
-                    fun publishResults() {
-                        val values = pendingHits ?: return
-                        if (!metaReady) return
-                        previousResults = emptyList()
-                        rows = values
-                        failure = ""
-                    }
                     coroutineScope {
                         launch {
                             delay(15000)
                             if (rows == null || refreshing || previewAge != null) failure = "Search is taking longer than usual"
                         }
-                        launch {
-                            observe("search_meta", request.key, 1) {
-                                results = it.firstOrNull()?.optJSONObject("value")
-                                metaReady = true
-                                publishResults()
-                            }
-                        }
-                        observe("search_hits", request.key, 60) { hits ->
-                            pendingHits = hits.mapNotNull { it.optJSONObject("story") ?: it.optJSONObject("comment") }
-                            publishResults()
+                        observe("search_hits", request.archiveKey, request.size + 1) { hits ->
+                            val meta = hits.firstOrNull()?.optJSONObject("meta") ?: return@observe
+                            results = meta
+                            previousResults = emptyList()
+                            rows = hits.mapNotNull { it.optJSONObject("story") ?: it.optJSONObject("comment") }
+                            failure = ""
                         }
                     }
                     return@launch

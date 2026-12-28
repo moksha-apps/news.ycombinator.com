@@ -1,3 +1,4 @@
+import { loadArchive } from "./archive.ts";
 import { readBatch, feed, type PageRuntime } from "@nirvanacp/moksha/page";
 import { ORIGIN, SEARCH_ORIGIN } from "../model.ts";
 import { FEEDS, THREAD_MAX, pageKey } from "../shared/feeds.ts";
@@ -17,7 +18,7 @@ export const feedReaders = {
   [FEEDS.profile]: feed({ shape: "value", keyed: true }),
   [FEEDS.info]: feed({ shape: "value", keyed: true }),
   [FEEDS.form]: feed({ shape: "value", keyed: true }),
-  [FEEDS.hits]: feed({ keyed: true }),
+  [FEEDS.hits]: feed({ keyed: true, load: loadArchive }),
   [FEEDS.results]: feed({ shape: "value", keyed: true }),
   [FEEDS.session]: feed({ shape: "value" }),
 };

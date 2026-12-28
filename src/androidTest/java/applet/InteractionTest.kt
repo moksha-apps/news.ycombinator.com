@@ -848,4 +848,18 @@ class InteractionTest {
         check(ids(LibraryOrder.PUBLISHED) == listOf("2", "3", "1"))
         check(ids(LibraryOrder.AUTHOR) == listOf("2", "3", "1"))
     }
+
+    @Test fun archiveFiltersComposeAndSurviveRecreation() {
+        val filters = ArchiveFilters("tools site:example.org points>99")
+        check(filters.keywords == "tools" && filters.points == "100")
+        filters.story = "https://news.ycombinator.com/item?id=23"
+        filters.name = "writer"
+        val query = checkNotNull(filters.build())
+        check(query == "tools points>99 author:writer site:example.org story:23")
+        val search = Search(query, type = "comment", size = 30, usernames = false, typo = false)
+        check(Search.restore(search.snapshot()) == search)
+        check(search.archiveKey != search.copy(typo = true).archiveKey)
+        filters.story = "https://other.invalid/item?id=23"
+        check(filters.build() == null)
+    }
 }

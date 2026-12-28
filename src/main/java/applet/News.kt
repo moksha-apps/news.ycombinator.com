@@ -176,7 +176,7 @@ private fun Listing(reader: Reader, end: Dp) = Column(Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.fillMaxSize(), if (waiting) rememberLazyListState() else scroll,
                     PaddingValues(bottom = end + if (reader.route == "/item") 72.dp else 0.dp)) {
                     if (reader.searching) reader.results?.let { found ->
-                        item(key = "total") { Label(found.text("total"), Modifier.padding(horizontal = Gutter, vertical = 12.dp), 13, muted) }
+                        item(key = "total") { Label(found.text("total") + " · Powered by Algolia", Modifier.padding(horizontal = Gutter, vertical = 12.dp), 13, muted) }
                     }
                     reader.profile?.let { item(key = "profile") { Profile(it, reader) } }
                     if (reader.detail == null) reader.openingStory?.let { item(key = "opening") { Head(it, null, reader) } }

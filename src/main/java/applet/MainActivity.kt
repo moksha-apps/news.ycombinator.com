@@ -42,6 +42,7 @@ open class MainActivity : ComponentActivity() {
         }
         if (restored != null) reader.restore(restored)
         else {
+            reader.search = searchDefaults()
             reader.home = settings.openingList
             reader.sharedPost = sharedPost(intent)
             val destination = if (reader.sharedPost != null) "@post" else publicDestination(intent) ?: reader.home
