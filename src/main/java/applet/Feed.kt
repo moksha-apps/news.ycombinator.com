@@ -267,7 +267,7 @@ internal fun Interruption(reader: Reader) {
                 Empty(Art.ARCH, "Get back to work", if (until > now) "You set a limit on your visits. Stories come back in ${span(until - now)}."
                     else "You set a limit on your visits. The break is over.", tone = 4) {
                     if (until <= now) Action("Back to the stories", tone = Tone.MAIN) { reader.refresh() }
-                    if (reader.account.isNotEmpty()) Action("Change the limit") { reader.open("@settings/limit") }
+                    if (reader.account.isNotEmpty()) Action("Change the limit on Hacker News") { reader.site("/user?id=" + reader.account, "Change it here, then save it") }
                 }
             }
             "rate" -> {

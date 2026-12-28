@@ -12,9 +12,51 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 
+/**
+ * Every change the applet can ask Hacker News for, and whether it may press the site's own control to make it. It may
+ * when [on], which takes having seen the exact control on the site itself. Otherwise the person makes the change on
+ * the site's page, and nothing is sent. This list is the only switch, and [Actions] reads it before anything else.
+ */
+internal enum class Effect(private val command: String, private val target: String, val on: Boolean,
+                           /** What to do on the site's page. */
+                           val there: String = "") {
+    UPVOTE("setVoted", "vote:", true),
+    UNVOTE("setVoted", "unvote:", true),
+    POST("preparePost", "post", true),
+    SUBMIT("submit", "submit", true),
+    SIGN_OUT("signOut", "session", true),
+    CHOOSE("setVoted", "vote:", false, "Vote for your choice here"),
+    REPLY("prepareReply", "reply:", false, "Your words are copied. Paste them here"),
+    FAVORITE("setFavorite", "favorite:", false, "Tap favorite to add it"),
+    UNFAVORITE("setFavorite", "unfavorite:", false, "Tap un‑favorite to remove it"),
+    HIDE("setHidden", "hide:", false, "Tap hide to hide it"),
+    UNHIDE("setHidden", "unhide:", false, "Tap un‑hide to bring it back"),
+    FLAG("setFlagged", "flag:", false, "Tap flag to flag it"),
+    DOWNVOTE("setDownvoted", "downvote:", false, "Vote on the comment here"),
+    UNDOWN("setDownvoted", "undown:", false, "Take back your vote here"),
+    FLAG_COMMENT("setCommentFlagged", "flag-comment:", false, "Tap flag to flag it"),
+    UNFLAG_COMMENT("setCommentFlagged", "unflag-comment:", false, "Tap unflag to take it back"),
+    VOUCH("setVouched", "vouch:", false, "Tap vouch to vouch for it"),
+    UNVOUCH("setVouched", "unvouch:", false, "Take back your vouch here");
+
+    /** Said on the button that opens the site's page instead. */
+    val note get() = if (on) "" else "Finish on Hacker News"
+
+    companion object {
+        /** The change that [command] makes to [target]. Null for one that is not on the list, which is never sent. */
+        fun of(command: String, target: String) = entries.firstOrNull {
+            it.command == command && if (it.target.endsWith(":")) target.startsWith(it.target) else target == it.target
+        }
+    }
+}
+
+/** The form of a stored record. One in any other form was left by an earlier version, and nothing acts on it. */
+private const val RECORD = 2
+
 internal data class Decision(val label: String, val command: String, val target: String, val args: JSONObject, val owner: String,
                     val wish: Wish? = null, val page: String? = null, val undo: (() -> Unit)? = null,
                     val proof: Proof? = null,
+                    val effect: Effect? = Effect.of(command, target),
                     /** Names the one attempt this decision may become, so its record can be found again. */
                     val id: String = UUID.randomUUID().toString())
 
@@ -31,7 +73,13 @@ internal enum class CommentMark(val on: String, val off: String, val command: St
                                 val done: String, val undone: String, val purpose: String) {
     DOWNVOTE("downvote", "undown", "setDownvoted", "canDownvote", "downvoted", "Downvoted", "Downvote removed", "vote"),
     FLAG("flag-comment", "unflag-comment", "setCommentFlagged", "canFlagComment", "flagged", "Flagged", "Flag removed", "flag"),
-    VOUCH("vouch", "unvouch", "setVouched", "canVouch", "vouched", "You vouched for this comment", "Vouch taken back", "vouch"),
+    VOUCH("vouch", "unvouch", "setVouched", "canVouch", "vouched", "You vouched for this comment", "Vouch taken back", "vouch");
+
+    fun effect(giving: Boolean) = when (this) {
+        DOWNVOTE -> if (giving) Effect.DOWNVOTE else Effect.UNDOWN
+        FLAG -> if (giving) Effect.FLAG_COMMENT else Effect.UNFLAG_COMMENT
+        VOUCH -> if (giving) Effect.VOUCH else Effect.UNVOUCH
+    }
 }
 
 /** Persist only the identifiers for receipt lookup, never website controls or draft text. */
@@ -69,7 +117,7 @@ class Actions(private val reader: Reader) {
         val own = reader.account.isNotEmpty() && reader.account in listOf(row.text("submitter"), row.text("author"))
         val possible = !own && (reader.signedOut || reader.account.isEmpty() || on || away || row.optBoolean("canVote"))
         return Vote(on, shown, if (!possible) null else ({
-            mark(Wish("vote:$id", !on, wish?.was ?: on, wish?.score ?: score, if (!on) done else if (reader.route == "/item") "Vote removed" else "Vote taken back"),
+            mark(if (on) Effect.UNVOTE else Effect.UPVOTE, Wish("vote:$id", !on, wish?.was ?: on, wish?.score ?: score, if (!on) done else if (reader.route == "/item") "Vote removed" else "Vote taken back"),
                 "vote", "setVoted", (if (on) "unvote:" else "vote:") + id, JSONObject().put("id", id).put("voted", !on),
                 if (away) "/item?id=$id" else null) { voteOf(row, done).act?.invoke() }
         }))
@@ -81,7 +129,7 @@ class Actions(private val reader: Reader) {
     fun favorite(row: JSONObject, on: Boolean) {
         val id = row.text("id")
         val here = row.optBoolean("canFavorite") || row.optBoolean("canUnfavorite")
-        mark(Wish("favorite:$id", on, !on, null, if (on) "Added to your public favorites" else "Removed from your favorites"),
+        mark(if (on) Effect.FAVORITE else Effect.UNFAVORITE, Wish("favorite:$id", on, !on, null, if (on) "Added to your public favorites" else "Removed from your favorites"),
             "keep favorites", "setFavorite", (if (on) "favorite:" else "unfavorite:") + id, JSONObject().put("id", id).put("undo", !on),
             if (here) null else "/item?id=$id") { favorite(row, !on) }
     }
@@ -89,14 +137,14 @@ class Actions(private val reader: Reader) {
     /** The story's own page shows whether it is hidden. In a list the row only disappears, which proves nothing. */
     fun hide(row: JSONObject, on: Boolean) {
         val id = row.text("id")
-        mark(Wish("hide:$id", on, !on, null, if (on) "Story hidden" else "Story is back in your lists"), "hide stories", "setHidden",
+        mark(if (on) Effect.HIDE else Effect.UNHIDE, Wish("hide:$id", on, !on, null, if (on) "Story hidden" else "Story is back in your lists"), "hide stories", "setHidden",
             (if (on) "hide:" else "unhide:") + id, JSONObject().put("id", id).put("undo", !on),
             if (reader.path == "/item?id=$id") null else "/item?id=$id") { hide(row, !on) }
     }
 
     fun flag(row: JSONObject) {
         val id = row.text("id")
-        mark(Wish("flag:$id", true, false, null, "Flagged"), "flag", "setFlagged", "flag:$id",
+        mark(Effect.FLAG, Wish("flag:$id", true, false, null, "Flagged"), "flag", "setFlagged", "flag:$id",
             JSONObject().put("id", id).put("undo", false), null, null)
     }
 
@@ -107,20 +155,29 @@ class Actions(private val reader: Reader) {
         val id = row.text("id")
         // In a thread the site shows only some of its controls. The comment's own page has them all.
         val here = !reader.path.startsWith("@") && (if (on) row.optBoolean(kind.offered) else row.optBoolean(kind.seen))
-        mark(Wish(kind.on + ":" + id, on, !on, null, if (on) kind.done else kind.undone), kind.purpose, kind.command,
+        mark(kind.effect(on), Wish(kind.on + ":" + id, on, !on, null, if (on) kind.done else kind.undone), kind.purpose, kind.command,
             (if (on) kind.on else kind.off) + ":" + id, JSONObject().put("id", id).put("undo", !on),
             if (here) null else "/item?id=$id") { set(kind, row, !on) }
     }
 
-    private fun mark(wish: Wish, purpose: String, command: String, target: String, args: JSONObject, page: String?, undo: (() -> Unit)?) {
+    /** A choice in a poll is voted on at the poll's own page. */
+    fun choose(poll: String) {
+        if (reader.signedOut) reader.needs = "vote" else there(Effect.CHOOSE, poll)
+    }
+
+    /** Opens the page of the item [id], where the person makes the change themselves. */
+    private fun there(effect: Effect, id: String) = reader.site("/item?id=$id", effect.there)
+
+    private fun mark(effect: Effect, wish: Wish, purpose: String, command: String, target: String, args: JSONObject, page: String?, undo: (() -> Unit)?) {
         when {
             reader.signedOut -> { reader.needs = purpose; return }
+            !effect.on -> return there(effect, args.text("id"))
             reader.account.isEmpty() -> { reader.say("Still checking your account. Try again in a moment."); return }
             review != null -> { reader.say("Check the last action first. It is waiting above."); return }
         }
-        val choice = Decision(wish.done, command, target, args, reader.account, wish, page, undo)
+        val choice = Decision(wish.done, command, target, args, reader.account, wish, page, undo, effect = effect)
         // The mark is made on another page, which takes the place of a form that is open.
-        if (page != null && reader.holdsForm) return reader.leaveForm { mark(wish, purpose, command, target, args, page, undo) }
+        if (page != null && reader.holdsForm) return reader.leaveForm { mark(effect, wish, purpose, command, target, args, page, undo) }
         wishes[wish.key] = wish
         // Changing your mind before the first tap was sent leaves nothing to send.
         if (queue.removeAll { it.wish?.key == wish.key }) return
@@ -228,21 +285,6 @@ class Actions(private val reader: Reader) {
         idle()
     }
 
-    /** Whether the site's form for [target] holds words already. A page that can't say may hold some. */
-    internal suspend fun occupied(target: String, command: String): Boolean = prepared == target || failedReply == target ||
-        try { client.actionRevision("primary", command, target) != "0" }
-        catch (stopped: CancellationException) { throw stopped }
-        catch (_: Exception) { true }
-
-    /** Fills and sends the site's own profile form. [told] hears whether the site shows the new values. */
-    internal fun saveProfile(changes: Map<String, String>, proof: suspend () -> Boolean, told: (Boolean) -> Unit): Boolean {
-        if (busy || review != null || reader.account.isEmpty()) return false
-        val args = JSONObject().apply { changes.forEach { (name, value) -> put(name, value) } }
-        run(Decision("Save profile", "saveProfile", "profile", args, reader.account, page = "/user?id=" + reader.account,
-            proof = Proof(proof) { told(it == Fate.DONE) }), false)
-        return true
-    }
-
     fun ask(label: String, command: String, target: String, args: JSONObject = JSONObject()) {
         if (busy || review != null || reader.account.isEmpty()) return
         reader.storyMenu = null
@@ -272,6 +314,12 @@ class Actions(private val reader: Reader) {
         choice: Decision?, acknowledge: Boolean, undoHide: Boolean = false,
         current: () -> Boolean = { true }, show: ((Boolean) -> Unit)? = null
     ) {
+        // The one place that sends anything to the page. A change that is off, or not on the list, stops here.
+        if (choice != null && show == null && choice.effect?.on != true) {
+            choice.proof?.told?.invoke(Fate.NOT_SENT)
+            message = "This is done on Hacker News’s own page. Nothing was sent."
+            return
+        }
         if (busy) return
         val owner = reader.account.ifEmpty { return }
         val scope = reader.foreground() ?: return
@@ -311,6 +359,28 @@ class Actions(private val reader: Reader) {
                 if (old != null && old.has("submission")) {
                     val previous = Submission(old.optString("context", "primary"), old.getString("command"), old.getString("target"),
                         old.getString("submission"), old.getString("attempt"), old.getString("revision"))
+                    // What was chosen now waits for the record that is in the way, so it does not look done.
+                    choice?.wish?.let {
+                        wishes.remove(it.key)
+                        reader.say("That wasn’t sent. An earlier action came first. Try again.")
+                    }
+                    if (old.optInt("version") != RECORD && previous.target != "scroll") {
+                        // Whatever an earlier version decided about it, the person is asked again.
+                        if (!acknowledge || previous != review) {
+                            review = previous
+                            message = "An action from an earlier version was never confirmed. Check it on Hacker News."
+                            return@launch
+                        }
+                        try { client.markReviewed(previous) }
+                        catch (stopped: CancellationException) { throw stopped }
+                        catch (_: Exception) { /* That version's receipt may be gone. The person's answer stands. */ }
+                        ensureCurrent()
+                        client.put("operations", address, JSONObject(), stored.revision, Json)
+                        ensureCurrent()
+                        review = null
+                        message = "Reviewed"
+                        return@launch
+                    }
                     if (old.optBoolean("reviewed")) {
                         finish(previous, old, stored.revision)
                         return@launch
@@ -383,7 +453,7 @@ class Actions(private val reader: Reader) {
                 val operation = Submission("primary", choice.command, choice.target, choice.id,
                     UUID.randomUUID().toString(), baseline)
                 if (!current()) return@launch
-                val record = JSONObject().put("context", operation.context)
+                val record = JSONObject().put("version", RECORD).put("context", operation.context)
                     .put("submission", operation.submissionId).put("attempt", operation.attemptId)
                     .put("command", operation.command).put("target", operation.target).put("revision", baseline)
                 val revision = client.put("operations", address, record, stored?.revision, Json)
@@ -482,7 +552,6 @@ class Actions(private val reader: Reader) {
         else -> when (command) {
             "submit" -> "Posting isn’t confirmed. A redirect can lead to an existing story. Your draft is saved."
             "preparePost", "prepareReply" -> "Your words may not have reached the form. Nothing was sent."
-            "saveProfile" -> "Hacker News hasn’t shown the change yet. Look at your profile there before saving again."
             "signOut" -> "Sign-out isn’t confirmed. Check your account before trying again."
             "setHidden" -> if (review?.target?.startsWith("unhide:") == true)
                 "Check the story to verify Unhide. A missing row alone cannot confirm a change."
@@ -518,7 +587,7 @@ fun ActionStatus(reader: Reader) {
     Notice(text.isNotEmpty(), text) {
         if (actions.busy) Unit
         else if (actions.review != null) {
-            if (actions.verifiedHidden()) {
+            if (Effect.UNHIDE.on && actions.verifiedHidden()) {
                 Action("Undo hide", tone = Tone.PLAIN) { actions.undoVerifiedHide() }
             } else if (actions.review?.target?.startsWith("hide:") == true) {
                 Action("Check Hidden", tone = Tone.PLAIN) { reader.open("/hidden?id=" + reader.account) }

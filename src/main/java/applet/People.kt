@@ -17,11 +17,8 @@ internal class People(private val reader: Reader) {
     private var readAt = 0L
     private var work: Job? = null
 
-    /** A value on its way to the site. It shows at once and goes back when the site does not take it. */
-    private val sending = mutableStateMapOf<String, String>()
-    val saving get() = sending.isNotEmpty()
     /** One of the settings the site keeps, or null when its form does not offer it. */
-    fun setting(name: String): String? = mine?.optJSONObject("own")?.takeIf { it.has(name) }?.let { sending[name] ?: it.text(name) }
+    fun setting(name: String): String? = mine?.optJSONObject("own")?.takeIf { it.has(name) }?.text(name)
 
     fun revoke() {
         work?.cancel()
@@ -29,7 +26,6 @@ internal class People(private val reader: Reader) {
         mine = null
         failed = false
         readAt = 0
-        sending.clear()
     }
 
     /** Reads the person's own profile, unless it was read a moment ago. */
@@ -46,26 +42,6 @@ internal class People(private val reader: Reader) {
     }
 
     suspend fun latest(name: String): JSONObject? = ask("latest", name).firstOrNull()
-
-    /** Sends only what changed, then reads the profile again. The site's own answer is the proof. */
-    fun save(changes: Map<String, String>, done: () -> Unit = {}) {
-        val owner = reader.account
-        if (owner.isEmpty() || changes.isEmpty() || saving) return
-        if (reader.holdsForm) return reader.leaveForm { save(changes, done) }
-        sending.putAll(changes)
-        val sent = reader.actions.saveProfile(changes, proof = {
-            val now = profile(owner)
-            val kept = now.optJSONObject("own")
-            // A field the site no longer shows proves nothing, not even an empty value.
-            changes.all { (name, value) -> kept != null && kept.has(name) && plain(kept.text(name)) == plain(value) }.also { if (it) mine = now }
-        }) { saved ->
-            sending.clear()
-            if (saved) { reader.say("Profile saved"); done() }
-        }
-        if (!sent) { sending.clear(); reader.say("Check the last action first.") }
-    }
-
-    private fun plain(text: String) = text.replace("\r\n", "\n").trim()
 
     private suspend fun profile(owner: String): JSONObject {
         check(reader.account == owner && reader.library.session.verifyAccount("primary") && reader.account == owner)

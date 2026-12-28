@@ -10,12 +10,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.*
 import computer.nirvana.moksha.runtime.MokshaSettings
 import kotlinx.coroutines.CancellationException
@@ -24,13 +22,11 @@ import kotlinx.coroutines.CancellationException
 
 internal const val releases = "https://github.com/moksha-apps/news.ycombinator.com/releases"
 
-internal enum class Choice { DELAY, START, SIZE, LINKS, THEME }
+internal enum class Choice { START, SIZE, LINKS, THEME }
 
 @Composable
 internal fun ColumnScope.SettingsPages(reader: Reader, settings: Appearance, body: Modifier, end: Dp) {
     when (reader.path.substringAfter('/', "")) {
-        "profile" -> EditProfile(reader, body, end)
-        "limit" -> TimeLimit(reader, body, end)
         "muted" -> Muted(reader, body, end)
         "replies" -> Telling(reader, body, end)
         "space" -> Space(reader, body, end)
@@ -73,18 +69,19 @@ private fun ColumnScope.Settings(reader: Reader, settings: Appearance, body: Mod
             Group("Kept on Hacker News") {
                 if (owner.isEmpty()) Entry("Sign in to change these", "Profile, time limit and comment delay", arrow = true, enabled = reader.signedOut) { reader.signIn() }
                 else {
-                    Entry("Edit profile", arrow = true) { reader.open("@settings/profile") }
-                    Entry("Time limit", arrow = true, value = when (people.setting("noprocrast")) { null -> ""; "yes" -> "On"; else -> "Off" }) { reader.open("@settings/limit") }
+                    // The applet shows what the site has stored. The site's own form changes it.
+                    val there = "Finish on Hacker News"
+                    fun form() = reader.site("/user?id=$owner", "Change it here, then save it")
+                    Entry("Edit profile", there, arrow = true) { form() }
+                    Entry("Time limit", there, arrow = true, value = when (people.setting("noprocrast")) { null -> ""; "yes" -> "On"; else -> "Off" }) { form() }
                     val delay = people.setting("delay")
-                    Entry("Wait before my comments show", arrow = true, enabled = delay != null, value = delay?.let { "${it.ifEmpty { "0" }} min" }.orEmpty()) { choice = Choice.DELAY }
+                    Entry("Wait before my comments show", there, arrow = true, value = delay?.let { "${it.ifEmpty { "0" }} min" }.orEmpty()) { form() }
                     val hidden = people.setting("showdead")
-                    Entry("Show hidden posts", "Posts removed by readers or the site", on = hidden == "yes", enabled = hidden != null && !people.saving) {
-                        people.save(mapOf("showdead" to if (hidden == "yes") "no" else "yes"))
-                    }
+                    Entry("Show hidden posts", "Posts removed by readers or the site. $there", arrow = true,
+                        value = when (hidden) { null -> ""; "yes" -> "On"; else -> "Off" }) { form() }
+                    // A password is only ever typed on the site's own page.
+                    Entry("Change password", there, arrow = true) { reader.site("/changepw") }
                     if (people.failed) Note("Couldn’t read these from Hacker News.", symbol = "Offline") { Action("Try again", tone = Tone.PLAIN) { people.read(true) } }
-                    else if (people.mine != null && (delay == null || hidden == null)) Note("The site’s own form looks different now.") {
-                        Action("Open it", tone = Tone.PLAIN) { reader.site("/user?id=$owner") }
-                    }
                 }
             }
         }
@@ -138,20 +135,6 @@ private fun often(minutes: Int) = when (minutes) { 0 -> "When I open it"; 240 ->
 internal fun ColumnScope.ChoicePage(shown: Choice, reader: Reader, settings: Appearance, close: () -> Unit) {
     val rules = reader.preferences
     when (shown) {
-        Choice.DELAY -> {
-            var minutes by remember { mutableStateOf(reader.people.setting("delay").orEmpty().ifEmpty { "0" }) }
-            val right = minutes.toIntOrNull() in 0..10
-            SheetTitle("Wait before my comments show")
-            Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp), Arrangement.spacedBy(12.dp)) {
-                Label("Gives you a moment to fix a typo. 0 to 10 minutes.", 14.5f, color = muted)
-                Field("Minutes", error = if (right || minutes.isEmpty()) "" else "Choose 0 to 10.") { Numbers(minutes, "Minutes", !right && minutes.isNotEmpty()) { minutes = it.take(2) } }
-                Action("Save", Modifier.fillMaxWidth(), Tone.MAIN, enabled = right) {
-                    close()
-                    val value = minutes.toInt().toString()
-                    if (value != reader.people.setting("delay")) reader.people.save(mapOf("delay" to value))
-                }
-            }
-        }
         Choice.START -> {
             SheetTitle("Start on")
             for (path in feeds.map { it.path }.take(5) + "@saved" + feeds.map { it.path }.drop(5).filter { it == settings.openingList })
@@ -189,92 +172,6 @@ internal fun ColumnScope.SizeChoice(settings: Appearance) {
     for (name in listOf("Small", "Default", "Large")) Entry(sizeName(name), chosen = name == settings.size) { settings.size = name; settings.persist() }
     Entry("Use everywhere in the applet", "Otherwise only for posts and comments", on = settings.everywhere) { settings.everywhere = !settings.everywhere; settings.persist() }
 }
-
-@Composable
-private fun Numbers(value: String, name: String, error: Boolean = false, change: (String) -> Unit) =
-    Input(value, name, Modifier.fillMaxWidth(), error = error, keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) { typed -> change(typed.filter { it in '0'..'9' }) }
-
-// ---- What the site keeps --------------------------------------------------
-
-/** A form over the site's own profile. It fills in once the profile is here and asks before unsaved changes are lost. */
-@Composable
-private fun ColumnScope.ProfileForm(title: String, names: List<String>, reader: Reader, body: Modifier, end: Dp, right: (Map<String, String>) -> Boolean = { true },
-                                    form: @Composable ColumnScope.(Map<String, String>, (String, String) -> Unit) -> Unit) {
-    val people = reader.people
-    val owner = reader.account
-    LaunchedEffect(owner) { people.read() }
-    val typed = remember(owner) { mutableStateMapOf<String, String>() }
-    val kept = names.associateWith { people.setting(it) }
-    val now = names.associateWith { typed[it] ?: kept[it].orEmpty() }
-    val changes = now.filter { (name, value) -> kept[name] != null && value != kept[name] }
-    val whole = kept.values.none { it == null }
-    val changed = changes.isNotEmpty() && !people.saving
-    SideEffect {
-        reader.unsaved = if (!changed) null else Question("Leave without saving?", "What you changed here isn’t on Hacker News yet.", "Leave", "Stay", true) {
-            reader.unsaved = null
-            reader.back()
-        }
-    }
-    DisposableEffect(Unit) { onDispose { reader.unsaved = null } }
-    Bar(title, back = { reader.back() }, close = true) {
-        Action(if (people.saving) "Saving…" else "Save", Modifier.padding(end = 8.dp), Tone.MAIN, enabled = whole && changed && right(now), small = true) {
-            val here = reader.path
-            people.save(changes) { if (reader.path == here) { reader.unsaved = null; reader.back() } }
-        }
-    }
-    Status(reader)
-    LazyColumn(body.background(page), reader.scroll, PaddingValues(bottom = end + 24.dp)) {
-        item("form") {
-            when {
-                owner.isEmpty() -> Middle { Empty(Art.STILL, "This needs your account", "Your profile is kept on Hacker News.") {
-                    if (reader.signedOut) Action("Sign in", tone = Tone.MAIN) { reader.signIn() }
-                } }
-                people.mine == null && people.failed -> Middle { Empty(Art.PEAK, "Couldn’t read your profile", "Hacker News didn’t answer.") {
-                    Action("Try again", tone = Tone.MAIN, symbol = "Refresh") { people.read(true) }
-                } }
-                people.mine == null -> Loading { Column(Modifier.padding(Gutter)) {
-                    BoneShape(300.dp, 110.dp); Spacer(Modifier.height(18.dp)); BoneShape(300.dp, 44.dp)
-                } }
-                !whole -> Middle { Empty(Art.ORBIT, "This form changed", "Hacker News shows it differently now, so change this on their page.") {
-                    Action("Open original page", tone = Tone.MAIN) { reader.site("/user?id=$owner") }
-                } }
-                else -> Column { form(now) { name, value -> typed[name] = value } }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ColumnScope.EditProfile(reader: Reader, body: Modifier, end: Dp) =
-    ProfileForm("Edit profile", listOf("about", "email"), reader, body, end) { now, change ->
-        Column(Modifier.padding(horizontal = Gutter, vertical = 14.dp), Arrangement.spacedBy(16.dp)) {
-            Field("About") { Area(now.getValue("about"), "About", Modifier.fillMaxWidth(), 110.dp) { change("about", it) } }
-            Field("Email", help = "Only the site’s staff can see it. Needed to reset a password.") {
-                Input(now.getValue("email"), "Email", Modifier.fillMaxWidth(), keyboard = KeyboardOptions(keyboardType = KeyboardType.Email)) { change("email", it) }
-            }
-        }
-        Heading("Password")
-        // A password is only ever typed on the site's own page.
-        Entry("Change password", "Opens the original page", "Key", arrow = true) { reader.site("/changepw") }
-    }
-
-@Composable
-private fun ColumnScope.TimeLimit(reader: Reader, body: Modifier, end: Dp) =
-    ProfileForm("Time limit", listOf("noprocrast", "maxvisit", "minaway"), reader, body, end,
-        { now -> now.getValue("noprocrast") != "yes" || listOf("maxvisit", "minaway").all { (now.getValue(it).toIntOrNull() ?: 0) > 0 } }) { now, change ->
-        val on = now.getValue("noprocrast") == "yes"
-        Label("Hacker News can shut you out after a while. It’s their own feature, and it’s strict.", 14.5f,
-            Modifier.padding(horizontal = Gutter, vertical = 12.dp), muted, height = 1.45f)
-        Entry("Limit my time", on = on) { change("noprocrast", if (on) "no" else "yes") }
-        Reveal(on) {
-            Column(Modifier.padding(horizontal = Gutter, vertical = 14.dp), Arrangement.spacedBy(16.dp)) {
-                for ((name, label) in listOf("maxvisit" to "Minutes per visit", "minaway" to "Minutes away before the next visit")) {
-                    val wrong = (now.getValue(name).toIntOrNull() ?: 0) < 1
-                    Field(label, error = if (wrong) "At least 1 minute." else "") { Numbers(now.getValue(name), label, wrong) { change(name, it.take(5)) } }
-                }
-            }
-        }
-    }
 
 // ---- What this phone keeps ------------------------------------------------
 

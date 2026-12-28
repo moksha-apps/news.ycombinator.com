@@ -115,7 +115,7 @@ private fun Vouch(row: JSONObject, reader: Reader) {
     val vouched = reader.actions.has(CommentMark.VOUCH, row)
     if (!vouched && !row.optBoolean("canVouch")) return
     if (vouched) Label("Vouched", 13f, Modifier.padding(top = 6.dp, bottom = 10.dp), up, FontWeight.Bold)
-    else Action("Vouch for it", Modifier.padding(top = 8.dp, bottom = 10.dp), small = true) { reader.actions.set(CommentMark.VOUCH, row, true) }
+    else Action(if (Effect.VOUCH.on) "Vouch for it" else "Vouch on Hacker News", Modifier.padding(top = 8.dp, bottom = 10.dp), small = true) { reader.actions.set(CommentMark.VOUCH, row, true) }
 }
 
 @Composable
@@ -184,7 +184,7 @@ internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.co
     }
     if (!own) {
         val favorite = actions.favoriteOf(row)
-        Entry(if (favorite) "Remove from favorites" else "Favorite on Hacker News", "Public", symbol = "Favorite") {
+        Entry(if (favorite) "Remove from favorites" else "Favorite on Hacker News", listOf("Public", (if (favorite) Effect.UNFAVORITE else Effect.FAVORITE).note).filter { it.isNotEmpty() }.joinToString(". "), symbol = "Favorite") {
             close(); actions.favorite(row, !favorite)
         }
     }
@@ -198,17 +198,18 @@ internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.co
         Entry("View $author", symbol = "Me") { close(); reader.user(author) }
         val downvoted = actions.has(CommentMark.DOWNVOTE, row)
         if (downvoted || row.optBoolean("canDownvote"))
-            Entry(if (downvoted) "Take back your downvote" else "Downvote", symbol = "Downvote") { close(); actions.set(CommentMark.DOWNVOTE, row, !downvoted) }
+            Entry(if (downvoted) "Take back your downvote" else "Downvote", CommentMark.DOWNVOTE.effect(!downvoted).note, symbol = "Downvote") { close(); actions.set(CommentMark.DOWNVOTE, row, !downvoted) }
         reader.preferences?.let { rules ->
             Entry("Mute $author", symbol = "Mute") {
                 close(); reader.mutePerson(author)
             }
         }
         val flagged = actions.has(CommentMark.FLAG, row)
-        if (flagged) Entry("Take back your flag", symbol = "Flag") { close(); actions.set(CommentMark.FLAG, row, false) }
-        else if (row.optBoolean("canFlagComment") || reader.path != "/item?id=$id") Entry("Flag", symbol = "Flag", tint = danger) {
+        if (flagged) Entry("Take back your flag", Effect.UNFLAG_COMMENT.note, symbol = "Flag") { close(); actions.set(CommentMark.FLAG, row, false) }
+        else if (row.optBoolean("canFlagComment") || reader.path != "/item?id=$id") Entry("Flag", Effect.FLAG_COMMENT.note, symbol = "Flag", tint = danger) {
             close()
-            reader.asking = Question("Flag this comment?", "For comments that break the guidelines.", "Flag", harmful = true) {
+            // The site's page is where it is decided then, so there is nothing to ask first.
+            if (!Effect.FLAG_COMMENT.on) actions.set(CommentMark.FLAG, row, true) else reader.asking = Question("Flag this comment?", "For comments that break the guidelines.", "Flag", harmful = true) {
                 actions.set(CommentMark.FLAG, row, true)
             }
         }

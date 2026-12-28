@@ -49,7 +49,7 @@ private fun ColumnScope.You(reader: Reader, body: Modifier, end: Dp) {
                     people.failed -> Note("Couldn’t read your profile.", symbol = "Offline") { Action("Try again", tone = Tone.PLAIN) { people.read(true) } }
                     else -> Loading { FigureBones() }
                 }
-                Action("Edit profile", Modifier.padding(start = Gutter, top = 10.dp, bottom = 10.dp), symbol = "Edit") { reader.open("@settings/profile") }
+                Action("Edit on Hacker News", Modifier.padding(start = Gutter, top = 10.dp, bottom = 10.dp), symbol = "Edit") { reader.site("/user?id=" + reader.account, "Change it here, then save it") }
             }
             item("conversation") {
                 Heading("Conversation")

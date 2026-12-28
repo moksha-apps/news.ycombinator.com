@@ -217,23 +217,25 @@ private fun BasicTextLine(text: AnnotatedString) = androidx.compose.foundation.t
 
 @Composable
 private fun Poll(choices: JSONArray, reader: Reader) {
+    val poll = reader.threadStory?.text("id").orEmpty()
     Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
         for (index in 0 until choices.length()) {
             val option = choices.getJSONObject(index)
             val name = option.text("text")
-            val vote = reader.actions.voteOf(option, "Voted for ${name.take(60)}")
-            val tint by animateColorAsState(if (vote.on) up else muted, Motion.quick(), label = "poll")
-            val rim by animateColorAsState(if (vote.on) up else edge, Motion.quick(), label = "poll")
+            val on = option.optBoolean("voted")
+            val tint by animateColorAsState(if (on) up else muted, Motion.quick(), label = "poll")
+            val rim by animateColorAsState(if (on) up else edge, Motion.quick(), label = "poll")
             val fill = if (palettes.current.dark) card else androidx.compose.ui.graphics.Color.White
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corner).background(fill).border(1.dp, rim, Corner)
-                .clickable(vote.act != null, role = Role.Button, onClickLabel = if (vote.on) "Take back your vote" else "Vote") { vote.act?.invoke() }
-                .semantics { selected = vote.on }.padding(horizontal = 14.dp, vertical = 8.dp),
+                .clickable(poll.isNotEmpty(), role = Role.Button, onClickLabel = "Vote on Hacker News") { reader.actions.choose(poll) }
+                .semantics { selected = on }.padding(horizontal = 14.dp, vertical = 8.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Symbol("Vote", tint, 18)
                 Label(name, 15f, Modifier.weight(1f), weight = FontWeight.Medium)
-                vote.score?.let { Rolling(it, plural(it, "point"), 13.5f, tint, FontWeight.Normal) }
+                count(option.text("score")).toIntOrNull()?.let { Rolling(it, plural(it, "point"), 13.5f, tint, FontWeight.Normal) }
             }
         }
+        Label("Voting opens this poll on Hacker News.", 13f, color = muted)
     }
 }
 

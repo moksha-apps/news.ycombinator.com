@@ -9,8 +9,8 @@ const ownText = (draft: Element): TextPart[] => {
 };
 
 /** The labels HN puts before the fields of the account's own profile, and the most text each one takes here. */
-export const OWN_FIELDS = { about: 6_000, email: 254, showdead: 3, noprocrast: 3, maxvisit: 5, minaway: 5, delay: 2 } as const;
-export type OwnField = keyof typeof OWN_FIELDS;
+const OWN_FIELDS = { about: 6_000, email: 254, showdead: 3, noprocrast: 3, maxvisit: 5, minaway: 5, delay: 2 } as const;
+type OwnField = keyof typeof OWN_FIELDS;
 type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
 /** The cells of the profile table by their label, without the colon. A label that is there twice names neither cell. */
@@ -29,7 +29,7 @@ function cellsOf(box: Element) {
 }
 
 /** Whether a value is one HN keeps in this field. */
-export const allowedValue = (field: OwnField, value: string) => value.length <= OWN_FIELDS[field] &&
+const allowedValue = (field: OwnField, value: string) => value.length <= OWN_FIELDS[field] &&
   (field === "showdead" || field === "noprocrast" ? value === "yes" || value === "no"
     : field === "maxvisit" || field === "minaway" || field === "delay" ? /^\d+$/.test(value) : true);
 
@@ -37,7 +37,7 @@ export const allowedValue = (field: OwnField, value: string) => value.length <= 
  * The fields of the account's own profile form. Null on anybody else's profile, and when the form is not the one
  * known here. A field is left out when its control, its name or its value could mean more than one thing.
  */
-export function ownControls(box: Element) {
+function ownControls(box: Element) {
   const cells = cellsOf(box);
   const about = cells.get("about")?.querySelector("textarea");
   const form = about?.closest("form");
@@ -53,11 +53,11 @@ export function ownControls(box: Element) {
     const value = storedValue(found[0]);
     if (name && names.filter(other => other === name).length === 1 && value !== null && allowedValue(field, value)) controls.set(field, found[0]);
   }
-  return { form, controls };
+  return controls;
 }
 
 /** What HN has stored in one field, whatever has been typed over it since. Null when a list does not mark one choice. */
-export function storedValue(control: Control): string | null {
+function storedValue(control: Control): string | null {
   if (control.tagName === "SELECT") {
     const chosen = control.querySelectorAll("option[selected]");
     return chosen.length === 1 ? (chosen[0].getAttribute("value") ?? chosen[0].textContent ?? "").trim() : null;
@@ -69,7 +69,7 @@ function ownSettings(box: Element): OwnSettings | null {
   const own = ownControls(box);
   if (!own) return null;
   const values: OwnSettings = {};
-  for (const [field, control] of own.controls) values[field] = storedValue(control)!;
+  for (const [field, control] of own) values[field] = storedValue(control)!;
   return values;
 }
 

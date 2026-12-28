@@ -185,11 +185,6 @@
       "actionClass": "once",
       "accountReader": "account"
     },
-    "saveProfile": {
-      "context": "primary",
-      "actionClass": "once",
-      "accountReader": "account"
-    },
     "preparePost": {
       "context": "primary",
       "actionClass": "once",

@@ -58,11 +58,11 @@ private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMe
     Entry(if (id in reader.library.ids) "Saved, change categories" else "Save", symbol = "Saved") { close(); reader.keep(row) }
     if (!local) {
         val favorite = actions.favoriteOf(row)
-        Entry(if (favorite) "Remove from favorites" else "Favorite on Hacker News", if (inThread) "Public" else "Anyone can see your favorites", symbol = "Favorite") {
+        Entry(if (favorite) "Remove from favorites" else "Favorite on Hacker News", listOf(if (inThread) "Public" else "Anyone can see your favorites", (if (favorite) Effect.UNFAVORITE else Effect.FAVORITE).note).filter { it.isNotEmpty() }.joinToString(". "), symbol = "Favorite") {
             close(); actions.favorite(row, !favorite)
         }
-        if (row.optBoolean("canUnhide")) Entry("Stop hiding", symbol = "Show") { close(); actions.hide(row, false) }
-        else Entry("Hide", symbol = "Hide") { close(); actions.hide(row, true) }
+        if (row.optBoolean("canUnhide")) Entry("Stop hiding", Effect.UNHIDE.note, symbol = "Show") { close(); actions.hide(row, false) }
+        else Entry("Hide", Effect.HIDE.note, symbol = "Hide") { close(); actions.hide(row, true) }
     }
     if (!inThread) Entry("Share", symbol = "Share") { close(); reader.sharing = row }
     if (row.text("title").isNotBlank()) Entry("Earlier discussions", symbol = "Clock") { close(); reader.openEarlier(row) }
@@ -92,9 +92,10 @@ private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMe
         if (row.text("comments").firstOrNull()?.isDigit() != true)
             Entry("Delete", "While nobody has commented, on Hacker News", symbol = "Delete", tint = danger) { close(); reader.site("/item?id=$id") }
     }
-    if (row.optBoolean("canFlag")) Entry("Flag", symbol = "Flag", tint = danger) {
+    if (row.optBoolean("canFlag")) Entry("Flag", Effect.FLAG.note, symbol = "Flag", tint = danger) {
         close()
-        reader.asking = Question("Flag this story?",
+        // The site's page is where it is decided then, so there is nothing to ask first.
+        if (!Effect.FLAG.on) actions.flag(row) else reader.asking = Question("Flag this story?",
             "Flags are for posts that break the guidelines, not for ones you disagree with.", "Flag", harmful = true) { actions.flag(row) }
     }
 }

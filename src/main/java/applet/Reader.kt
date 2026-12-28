@@ -893,26 +893,26 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         revealOnSite("showComment", JSONObject().put("id", id), "/item?id=$id")
     }
 
-    fun showCommentForm() {
-        if (path.startsWith("@reply:")) revealOnSite("showCommentForm", JSONObject(), null)
+    fun showCommentForm(detail: String) {
+        if (path.startsWith("@reply:")) revealOnSite("showCommentForm", JSONObject(), null, detail)
     }
 
     fun showRest(after: String) {
         revealOnSite("showRest", JSONObject().put("after", after.ifEmpty { null }), null)
     }
 
-    private fun revealOnSite(command: String, args: JSONObject, fallback: String?) {
+    private fun revealOnSite(command: String, args: JSONObject, fallback: String?, detail: String = "") {
         val stamp = generation
         val source = path
         if (account.isEmpty() || searching || actions.busy || actions.review != null) {
-            site(fallback)
+            site(fallback, detail)
             return
         }
         leaving?.cancel()
         val request = Job().also { leaving = it }
         actions.scroll(command, args, current = {
             request.isActive && stamp == generation && path == source
-        }) { scrolled -> site(if (scrolled) null else fallback) }
+        }) { scrolled -> site(if (scrolled) null else fallback, detail) }
     }
 
     /** Opens another website over the applet. It shares nothing with the Hacker News session. */
@@ -1328,18 +1328,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (revealComment(comment)) landing = null
         else if (parts < (detail?.optInt("parts")?.coerceIn(1, 12) ?: 1)) loadNextPart()
         else if (partsLoaded >= parts) landing = null
-    }
-
-    /** Opens this reply's page again with an empty form. Whatever the form held is gone, so ask before. */
-    internal suspend fun renewForm(owner: String): Boolean {
-        val here = path
-        val stamp = generation
-        formShown = false
-        open(here, false)
-        // The account of the old page still stands for a moment. Only the one read after it counts.
-        val back = withTimeoutOrNull(12000) { snapshotFlow { generation != stamp && account == owner }.first { it } } != null
-        if (back) actions.idle()
-        return back && account == owner && path == here
     }
 
     /** Leaves the finished post for the new stories, where it stands first. Words written since are [kept] as a draft. */

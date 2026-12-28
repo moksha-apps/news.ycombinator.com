@@ -24,13 +24,13 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 
-// Writing a reply or a comment. The applet fills in the site's form and the person posts it there.
+// Writing a reply or a comment. The applet copies the words, and the person pastes and posts them on the site's form.
 
 // Account names cannot contain "!". A guest draft never becomes a signed-in draft.
 internal const val GUEST_AUTHOR = "!guest"
 
 /**
- * Hands a finished reply to the site's own form. The site alone sends it. The exact words, and the newest comment the
+ * Copies a finished reply and opens the site's own form, where the person pastes it. The site alone sends it. The exact words, and the newest comment the
  * person had by then, are kept beside the draft before the site opens. Only a newer comment of theirs, under the same
  * parent and with the same words, settles it. Everything else is the person's to say.
  */
@@ -48,15 +48,11 @@ internal class Replying(private val reader: Reader) {
     private var job: Job? = null
     private var search: Job? = null
 
-    /**
-     * [replace] is the answer that the words on the site's form may go. With [copy] the applet leaves the form alone
-     * and the person pastes the words there.
-     */
-    fun hand(editor: Draft, parent: String, replace: Boolean = false, copy: ((String) -> Unit)? = null) {
+    /** [copy] puts the words where the person can paste them. The site's form is left alone. */
+    fun hand(editor: Draft, parent: String, copy: (String) -> Unit) {
         val scope = reader.foreground() ?: return
         val owner = reader.account
         val here = "@reply:$parent"
-        val target = "reply:$parent"
         val actions = reader.actions
         if (handing || owner.isEmpty() || actions.review != null || reader.path != here) return
         // The last attempt has no known end. Its question comes first.
@@ -80,17 +76,6 @@ internal class Replying(private val reader: Reader) {
                 if (actions.review != null) { told = true; return@launch }
                 editor.finishWrite()
                 if (editor.pending || editor.conflict || !same()) return@launch
-                if (replace && !reader.renewForm(owner)) return@launch
-                if (copy == null && !actions.matchesReply(target, text)) {
-                    if (!replace && actions.occupied(target, "prepareReply")) {
-                        told = true
-                        ask(owner, here) { hand(editor, parent, true) }
-                        return@launch
-                    }
-                    if (actions.review != null) { told = true; return@launch }
-                    if (actions.carry(owner, "prepareReply", target, JSONObject().put("parent", parent).put("text", text),
-                            still = { editor.edits == edits }) != Fate.DONE) { same(); return@launch }
-                }
                 val newest = reader.siteLists?.proof(owner, "threads", 5000)?.newest
                 if (!same() || !mine()) return@launch
                 val attempt = JSONObject().put("id", UUID.randomUUID().toString()).put("text", text).put("after", newest.orEmpty())
@@ -98,7 +83,8 @@ internal class Replying(private val reader: Reader) {
                 if (!same() || !mine()) { editor.settle(attempt.text("id"), false); return@launch }
                 told = true
                 sight = Sight.LOOKING
-                if (copy == null) reader.showCommentForm() else { copy(text); reader.site() }
+                copy(text)
+                reader.showCommentForm(Effect.REPLY.there)
                 delay(6000)
             } finally {
                 if (job === coroutineContext.job) {
@@ -168,13 +154,6 @@ internal class Replying(private val reader: Reader) {
         reader.foreground()?.launch { editor.settle(id, false) }
     }
 
-    private fun ask(owner: String, here: String, act: () -> Unit) {
-        fun mine() = reader.account == owner && reader.path == here
-        reader.asking = Question("Replace the words on Hacker News?", "The form there may already have text in it. Replacing it throws that text away.",
-            "Go back to it", "Cancel", other = "Replace it", loses = true, owner = owner,
-            otherwise = { if (mine()) act() }) { if (mine()) reader.site() }
-    }
-
     private fun stop() {
         job?.cancel()
         job = null
@@ -198,7 +177,6 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
     val comment = head?.optJSONObject("comment")?.takeIf { it.text("id") == parent }
     val onStory = head?.optJSONObject("story")?.text("id") == parent
     val title = if (onStory) "Comment" else "Reply"
-    val send = if (onStory) "Post" else "Reply"
     if (owner.isEmpty()) {
         Bar(title, back = { reader.back() }, close = true)
         Status(reader)
@@ -229,13 +207,13 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         LaunchedEffect(Unit) { if (text.isEmpty()) { delay(350); runCatching { focus.requestFocus() } } }
         var whole by remember { mutableStateOf<JSONObject?>(null) }
         var looks by remember { mutableStateOf(false) }
-        Bar(title, back = { reader.back() }, close = true) {
-            Action(if (answers.handing) "Opening…" else send, Modifier.padding(end = 12.dp), Tone.MAIN,
-                enabled = text.isNotBlank() && !answers.handing && reader.actions.review == null && !asks, small = true) { answers.hand(editor, parent) }
-        }
         val context = LocalContext.current
+        Bar(title, back = { reader.back() }, close = true) {
+            Action(if (answers.handing) "Opening…" else "Copy and open", Modifier.padding(end = 12.dp), Tone.MAIN,
+                enabled = text.isNotBlank() && !answers.handing && reader.actions.review == null && !asks, small = true) { answers.hand(editor, parent, context::copyPrivately) }
+        }
         Notice(answers.failed, "Not sent. Your reply is safe here.", "Warning") {
-            Action("Try again", tone = Tone.PLAIN, small = true) { answers.hand(editor, parent) }
+            Action("Try again", tone = Tone.PLAIN, small = true) { answers.hand(editor, parent, context::copyPrivately) }
         }
         Notice(asks, when (answers.sight) {
             Replying.Sight.LOOKING -> "Looking for it among your comments…"
@@ -258,12 +236,7 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
                     least = if (onStory) 320.dp else 240.dp) { type(it) }
             }
             item("last") {
-                Reveal(answers.failed) {
-                    Action("Copy it and open Hacker News", Modifier.padding(start = 6.dp, top = 6.dp), Tone.PLAIN, "Copy", small = true) {
-                        answers.hand(editor, parent, copy = context::copyPrivately)
-                    }
-                }
-                Label("Hacker News takes the last tap on its own page. Your words are filled in there.", 13f,
+                Label("You post it on Hacker News’s own page. We copy your words, so you only paste them there.", 13f,
                     Modifier.padding(start = Gutter, end = Gutter, top = 10.dp, bottom = 24.dp), muted, height = 1.45f)
             }
         }
