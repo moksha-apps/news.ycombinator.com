@@ -4,11 +4,13 @@ import android.net.Uri
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -16,6 +18,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -34,6 +37,8 @@ fun News(reader: Reader, settings: Appearance) {
     val bars = WindowInsets.navigationBars
     val typing by remember(density) { derivedStateOf { keyboard.getBottom(density) > bars.getBottom(density) } }
     val tabs = !reader.pushed && !reader.reading
+    var showDirectory by remember { mutableStateOf(false) }
+    if (showDirectory) StoryDirectory(reader) { showDirectory = false }
     Column(Modifier.fillMaxSize().background(paper)
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)).imePadding()) {
         if (reader.siteNotice != null) {
@@ -70,54 +75,82 @@ fun News(reader: Reader, settings: Appearance) {
     StoryMenu(reader)
     Sheet(if (reader.options) reader else null, { reader.options = false }) {
         SheetTitle(reader.screenTitle())
+        val home = !reader.pushed && reader.route != "/item" && !reader.path.startsWith("@")
+        if (home) Entry("More lists", symbol = "Menu", arrow = true) { reader.options = false; showDirectory = true }
         if (reader.route == "/show") Entry("Show HN guidelines") { reader.options = false; reader.site("/showhn.html") }
         if (reader.route == "/jobs") Entry("Who is hiring?") { reader.open("/submitted?id=whoishiring") }
         Entry("Refresh", symbol = "Refresh") { reader.refresh() }
         Entry("View website", symbol = "Website") { reader.options = false; reader.site() }
         Entry("Settings", symbol = "Settings") { reader.open("@settings") }
+        val activity = LocalContext.current as? android.app.Activity
+        if (activity != null) Entry("Moksha Settings", symbol = "Options") { reader.options = false; computer.nirvana.moksha.runtime.MokshaSettings.show(activity) }
     }
 }
 
 @Composable
 private fun Header(reader: Reader) {
+    // The site's own name heads the main feed; the selected tab below says which list. Inner pages name themselves.
+    val home = !reader.pushed && !reader.reading && !reader.path.startsWith("@")
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         if (reader.pushed || reader.reading) {
             Spacer(Modifier.width(4.dp))
             IconAction("Back") { reader.back() }
             Spacer(Modifier.width(4.dp))
-        } else Box(Modifier.padding(start = Gutter, end = 12.dp).size(30.dp).background(Color(0xffc2410c), RoundedCornerShape(9.dp)),
-            contentAlignment = Alignment.Center) { Label("Y", size = 18, color = Color.White, weight = FontWeight.Bold) }
+        } else Spacer(Modifier.width(Gutter))
         Column(Modifier.weight(1f)) {
-            Label(if (reader.reading) "Reader" else reader.screenTitle(), Modifier.semantics { heading() },
-                20, weight = FontWeight.Bold, lines = 1)
+            Label(if (reader.reading) "Reader" else if (home) "Hacker News" else reader.screenTitle(),
+                Modifier.semantics { heading() }, 22, weight = FontWeight.Bold, lines = 1)
             val minutes = (reader.previewAge ?: 0) / 60000
             if (minutes > 0) Label("Saved " + (if (minutes < 60) "${minutes}m" else "${minutes / 60}h") + " ago", size = 12, color = muted)
         }
-        if (!reader.pushed) BrowserSettingsButton()
-        if (!reader.pushed && !reader.path.startsWith("@") && !reader.reading) IconAction("Post") { reader.open("@post") }
+        if (home) IconAction("Edit", "New post") { reader.open("@post") }
         if (!reader.reading && reader.path != "/submit" && (!reader.path.startsWith("@") || reader.searching))
-            IconAction("Options", if (reader.route == "/item") "Page options" else "Feed options") { reader.options = true }
+            IconAction(if (home) "Menu" else "Options",
+                if (reader.route == "/item") "Page options" else if (home) "Menu" else "Feed options") { reader.options = true }
     }
 }
 
 @Composable
 private fun Feeds(reader: Reader) {
-    var directory by remember { mutableStateOf(false) }
-    if (directory) StoryDirectory(reader) { directory = false }
-    val state = rememberLazyListState(feeds.indexOf(reader.chosen).coerceAtLeast(0).let { if (it > 2) it - 1 else 0 })
-    LaunchedEffect(reader.chosen) {
-        val index = feeds.indexOf(reader.chosen)
-        if (index in 0..5 && state.layoutInfo.visibleItemsInfo.none {
-            it.index == index && it.offset >= 0 && it.offset + it.size <= state.layoutInfo.viewportEndOffset
-        }) state.animateScrollToItem((index - 1).coerceAtLeast(0))
+    // The six primary lists read as flat tabs with a short underline under the chosen one, matching the
+    // reference. They spread evenly when they fit; on narrow widths or large type they scroll sideways instead.
+    val items = remember { feeds.take(6) }
+    val selected = feeds.indexOf(reader.chosen)
+    val scroll = rememberScrollState()
+    SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
+        val natural = subcompose("measure") {
+            Row { items.forEach { Box(Modifier.padding(horizontal = 14.dp)) { Label(it.label, size = 16, weight = FontWeight.Bold, lines = 1) } } }
+        }.firstOrNull()?.measure(Constraints())?.width ?: 0
+        val fits = natural <= constraints.maxWidth
+        val placeable = subcompose("tabs") {
+            if (fits) Row(Modifier.fillMaxWidth()) {
+                items.forEachIndexed { i, feed ->
+                    FeedTab(feed.label, i == selected, Modifier.weight(1f)) { if (i != selected) reader.open(feed.path, false) }
+                }
+            } else Row(Modifier.fillMaxWidth().horizontalScroll(scroll)
+                .padding(horizontal = (Gutter - 14.dp).coerceAtLeast(0.dp))) {
+                items.forEachIndexed { i, feed ->
+                    FeedTab(feed.label, i == selected, scrolling = true) { if (i != selected) reader.open(feed.path, false) }
+                }
+            }
+        }.first().measure(constraints)
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
     }
-    LazyRow(Modifier.fillMaxWidth().padding(vertical = 4.dp), state, PaddingValues(horizontal = Gutter),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(feeds.take(6), key = { it.path }) { feed ->
-            val active = reader.chosen == feed
-            Chip(feed.label, active) { if (!active) reader.open(feed.path, false) }
-        }
-        item { Chip("More lists", menu = true, role = Role.Button) { directory = true } }
+}
+
+@Composable
+private fun FeedTab(label: String, active: Boolean, modifier: Modifier = Modifier, scrolling: Boolean = false, choose: () -> Unit) {
+    val tint by animateColorAsState(if (active) accent else muted, tween(160))
+    val bar by animateFloatAsState(if (active) 1f else 0f, tween(160))
+    Column(modifier
+        .selectable(active, role = Role.Tab, onClick = choose)
+        .heightIn(min = 48.dp)
+        .padding(horizontal = if (scrolling) 14.dp else 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center) {
+        Label(label, size = 16, color = tint, weight = if (active) FontWeight.Bold else FontWeight.Medium, lines = 1)
+        Spacer(Modifier.padding(top = 6.dp).width(20.dp).height(2.dp)
+            .graphicsLayer { alpha = bar }.background(accent, RoundedCornerShape(2.dp)))
     }
 }
 
@@ -226,9 +259,9 @@ private fun NextComment(reader: Reader, modifier: Modifier) {
     }
     AnimatedVisibility(useful, modifier, enter = fadeIn(Motion.quick()) + scaleIn(Motion.quick(), .7f),
         exit = fadeOut(Motion.quick()) + scaleOut(Motion.quick(), .7f)) {
-        Box(Modifier.size(52.dp).clip(CircleShape).background(ink).clickable(role = Role.Button) { reader.nextRoot() }
+        Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(accent).clickable(role = Role.Button) { reader.nextRoot() }
             .semantics { contentDescription = "Next top-level comment" }, contentAlignment = Alignment.Center) {
-            Symbol("Down", card, 24)
+            Symbol("Down", onAccent, 24)
         }
     }
 }
@@ -408,7 +441,7 @@ internal fun Quiet(text: String, modifier: Modifier = Modifier, color: Color = m
 /** An icon in the tray under a story, with its number. Without an action it only shows the number. */
 @Composable
 private fun TrayItem(symbol: String, description: String, modifier: Modifier, number: String = "", tint: Color = muted,
-                     filled: Boolean = false, action: (() -> Unit)?) {
+                     filled: Boolean = false, badge: String = "", action: (() -> Unit)?) {
     Row(modifier.height(38.dp).clip(RoundedCornerShape(12.dp))
         .then(if (action == null) Modifier else Modifier.clickable(role = Role.Button, onClick = action))
         .clearAndSetSemantics {
@@ -419,6 +452,8 @@ private fun TrayItem(symbol: String, description: String, modifier: Modifier, nu
         // At the largest text sizes four digits do not fit beside the next icon.
         val value = number.toIntOrNull()?.takeIf { it >= 1000 && LocalDensity.current.fontScale > 1.5f }
         if (number.isNotEmpty()) Label(if (value == null) number else "${value / 1000}.${value / 100 % 10}k", size = 13, color = tint, weight = FontWeight.Medium, lines = 1)
+        // New comments since the last visit, called out in the accent colour.
+        if (badge.isNotEmpty()) Label("+$badge", size = 12, color = accent, weight = FontWeight.Bold, lines = 1)
     }
 }
 
@@ -436,10 +471,13 @@ private fun Tray(row: JSONObject, reader: Reader, remove: (() -> Unit)?) {
     val comments = row.text("comments")
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         if (score.isNotEmpty() || vote != null) TrayItem("Vote", (when { vote == null -> "Score"; vote == signIn -> "Sign in to upvote"; voted -> "Unvote"; else -> "Upvote" }) +
-            if (score.isEmpty()) "" else ", $score points", Modifier.weight(1f), score, if (voted) up else muted, voted, vote)
+            if (score.isEmpty()) "" else ", $score points", Modifier.weight(1f), score, if (voted) up else muted, voted, action = vote)
         // A job post has no discussion. A bookmark does not keep the number.
-        if (comments.isNotBlank() || remove != null) TrayItem("Discussion", comments.replace('\u00a0', ' ').ifBlank { "Discussion" },
-            Modifier.weight(1f), if (comments.isBlank()) "" else count(comments).ifEmpty { "0" }) { reader.item(id) }
+        val fresh = reader.preferences?.newCount(row) ?: 0
+        if (comments.isNotBlank() || remove != null) TrayItem("Discussion",
+            comments.replace('\u00a0', ' ').ifBlank { "Discussion" } + if (fresh > 0) ", $fresh new" else "",
+            Modifier.weight(1f), if (comments.isBlank()) "" else count(comments).ifEmpty { "0" },
+            badge = if (fresh > 0) "$fresh" else "") { reader.item(id) }
         val saved = remove != null || id in reader.library.ids
         TrayItem("Saved", if (remove != null) "Remove bookmark" else if (saved) "Edit bookmark" else "Save", Modifier.weight(1f).held("Edit note and folders") { reader.save(row) },
             tint = if (saved) accent else muted, filled = saved, action = remove ?: { reader.keep(row) })
@@ -469,31 +507,31 @@ internal fun Story(row: JSONObject, reader: Reader, note: String = "", remove: (
             Row {
                 val linked = row.text("articleUrl").isNotBlank()
                 Column(Modifier.weight(1f).padding(start = Gutter, end = if (linked) 0.dp else Gutter)) {
+                    // Title first, as in the reference, with the source line kept compact beneath it.
+                    StoryTitle(row, reader, Modifier.padding(top = 12.dp))
                     val domain = row.text("domain")
-                    val rank = row.text("rank").trimEnd('.')
                     val author = row.text("submitter")
                     ExactTouch {
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            if (rank.isNotEmpty()) Label("$rank  ", size = 13, color = muted, weight = FontWeight.Bold)
-                            Quiet(domain.ifBlank { "Hacker News" }, Modifier.weight(1f, false), above = 10.dp,
+                        Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Quiet(domain.ifBlank { "Hacker News" }, Modifier.weight(1f, false),
                                 action = if (!domain.matches(Regex("[a-zA-Z0-9.-]{1,253}"))) null else ({ reader.open("/from?site=$domain") }))
                             if (author.isNotBlank()) {
                                 Label(" · ", Modifier.clearAndSetSemantics { }, 13, muted)
-                                Quiet(author, Modifier.widthIn(max = 120.dp), above = 10.dp) { reader.user(author) }
+                                Quiet(author, Modifier.widthIn(max = 120.dp)) { reader.user(author) }
                             }
                             val age = row.text("age")
                             if (age.isNotBlank()) Label(" · " + compactAge(age), Modifier.clearAndSetSemantics { contentDescription = age }, 13, muted, lines = 1)
                         }
                     }
-                    StoryTitle(row, reader, Modifier.padding(top = 1.dp))
                     if (reader.searching && row.text("excerpt").isNotBlank())
                         SearchMatch(row.text("excerpt"), reader.search.query, Modifier.padding(top = 4.dp), excerpt = true)
                     if (note.isNotEmpty()) Label(note, Modifier.padding(top = 4.dp), 14, muted, lines = 3)
                 }
-                // The touch target reaches past the visible button.
-                if (linked) Box(Modifier.width(64.dp).height(42.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { reader.article(row) }
-                    .semantics { contentDescription = "Open article" }.padding(top = 6.dp), Alignment.Center) {
-                    Box(Modifier.size(36.dp).background(surface, RoundedCornerShape(11.dp)), Alignment.Center) { Symbol("Website", accent, 18) }
+                // A plain external-link glyph beside the title, its touch target reaching past the visible icon.
+                if (linked) Box(Modifier.align(Alignment.Top).width(56.dp).heightIn(min = 48.dp)
+                    .clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { reader.article(row) }
+                    .semantics { contentDescription = "Open article" }.padding(top = 12.dp), Alignment.TopCenter) {
+                    Symbol("Website", accent, 20)
                 }
             }
             Tray(row, reader, remove)

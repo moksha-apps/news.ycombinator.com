@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -76,16 +77,20 @@ fun Tabs(reader: Reader) = Column(Modifier.fillMaxWidth().background(card)) {
         for ((title, target) in listOf("Home" to reader.home, "Search" to "@search", "Saved" to "@saved", "Me" to "@me")) {
             val chosen = reader.path == target
             val tint by animateColorAsState(if (chosen) accent else muted, Motion.quick())
-            val pill by animateFloatAsState(if (chosen) 1f else 0f, Motion.quick())
-            val glow = accent
-            Column(Modifier.heightIn(min = 64.dp).weight(1f).clip(RoundedCornerShape(18.dp))
-                .selectable(chosen, role = Role.Tab) { reader.tab(target) },
-                Arrangement.Center, Alignment.CenterHorizontally) {
-                Box(Modifier.size(56.dp, 28.dp).drawBehind {
-                    val width = size.width * (.6f + .4f * pill)
-                    drawRoundRect(glow, Offset((size.width - width) / 2, 0f), Size(width, size.height), CornerRadius(size.height / 2), alpha = .15f * pill)
-                }, Alignment.Center) { Symbol(title, tint) }
-                Label(when (title) { "Home" -> "Stories"; "Me" -> "You"; else -> title }, Modifier.padding(top = 3.dp), 12, tint, if (chosen) FontWeight.Bold else FontWeight.Medium)
+            val mark by animateFloatAsState(if (chosen) 1f else 0f, Motion.quick())
+            val line = accent
+            Box(Modifier.heightIn(min = 64.dp).weight(1f).clip(RoundedCornerShape(18.dp))
+                .selectable(chosen, role = Role.Tab) { reader.tab(target) }
+                // A short indicator sits on the top edge above the selected tab, matching the reference bottom bar.
+                .drawBehind {
+                    val width = 22.dp.toPx()
+                    drawLine(line, Offset((size.width - width) / 2, 0f), Offset((size.width + width) / 2, 0f),
+                        3.dp.toPx(), StrokeCap.Round, alpha = mark)
+                }, Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Symbol(if (title == "Home") "Stories" else title, tint)
+                    Label(when (title) { "Home" -> "Stories"; "Me" -> "You"; else -> title }, Modifier.padding(top = 3.dp), 12, tint, if (chosen) FontWeight.Bold else FontWeight.Medium)
+                }
             }
         }
     }

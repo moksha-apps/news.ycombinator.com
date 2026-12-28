@@ -166,6 +166,8 @@ private val shapes = mapOf(
     "Website" to "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
     "Reply" to "M9 6 4 11l5 5M4 11h10a6 6 0 0 1 6 6v2",
     "More" to "M5 12h.01M12 12h.01M19 12h.01",
+    "Menu" to "M4 7h16M4 12h16M4 17h16",
+    "Stories" to "M4 6h.01M9 6h11M4 12h.01M9 12h11M4 18h.01M9 18h11",
     "Settings" to "M6 4v7M6 17v3M12 4v1M12 11v9M18 4v9M18 19v1M6 17a3 3 0 1 0 0-6a3 3 0 0 0 0 6ZM12 11a3 3 0 1 0 0-6a3 3 0 0 0 0 6ZM18 19a3 3 0 1 0 0-6a3 3 0 0 0 0 6Z",
     "Folder" to "M3 6a1 1 0 0 1 1-1h5l2.5 3H20a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z",
     "Refresh" to "M20 12a8 8 0 1 1-2.3-5.7M20 3v4.5h-4.5",

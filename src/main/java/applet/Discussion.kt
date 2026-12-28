@@ -84,9 +84,8 @@ fun StoryTitle(row: JSONObject, reader: Reader, modifier: Modifier = Modifier) {
     else {
         val rules = reader.preferences
         val read = rules != null && rules.dim && rules.seen(row.text("id"))
-        Label(row.text("title"), modifier, 16, color = if (read) muted else ink, weight = FontWeight.Medium)
-        val added = rules?.newCount(row) ?: 0
-        if (added > 0) Label("+$added new comments", size = 13, color = accent)
+        // The title leads each row; the new-comment count now rides inline in the tray beneath it.
+        Label(row.text("title"), modifier, 17, color = if (read) muted else ink, weight = FontWeight.Medium)
     }
 }
 
@@ -190,7 +189,9 @@ fun Comment(row: JSONObject, reader: Reader) {
     val author = row.text("author")
     val depth = row.optInt("depth").coerceIn(0, 7)
     val id = row.text("id")
-    val rails = listOf(accent, Color(0xff4d78ff), Color(0xff1aa396), Color(0xffb8842a))
+    // Depth rails are drawn from the theme's own neutrals rather than fixed rainbow hues, so they read
+    // as quiet guides in every palette while still distinguishing adjacent nesting levels.
+    val rails = listOf(muted.copy(alpha = .42f), muted.copy(alpha = .26f), muted.copy(alpha = .34f), muted.copy(alpha = .20f))
     val inset = Gutter + (depth * 12).dp
     val closed = reader.collapsed.containsKey(id)
     val foldable = reader.route == "/item" && reader.threadFilter.term.isBlank()
