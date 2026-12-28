@@ -92,6 +92,7 @@ private fun Settings(reader: Reader, settings: Appearance) {
         }
     }
     reader.preferences?.let { ReadingPreferences(it, reader.library) }
+    ReaderChecks(reader, true)
     Group("Opening list") {
         for (feed in feeds) Entry(feed.title, chosen = feed.path == settings.openingList) {
             settings.openingList = feed.path
@@ -155,6 +156,7 @@ private fun Account(reader: Reader) {
             Triple("HN favorites", "Favorite", "favorites"), Triple("Upvoted", "Vote", "upvoted"), Triple("Hidden", "Hide", "hidden")))
             Entry(label, symbol = symbol, arrow = true) { reader.open("/$route?id=$name") }
     }
+    ReaderChecks(reader, false)
     Group("On this device") {
         if (name.isNotBlank()) DraftList(reader, name)
         Entry("Saved stories", symbol = "Saved", arrow = true) { reader.tab("@saved") }

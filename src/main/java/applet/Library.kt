@@ -249,7 +249,8 @@ class Library {
     }
 
     suspend fun save(story: JSONObject, previous: JSONObject?, note: String, folderIds: Set<String>,
-                     restore: JSONObject? = null, savedAt: Long? = restore?.getLong("savedAtMs")) = gate.withLock {
+                     restore: JSONObject? = null, savedAt: Long? = restore?.getLong("savedAtMs"),
+                     refreshAfter: Boolean = true) = gate.withLock {
         val id = story.getString("id")
         require(id.matches(Regex("[1-9][0-9]{0,19}")))
         val discussion = "https://news.ycombinator.com/item?id=" + id
@@ -273,7 +274,7 @@ class Library {
         request("PUT", "/bookmarks/" + id, body)
         ids = ids + id
         removed = null
-        refresh()
+        if (refreshAfter) refresh()
     }
 
     suspend fun undo() {

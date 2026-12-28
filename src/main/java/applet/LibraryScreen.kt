@@ -292,7 +292,10 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
             }
             else -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
                 .padding(start = Gutter, end = Gutter, top = 12.dp, bottom = 24.dp + end), Arrangement.spacedBy(20.dp)) {
-                if (loaded) LibraryFiles(library) { retry++ }
+                if (loaded) {
+                    ImportLists(reader)
+                    LibraryFiles(library) { retry++ }
+                }
                 NewFolder(if (folder == null) name else "", { name = it }) { change { library.folder(null, name.trim()); name = "" } }
                 if (!loaded) { if (error.isEmpty()) Group { Loading { repeat(3) { EntryBones() } } } }
                 else if (library.folders.isEmpty()) Empty("Folder", "No folders yet", "Folders keep saved stories together on this device.")

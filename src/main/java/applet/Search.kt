@@ -36,8 +36,11 @@ data class Search(val query: String = "", val type: String = "story", val sort: 
                   val period: String = "all", val page: Int = 0, val prefix: Boolean = true,
                   val start: Long = 0, val end: Long = 0, val size: Int = 20,
                   val body: Boolean = true, val usernames: Boolean = true, val typo: Boolean = true) {
-    val archiveKey by lazy {
-        "archive:" + JSONArray(listOf(query.trim(), type, sort, period, start, end, page, size, body, usernames, typo))
+    val archiveKey by lazy { requestKey() }
+    fun requestKey(visit: String? = null): String {
+        val args = JSONArray(listOf(query.trim(), type, sort, period, start, end, page, size, body, usernames, typo))
+        if (visit != null) args.put(visit)
+        return "archive:$args"
     }
     fun snapshot() = Bundle().apply {
         putString("query", query)
@@ -245,7 +248,7 @@ fun SearchPages(reader: Reader) {
 }
 
 
-private class SearchHistory(context: Context, owner: String) {
+internal class SearchHistory(context: Context, owner: String) {
     private val store = context.getSharedPreferences("archive-search", Context.MODE_PRIVATE)
     private val savedKey = "saved:$owner"
     private val recentKey = "recent:$owner"

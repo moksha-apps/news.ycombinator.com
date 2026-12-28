@@ -33,6 +33,8 @@ open class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val restored = savedInstanceState?.getBundle("reader")
         val settings = Appearance(getSharedPreferences("appearance", MODE_PRIVATE))
+        reader.activityChecks = ActivityChecks(reader, applicationContext)
+        reader.siteLists = SiteLists(reader, getSharedPreferences("site-lists", MODE_PRIVATE))
         reader.preferences = Reading(getSharedPreferences("reading", MODE_PRIVATE))
         reader.browse = { link ->
             val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link)).addCategory(Intent.CATEGORY_BROWSABLE)
@@ -127,12 +129,15 @@ open class MainActivity : ComponentActivity() {
                         else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                     search.visibility = if (searching) View.VISIBLE else View.INVISIBLE
                 }
-                reader.surface = { searching ->
-                    if (searching && search.childCount == 0) {
+                reader.mountArchive = {
+                    if (search.childCount == 0) {
                         opened.mount("search", search, screen(true).also { results = it }, background) {
                             if (reader.searching) reader.failure = "Couldn’t read search results"
                         }
                     }
+                }
+                reader.surface = { searching ->
+                    if (searching) reader.mountArchive()
                     reader.raise(searching)
                 }
                 root.removeView(startupSettings)

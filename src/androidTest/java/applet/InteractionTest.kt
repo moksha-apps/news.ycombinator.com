@@ -873,4 +873,12 @@ class InteractionTest {
         rows.first().put("tooLong", true)
         check(replyCandidate(rows, "one", "Some text") == null)
     }
+
+    @Test fun activityGroupsOnlyDirectRepliesToTheCurrentReader() {
+        fun row(id: String, parent: String, author: String) = JSONObject().put("id", id)
+            .put("author", author).put("parent", parent)
+        val rows = listOf(row("4", "3", "someone"), row("3", "1", "another"), row("1", "0", "self"), row("2", "1", "self"))
+        check(directReplies(rows, "self").single().second.text("id") == "3")
+        check(directReplies(rows, "other").isEmpty())
+    }
 }

@@ -115,6 +115,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         generation++
         account = ""
         actions.invalidate()
+        siteLists?.revoke()
+        activityChecks?.revoke()
         form = null
         if (route in listOf("/hidden", "/upvoted")) {
             rows = null
@@ -123,6 +125,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         }
     }
     val library = Library()
+    internal var mountArchive: suspend () -> Unit = {}
+    internal var activityChecks: ActivityChecks? = null
+    internal var siteLists: SiteLists? = null
     internal var preferences: Reading? = null
     internal var browse: (String) -> Unit = {}
     private var firstTextPost = false
@@ -518,6 +523,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                                         recent.clear()
                                         known = name
                                         account = name
+                                        siteLists?.onLaunch(name)
+                                        activityChecks?.schedule(name)
                                         actions.recover()
                                     }
                                     return@collect

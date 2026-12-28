@@ -1,3 +1,4 @@
+import { loadLibrary } from "./library.ts";
 import { loadArchive } from "./archive.ts";
 import { readBatch, feed, type PageRuntime } from "@nirvanacp/moksha/page";
 import { ORIGIN, SEARCH_ORIGIN } from "../model.ts";
@@ -9,6 +10,7 @@ import { startSearch } from "./search.ts";
  * Read fresh rows for each account, including on cold start.
  */
 export const feedReaders = {
+  library_source: feed({ keyed: true, load: loadLibrary }),
   [FEEDS.front]: feed({ keyed: true }),
   [FEEDS.stories]: feed({ keyed: true }),
   [FEEDS.comments]: feed({ keyed: true }),

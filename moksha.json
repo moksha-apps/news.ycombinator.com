@@ -67,6 +67,9 @@
     "submit_form": {
       "context": "primary"
     },
+    "library_source": {
+      "context": "primary"
+    },
     "search_hits": {
       "context": "search"
     },

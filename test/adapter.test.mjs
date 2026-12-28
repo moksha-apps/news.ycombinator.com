@@ -463,3 +463,21 @@ test("poll options retain their own vote identities", () => {
   assert.deepEqual(result.poll.map(({ id, text, score, canVote }) => [id, text, score, canVote]),
     [["201", "First", "7 points", true], ["202", "Second", "", false]]);
 });
+
+import { libraryPath, libraryRows } from "../src/page/library.ts";
+test("local import requires the current account and excludes page controls", () => {
+  for (const path of ["https://example.org/favorites?id=alice", "/upvoted?id=alice", "/favorites?id=bob",
+    "/favorites?id=alice&id=bob", "/favorites?id=alice&auth=unused"]) {
+    assert.throws(() => libraryPath(path, "alice", "favorites"));
+  }
+  assert.equal(libraryPath("favorites?id=alice&p=2", "alice", "favorites").searchParams.get("p"), "2");
+  const doc = parse(feedPage(), "https://news.ycombinator.com/favorites?id=alice");
+  doc.querySelector("a.morelink")?.remove();
+  const rows = libraryRows(doc, "alice", "favorites");
+  assert.ok(rows.length > 1);
+  assert.equal(rows[0].value.expected, rows.length - 1);
+  assert.doesNotMatch(JSON.stringify(rows), /canVote|auth=|canHide/);
+  assert.throws(() => libraryRows(doc, "bob", "upvoted"));
+  doc.querySelector("#me").remove();
+  assert.throws(() => libraryRows(doc, "alice", "favorites"));
+});
