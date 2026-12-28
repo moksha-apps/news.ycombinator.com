@@ -37,15 +37,15 @@ internal class Stage(context: Context) : FrameLayout(context) {
         finish()
         val pulled = pull
         pull = 0f
-        if (width == 0 || height == 0 || showing.width == 0 || showing.height == 0) return
-        val picture = try { picture(showing, 1f) } catch (_: OutOfMemoryError) { forget(); live.translationX = 0f; return }
+        if (width == 0 || height == 0 || showing.width == 0 || showing.height == 0) return rest()
+        val picture = try { picture(showing, 1f) } catch (_: OutOfMemoryError) { return forget() }
         when (move) {
             PageMove.FORWARD -> {
                 trail.addLast(shrink(picture))
                 if (trail.size > 6) trail.removeFirst()
             }
             PageMove.BACK -> trail.removeLastOrNull()
-            PageMove.SWAP -> forget()
+            PageMove.SWAP -> trail.clear()
         }
         beneath.visibility = GONE
         if (!ValueAnimator.areAnimatorsEnabled()) { live.translationX = 0f; return }
@@ -85,7 +85,8 @@ internal class Stage(context: Context) : FrameLayout(context) {
     fun pull(progress: Float): Boolean {
         val page = trail.lastOrNull() ?: return false
         if (!ValueAnimator.areAnimatorsEnabled()) return false
-        if (pull == 0f) {
+        // A new gesture may start while the last one still settles.
+        if (pull == 0f || running != null) {
             finish()
             beneath.background = android.graphics.drawable.BitmapDrawable(resources, page).apply { isFilterBitmap = true }
             beneath.visibility = VISIBLE
@@ -117,10 +118,12 @@ internal class Stage(context: Context) : FrameLayout(context) {
         animator.start()
     }
 
-    /** Drops the pictures of earlier pages, which may belong to another account. */
+    /** Drops every picture at once, also in the middle of a turn or a gesture. They may belong to another account. */
     fun forget() {
         trail.clear()
-        if (pull == 0f) beneath.background = null
+        finish()
+        pull = 0f
+        rest()
     }
 
     private fun finish() {

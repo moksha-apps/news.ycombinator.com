@@ -65,7 +65,7 @@ private fun ColumnScope.Settings(reader: Reader, settings: Appearance, body: Mod
     val checks = reader.activityChecks
     val owner = reader.account
     val activity = LocalContext.current as? Activity
-    var choice by remember { mutableStateOf<Choice?>(null) }
+    var choice by remember(owner) { mutableStateOf<Choice?>(null) }
     LaunchedEffect(owner) { people.read() }
     val size = savedSize(reader)
     Rows("Settings", reader, body, end) {
@@ -118,8 +118,10 @@ private fun ColumnScope.Settings(reader: Reader, settings: Appearance, body: Mod
                 Entry("About", arrow = true) { reader.open("@settings/about") }
             }
             if (owner.isNotEmpty()) Entry("Sign out", symbol = "Exit", tint = danger) {
-                reader.asking = Question("Sign out of $owner?", "Saved stories, categories and drafts stay on this phone.", "Sign out", harmful = true) {
-                    reader.actions.confirm(Decision("Sign out", "signOut", "session", org.json.JSONObject(), owner))
+                reader.asking = Question("Sign out of $owner?", "Saved stories, categories and drafts stay on this phone.", "Sign out", harmful = true, owner = owner) {
+                    val choice = Decision("Sign out", "signOut", "session", org.json.JSONObject(), owner)
+                    if (reader.actions.busy || reader.actions.review != null) reader.say("Check the last action first.")
+                    else { reader.actions.decision = choice; reader.actions.confirm(choice) }
                 }
             }
         }

@@ -1,5 +1,6 @@
 package applet
 
+import android.animation.ValueAnimator
 import android.os.Bundle
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.ScrollState
@@ -37,7 +38,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     var turn: (PageMove) -> Unit = {}
     private fun move(move: PageMove) {
         if (website != null) return
-        if (path.startsWith("@") && !searching || route in listOf("/hidden", "/upvoted", "/submit")) picturedOwn = true
+        // Search shows recent and saved searches.
+        if (path.startsWith("@") || route in listOf("/hidden", "/upvoted", "/submit")) picturedOwn = true
         turn(move)
     }
     /** A picture kept for the back gesture shows a page that belongs to the account. */
@@ -309,16 +311,23 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     var focusSearch by mutableIntStateOf(0)
         private set
 
+    /** Scrolls the page to a row, or jumps there when animations are off on the phone. */
+    private fun glide(target: Int) {
+        val scope = active
+        if (scope == null || !ValueAnimator.areAnimatorsEnabled()) scroll.requestScrollToItem(target)
+        // The session scope has no frame clock, which an animation needs.
+        else scope.launch(AndroidUiDispatcher.Main) { scroll.animateScrollToItem(target) }
+    }
+
     fun tab(destination: String) {
         if (destination == path && !pushed) {
             when (destination) {
                 "@search" -> when {
                     search.idle || typing -> focusSearch++
                     scroll.firstVisibleItemIndex == 0 -> { typing = false; searchFor(searchDefault) }
-                    else -> active?.launch(AndroidUiDispatcher.Main) { scroll.animateScrollToItem(0) }
+                    else -> glide(0)
                 }
-                // The session scope has no frame clock, which an animation needs.
-                else -> active?.launch(AndroidUiDispatcher.Main) { scroll.animateScrollToItem(0) }
+                else -> glide(0)
             }
             return
         }
@@ -749,10 +758,14 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         more = ""
     }
 
-    /** True while Back would turn to the page before this one, so a gesture may show it. */
-    val canPeel get() = website == null && actions.decision == null && storyMenu == null && !options && !(threadFilter.open && route == "/item") &&
-        shelf.ticked == null && unsaved == null &&
-        (reading || searching && pages.isNotEmpty() || pushed)
+    /** True while [back] would turn to the page before this one, so a gesture may show it. The order is the same. */
+    val canPeel get() = when {
+        website != null || welcoming || actions.decision != null || storyMenu != null || shelf.ticked != null || options || unsaved != null -> false
+        threadFilter.open && route == "/item" && !threadFilter.jobs -> false
+        reading -> true
+        searching && typing -> false
+        else -> searching && pages.isNotEmpty() || pushed
+    }
 
     fun back(): Boolean {
         val showing = website
@@ -1221,10 +1234,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (index < 0) return false
         pointed = id
         val target = index + rowsStart
-        val scope = active
-        val near = kotlin.math.abs(target - scroll.firstVisibleItemIndex) < 40
-        if (scope == null || !near) scroll.requestScrollToItem(target)
-        else scope.launch(AndroidUiDispatcher.Main) { scroll.animateScrollToItem(target) }
+        if (kotlin.math.abs(target - scroll.firstVisibleItemIndex) < 40) glide(target) else scroll.requestScrollToItem(target)
         return true
     }
 

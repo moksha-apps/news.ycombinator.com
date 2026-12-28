@@ -108,7 +108,10 @@ open class MainActivity : ComponentActivity() {
             }
             override fun handleOnBackCancelled() = root.release()
             override fun handleOnBackPressed() {
-                if (closing || reader.back()) return
+                val stays = closing || reader.back()
+                // Back may have closed a menu or the keyboard, so nothing took over the page the gesture moved.
+                root.release()
+                if (stays) return
                 closing = true
                 scope.launch {
                     val progress = launch {
