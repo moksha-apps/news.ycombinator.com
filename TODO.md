@@ -16,7 +16,9 @@
 - [x] ✅ Underline the selected tab among Top, New, Best, Ask, Show and Jobs. When the tabs overflow, request a scroll to the active tab on selection or resize.
 - [x] ✅ Read story metadata by item ID and follow the site's More link.
 - [x] ✅ Swipe between the six main lists without voting or saving a row.
-- [ ] Verify New page order and 30-item boundaries. Check job details and unavailable actions on Jobs.
+- [ ] Verify New page order and 30-item boundaries.
+- [x] ✅ On the [Samsung Dev build](#samsung-dev-check), Jobs loaded live hiring rows. Tapping the second title opened its discussion with Read and Comments. Read opened the corresponding external job page.
+- [ ] Check the job details against the original listing, verify where Comments leads and confirm that Jobs omits unavailable actions.
 - [x] ✅ Show the title above the source, author and age when available. Show the number of new comments beside the discussion count. Open the discussion from the row and the article from its own button.
 - [x] ✅ Offer Show guidelines, monthly hiring, domain lists and earlier discussions.
 - [x] ✅ Offer Save, copy and share for the appropriate item or link. Show upvote, unvote, hide or flag only where the site offers the action.
@@ -30,7 +32,9 @@
 - [x] ✅ On Dev build `7180a0a`, Reader opened an outside HTTPS article and A+ enlarged the text. Back restored the original page, then Top.
 - [ ] Check unreadable articles and browser handoff when shared GeckoView cannot open an isolated link.
 - [x] ✅ Keep a one-line source title while scrolling down an outside page in WebView. Restore the details on a reverse drag or at the top.
-- [ ] Verify the compact header on a device. Closing an article should return to comments when opened from a discussion and to the list when opened from a list.
+- [x] ✅ On the Samsung phone, the external job page had an `AppletSheet` header that measured 1080 × 180 px before scrolling, 1080 × 127 px after scrolling down and 1080 × 180 px after a reverse swipe. Tapping the expanded header restored the original discussion.
+- [x] ✅ In a separate check, Android Back returned from the job page to the discussion. A second Back restored Jobs with the visible rows in their original positions.
+- [x] ✅ The external link icon on the same Jobs row opened the same page directly. Pressing Back once restored Jobs without shifting the visible rows.
 - [x] ✅ Show the PDF filename and linked page number when available. Offer browser handoff for PDF downloads.
 - [ ] Check PDF handoff and cancellation with and without a viewer. Verify that returning restores the original discussion and vote target.
 
