@@ -1,0 +1,125 @@
+package applet
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.*
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.time.temporal.WeekFields
+import java.util.Locale
+
+// Every list the site keeps, under names that say what they are.
+
+internal class Place(val path: String, val symbol: String, val title: String, val detail: String = "",
+                     val heading: String = title, val sub: String = "")
+
+internal val places = listOf(
+    Place("/front", "Calendar", "Front page by day", "What was on the front page on any date", "Front page"),
+    Place("/active", "Active", "Active", "Most discussed right now", sub = "Most discussed right now"),
+    Place("/highlights", "Highlight", "Highlights", "Notable comments picked by the site", sub = "Picked by the site"),
+    Place("/pool", "Refresh", "Second chance pool", "Good stories given another go", sub = "Chosen by moderators and readers"),
+    Place("/shownew", "News", "Show HN, newest", "Everything, not just what rose"),
+    Place("/asknew", "Help", "Ask HN, newest"),
+    Place("/newcomments", "Discussion", "New comments", sub = "Everything, as it’s posted"),
+    Place("/bestcomments", "Favorite", "Best comments", sub = "Most upvoted lately"),
+    Place("/noobstories", "Me", "Stories from new accounts", heading = "From new accounts", sub = "Accounts under two weeks old"),
+    Place("/noobcomments", "Chat", "Comments from new accounts"),
+    Place("/classic", "Clock", "Classic", "Ranked by early members’ votes", sub = "Ranked by early members’ votes"),
+    Place("/submitted?id=whoishiring", "Job", "Who is hiring?", "The monthly thread, made searchable", sub = "Choose a month"),
+    Place("/launches", "Flag", "Launches", "Launch HN posts", sub = "Launch HN posts"),
+    Place("/leaders", "Leader", "Leaders", "Most points"),
+    Place("/topcolors", "Palette", "Top colours", "Colours people chose for the bar", sub = "The bar colour people picked"),
+)
+internal val extraLists = places.associate { it.path to it.heading }
+internal val commentLists = listOf("/newcomments", "/threads", "/bestcomments", "/noobcomments", "/highlights")
+internal fun placeOf(path: String) = places.firstOrNull { it.path == path || it.path == path.substringBefore('?') }
+
+@Composable
+internal fun MoreLists(reader: Reader, end: Dp) = LazyColumn(Modifier.fillMaxSize().background(page), contentPadding = PaddingValues(bottom = end)) {
+    items(places) { place ->
+        Entry(place.title, place.detail, arrow = true, lead = {
+            Box(Modifier.size(42.dp).background(surface, Corner), Alignment.Center) { Symbol(place.symbol, accent, 20) }
+        }) { reader.open(place.path) }
+    }
+}
+
+// ---- Front page by day ----------------------------------------------------
+
+private val firstDay = LocalDate.of(2006, 10, 9)
+internal fun dayOf(path: String): LocalDate = path.substringAfter("day=", "").take(10)
+    .let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now().minusDays(1)
+internal fun longDay(day: LocalDate): String = day.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.UK))
+
+@Composable
+internal fun DayBar(reader: Reader) {
+    val day = dayOf(reader.path)
+    var choosing by remember { mutableStateOf(false) }
+    fun show(next: LocalDate) = reader.replace("/front?day=$next")
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        IconAction("Previous", "Day before", enabled = day > firstDay) { show(day.minusDays(1)) }
+        Action(day.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.UK)), tone = Tone.PLAIN, symbol = "Calendar", small = true) { choosing = true }
+        IconAction("Next", "Day after", enabled = day < LocalDate.now()) { show(day.plusDays(1)) }
+    }
+    Divider()
+    Sheet(day.takeIf { choosing }, { choosing = false }) { from ->
+        var picked by remember { mutableStateOf(from) }
+        var month by remember { mutableStateOf(YearMonth.from(from)) }
+        val first = YearMonth.from(firstDay)
+        val last = YearMonth.now()
+        SheetTitle("Go to a day")
+        Month(month, picked) { picked = it }
+        Column(Modifier.padding(horizontal = Gutter)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action("Month before", Modifier.weight(1f), small = true, enabled = month > first) { month = month.minusMonths(1) }
+                Action(if (month < last) "Month after" else "Year before", Modifier.weight(1f), small = true, enabled = month > first) {
+                    month = if (month < last) month.plusMonths(1) else month.minusYears(1).coerceAtLeast(first)
+                }
+            }
+            if (month < last) Action("Year before", Modifier.padding(top = 8.dp).fillMaxWidth(), small = true, enabled = month > first) {
+                month = month.minusYears(1).coerceAtLeast(first)
+            }
+            Action("Show this day", Modifier.padding(top = 12.dp).fillMaxWidth(), Tone.MAIN) { choosing = false; show(picked) }
+        }
+    }
+}
+
+@Composable
+private fun Month(month: YearMonth, picked: LocalDate, pick: (LocalDate) -> Unit) {
+    val start = WeekFields.of(Locale.getDefault()).firstDayOfWeek
+    val lead = (month.atDay(1).dayOfWeek.value - start.value + 7) % 7
+    val today = LocalDate.now()
+    Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
+        Label(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")), 16f, Modifier.padding(start = 6.dp, bottom = 6.dp), weight = FontWeight.Bold)
+        Row { for (day in 0..6) Label(start.plus(day.toLong()).getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()), 12f,
+            Modifier.weight(1f).clearAndSetSemantics { }, muted, align = TextAlign.Center, mono = true) }
+        // Six weeks every time, so another month never moves the buttons below.
+        for (week in 0..5) Row {
+            for (place in 0..6) {
+                val number = week * 7 + place - lead + 1
+                val day = if (number in 1..month.lengthOfMonth()) month.atDay(number) else null
+                val open = day != null && day in firstDay..today
+                val chosen = day == picked
+                Box(Modifier.weight(1f).height(44.dp).padding(2.dp).clip(Corner)
+                    .background(if (chosen) accent else card)
+                    .then(if (day == today && !chosen) Modifier.border(1.dp, edge, Corner) else Modifier)
+                    .then(if (!open) Modifier else Modifier.selectable(chosen, role = Role.RadioButton) { pick(day) }
+                        .semantics { contentDescription = longDay(day) }), Alignment.Center) {
+                    if (day != null) Label("$number", 15f, Modifier.clearAndSetSemantics { },
+                        if (chosen) onAccent else if (open) ink else muted.copy(alpha = .5f), if (chosen) FontWeight.Bold else FontWeight.Normal)
+                }
+            }
+        }
+    }
+}

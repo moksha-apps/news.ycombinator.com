@@ -31,38 +31,6 @@ internal fun SitePreferences(reader: Reader) {
 }
 
 @Composable
-internal fun SiteInterruption(reader: Reader) {
-    val notice = reader.siteNotice ?: return
-    val pause = notice.text("kind") == "break"
-    val until = notice.optLong("until")
-    val context = LocalContext.current
-    var waiting by remember(until) { mutableStateOf(until > System.currentTimeMillis()) }
-    LaunchedEffect(until) {
-        if (waiting) delay((until - System.currentTimeMillis()).coerceAtLeast(0))
-        waiting = false
-    }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Gutter), Arrangement.spacedBy(16.dp)) {
-        Spacer(Modifier.height(36.dp))
-        Heading(when {
-            pause -> "Get back to work"
-            notice.text("kind") == "rate" -> "Slow down"
-            else -> "This item was flagged"
-        })
-        Label(when {
-            waiting -> "Check again at " + DateFormat.getTimeFormat(context).format(Date(until)) + "."
-            pause -> "Hacker News has paused reading for this visit."
-            notice.text("kind") == "rate" -> "Hacker News is limiting requests. Give it a moment before trying again."
-            else -> "Hacker News has restricted this item."
-        })
-        val name = reader.account
-        if (pause && name.isNotEmpty()) Action("Change time limit") { reader.site("/user?id=$name") }
-        if (!waiting) Action("Check again", tone = Tone.MAIN) { reader.refresh() }
-        Action("View site notice") { reader.site() }
-        if (!pause) Action("Back") { if (!reader.back()) reader.tab("@me") }
-    }
-}
-
-@Composable
 internal fun AppletStorage(reader: Reader) {
     var confirm by remember { mutableStateOf(false) }
     var cleared by remember { mutableStateOf(false) }
@@ -91,7 +59,7 @@ internal fun About(reader: Reader) {
     }
     Group("About Hacker News") {
         Entry("Check for updates", "Version $version · View releases", arrow = true) {
-            reader.browse("https://github.com/moksha-apps/news.ycombinator.com/releases")
+            reader.browse(releases)
         }
         Entry("Guidelines", symbol = "Guide", arrow = true) { reader.open("/newsguidelines.html") }
         Entry("FAQ", symbol = "Help", arrow = true) { reader.open("/newsfaq.html") }
@@ -105,3 +73,5 @@ internal fun About(reader: Reader) {
         Entry("Original page", symbol = "Website", arrow = true) { reader.site("/") }
     }
 }
+
+internal const val releases = "https://github.com/moksha-apps/news.ycombinator.com/releases"

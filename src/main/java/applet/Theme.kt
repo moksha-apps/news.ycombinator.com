@@ -35,7 +35,9 @@ internal val Mono = FontFamily(Font(R.font.ibm_plex_mono, FontWeight.Normal))
 /** The page is [paper]. Bars and sheets are [card]. Strips and tiles are [surface], placeholders are [fog]. */
 class Palette(val dark: Boolean, canvas: Long, background: Long, chip: Long,
               text: Long, meta: Long, border: Long, highlight: Long, vote: Long = highlight,
-              placeholder: Long = chip, warning: Long = highlight, eyebrow: Long = meta, mark: Long? = null) {
+              placeholder: Long = chip, warning: Long = highlight, eyebrow: Long = meta, mark: Long? = null, sheet: Long = background) {
+    /** Under everything that scrolls. */
+    val page = Color(sheet)
     val paper = Color(canvas)
     val card = Color(background)
     val surface = Color(chip)
@@ -57,10 +59,13 @@ class Palette(val dark: Boolean, canvas: Long, background: Long, chip: Long,
     val message = if (dark) Color(0xfff3f3f1) else Color(0xff22100c)
     val onMessage = if (dark) Color(0xff1b1b1d) else Color(0xfff7f1e6)
     val messageAction = if (dark) Color(0xff8f3500) else Color(0xffecc6a0)
+    /** Behind the one comment that a link, a jump or a search points at. */
+    val marked = surface.copy(alpha = .6f)
     val newcomer = if (dark) Color(0xff8fc98f) else Color(0xff3c7a3c)
 }
 
 internal val palettes = staticCompositionLocalOf { Palette(false, 0xffffffff, 0xfffbf7ef, 0xfff7f1e6, 0xff1e1419, 0xff65585e, 0x1f3c1828, 0xff5e1a14) }
+internal val page: Color @Composable get() = palettes.current.page
 internal val paper: Color @Composable get() = palettes.current.paper
 internal val card: Color @Composable get() = palettes.current.card
 internal val surface: Color @Composable get() = palettes.current.surface
@@ -91,13 +96,18 @@ internal object Motion {
     val ease = CubicBezierEasing(.2f, 0f, 0f, 1f)
     val leave = CubicBezierEasing(.4f, 0f, 1f, 1f)
 
+    // For the views outside Compose, in milliseconds.
+    const val QUICK = 180
+    const val PAGE = 300
+    const val PAGE_OUT = 240
+
     fun <T> press(): TweenSpec<T> = tween(90, easing = ease)
     fun <T> release(): TweenSpec<T> = tween(180, easing = ease)
     /** A colour, a count, a mark: any small change of state. */
-    fun <T> quick(): TweenSpec<T> = tween(180, easing = ease)
+    fun <T> quick(): TweenSpec<T> = tween(QUICK, easing = ease)
     fun <T> quickOut(): TweenSpec<T> = tween(130, easing = leave)
-    fun <T> page(): TweenSpec<T> = tween(300, easing = ease)
-    fun <T> pageOut(): TweenSpec<T> = tween(240, easing = ease)
+    fun <T> page(): TweenSpec<T> = tween(PAGE, easing = ease)
+    fun <T> pageOut(): TweenSpec<T> = tween(PAGE_OUT, easing = ease)
     fun <T> sheet(): TweenSpec<T> = tween(300, easing = ease)
     fun <T> sheetOut(): TweenSpec<T> = tween(200, easing = leave)
     /** Where a finger let go. It keeps the finger's speed and never overshoots. */

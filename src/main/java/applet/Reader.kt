@@ -42,7 +42,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     // What a page showed when the person left it, so Back has it at once. It lives in memory only, for this
     // account, without vote, reply or moderation controls. The live page replaces it.
     private class Kept(val path: String, val owner: String, val saved: Long, val rows: List<JSONObject>, val detail: JSONObject?,
-                       val results: JSONObject?, val more: String, val parts: Int, val collapsed: Map<String, Boolean>)
+                       val results: JSONObject?, val more: String, val parts: Int, val collapsed: Map<String, Boolean>,
+                       val older: List<JSONObject>, val tail: String)
     private class Destination(val path: String, val readerOffset: Int, var kept: Kept? = null)
     private var returning: Kept? = null
     /** The kept page on screen, until live rows replace it. */
@@ -54,7 +55,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         // Repeated visits to a page that never became live must not make it look newer.
         val saved = android.os.SystemClock.elapsedRealtime() - (previewAge ?: 0)
         return Kept(path, known, saved, source.map(::previewRow), detail?.let(::previewRow),
-            results, more, parts, collapsed.toMap())
+            results, more, parts, collapsed.toMap(), older, tail)
     }
 
     private fun restoreKept(): Boolean {
@@ -63,6 +64,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         val age = android.os.SystemClock.elapsedRealtime() - kept.saved
         if (kept.path != path || age !in 0L..900_000L || known != kept.owner) return false
         currentRows = kept.rows
+        older = kept.older
+        tail = kept.tail
         detail = kept.detail
         more = kept.more
         parts = kept.parts
@@ -75,9 +78,62 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     private fun forgetKept() {
         returning = null
+        lists.clear()
+        forgetPages()
         for (index in history.indices) history[index].kept = null
         pages.forEach { it.kept = null }
     }
+
+    /** The main lists as they were left, for a swipe back to them. */
+    private val lists = mutableMapOf<String, Kept>()
+    internal fun peek(path: String): List<JSONObject>? = lists[path]?.rows ?: recent[path]?.stories
+    /** Drops the pictures of earlier pages that a back gesture would show. */
+    var forgetPages: () -> Unit = {}
+
+    /** A long list grows in place. [tail] is the page of it that the site shows now, and [older] came before that. */
+    private var older: List<JSONObject> = emptyList()
+    private var tail = "/"
+    val listPage get() = Regex("[?&]p=(\\d+)").find(tail)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+    var extending by mutableStateOf(false)
+        private set
+    fun extend() {
+        if (extending || refreshing || more.isEmpty() || previewAge != null || actions.busy || inWebsite) return
+        val shown = rows ?: return
+        extending = true
+        older = shown.map { row -> JSONObject(row.toString()).put("earlier", true) }
+        tail = more
+        more = ""
+        watch?.cancel()
+        failure = ""
+        load(true)
+    }
+    /** Brings the site back to the list after an action on another page. What is on screen stays. */
+    internal fun reload() {
+        if (!path.startsWith("@") && !inWebsite) active?.launch {
+            try { session.loadPath("primary", tail) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { recordFailure(error) }
+        }
+    }
+
+    /** What just happened, with one step such as Undo. */
+    class Said(val text: String, val offer: String, val act: () -> Unit)
+    var said by mutableStateOf<Said?>(null)
+    fun say(text: String, offer: String = "", act: () -> Unit = {}) { said = Said(text, offer, act) }
+    var asking by mutableStateOf<Question?>(null)
+    /** What the person wanted to do when it turned out to need an account. */
+    var needs by mutableStateOf("")
+    var sharing by mutableStateOf<JSONObject?>(null)
+    /** How many stories a refresh brought, for a moment after it. */
+    var arrivals by mutableStateOf<Int?>(null)
+    private var before: Set<String> = emptySet()
+    /** When the list on screen was read, on the phone's clock. */
+    var readAt = 0L
+        private set
+    /** The site ended a session that this visit had. */
+    var lapsed by mutableStateOf(false)
+        private set
+    private var signingIn = false
 
     /** The last account this process saw. An unverified moment between two pages does not change it. */
     private var known = ""
@@ -133,8 +189,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private var firstTextPost = false
     var storyMenu by mutableStateOf<JSONObject?>(null)
     var editing by mutableStateOf<JSONObject?>(null)
-    /** The story saved a moment ago, while its note and folder are still on offer. */
-    var kept by mutableStateOf<JSONObject?>(null)
     /** Saves at once. A story that is already saved opens its bookmark instead. */
     fun keep(story: JSONObject) {
         if (preferences?.prompt == true || story.text("id") in library.ids) return save(story)
@@ -143,11 +197,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             try {
                 library.load()
                 if (story.text("id") !in library.ids) library.save(story, null, "", defaultFolders())
-                kept = story
+                say("Saved", "Add to category") { save(story) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                notice = "Couldn’t save this story. Try again."
+                say("Couldn’t save this story. Try again.")
             }
         }
     }
@@ -156,7 +210,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     fun save(story: JSONObject) {
         storyMenu = null
-        kept = null
+        said = null
         editing = story
         open("@save")
     }
@@ -239,19 +293,24 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     internal fun displayedRows(source: List<JSONObject>): List<JSONObject> {
         val entries = if (route == "/item") threadFilter.apply(source, collapsed) else source
         val rules = preferences ?: return entries
-        if (route in setOf("/hidden", "/upvoted", "/submitted", "/favorites", "/threads")) return entries
-        return entries.filter(rules::accepts)
+        if (route == "/hidden") return entries.filter { actions.hidden(it.text("id")) != false }
+        if (route in setOf("/upvoted", "/submitted", "/favorites", "/threads")) return entries
+        return entries.filter { rules.accepts(it) && actions.hidden(it.text("id")) != true }
     }
 
     var parts by mutableIntStateOf(1)
     var partsLoaded by mutableIntStateOf(0)
     val collapsed = mutableStateMapOf<String, Boolean>()
     private val positions = linkedMapOf<String, LazyListState>()
-    val scroll get() = if (searching) searchPosition else positions.getOrPut(path) {
+    val scroll get() = if (searching) searchPosition else placeIn(path)
+    internal fun placeIn(path: String) = positions.getOrPut(path) {
         if (positions.size >= 24) positions.remove(positions.keys.first())
         LazyListState()
     }
     var options by mutableStateOf(false)
+    var ordering by mutableStateOf(false)
+    /** The comment whose menu is open. */
+    var commentMenu by mutableStateOf<JSONObject?>(null)
     var previewAge by mutableStateOf<Long?>(null)
         private set
     var openingStory by mutableStateOf<JSONObject?>(null)
@@ -291,6 +350,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         get() = currentRows
         set(value) {
             currentRows = value
+            if (value != null) {
+                readAt = System.currentTimeMillis()
+                if (refreshRead && refreshing && before.isNotEmpty()) arrivals = value.count { it.text("id") !in before }
+            }
             displayed = null
             previewAge = null
             cachedRows = false
@@ -307,6 +370,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     var offerReload by mutableStateOf(false)
         private set
     private var refreshRead = false
+    /** The last failure came from the shape of the page, not from the connection. */
+    var unreadable by mutableStateOf(false)
+        private set
+    /** Replies nobody has looked at yet, counted by the checks the person turned on. */
+    val newReplies get() = activityChecks?.notices?.count { it.reply } ?: 0
     var accountUnavailable by mutableStateOf(false)
         private set
     internal var siteNotice by mutableStateOf<JSONObject?>(null)
@@ -512,6 +580,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                             if (!validUser(name)) {
                                 revoke()
                                 if (signedOut) {
+                                    if (known.isNotEmpty() && !actions.leaving) lapsed = true
                                     known = ""
                                     actions.signedOutObserved()
                                 }
@@ -537,6 +606,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                                         recent.clear()
                                         known = name
                                         account = name
+                                        lapsed = false
+                                        if (signingIn) say("Signed in as $name")
+                                        signingIn = false
                                         siteLists?.onLaunch(name)
                                         activityChecks?.schedule(name)
                                         actions.recover()
@@ -584,6 +656,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         more = ""
     }
 
+    /** True while Back would turn to the page before this one, so a gesture may show it. */
+    val canPeel get() = website == null && actions.decision == null && storyMenu == null && !options && !(threadFilter.open && route == "/item") &&
+        (reading || searching && pages.isNotEmpty() || pushed)
+
     fun back(): Boolean {
         val showing = website
         val scope = active
@@ -596,6 +672,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         else if (actions.decision != null) actions.decision = null
         else if (storyMenu != null) storyMenu = null
         else if (options) options = false
+        else if (threadFilter.open && route == "/item" && !threadFilter.jobs) threadFilter.closeSearch()
         else if (reading) closeArticle()
         else if (searching && pages.isNotEmpty()) {
             val previous = pages.removeAt(pages.lastIndex)
@@ -616,6 +693,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     fun open(next: String, push: Boolean = true) =
         go(next, push, if (push) PageMove.FORWARD else if (next != path) PageMove.SWAP else null)
 
+    /** Shows another main list. The lists sit side by side, so nothing slides over the page. */
+    fun choose(next: String) = go(next, false, null)
+    /** The same page with another choice, such as the next day. Back still leaves the page. */
+    fun replace(next: String) = go(next, false, PageMove.SWAP)
+
     private fun go(next: String, push: Boolean, change: PageMove?, prepare: () -> Unit = {}) {
         if (change != null) move(change)
         leaving?.cancel()
@@ -630,12 +712,15 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             // Older pages load again. Only the nearest ones are worth the memory.
             history.getOrNull(history.size - 9)?.kept = null
         }
+        else if (next != path && history.isEmpty() && chosen?.path == path) keep()?.let { lists[path] = it }
         prepare()
+        if (!push && history.isEmpty() && returning == null) returning = lists[next]
         resumeArticle(-1)
         if (next != path) {
             if (path == "@post") sharedPost = null
             form = null
             collapsed.clear()
+            pointed = ""
             firstTextPost = false
             threadFilter = DiscussionFilter()
             parts = 1
@@ -648,6 +733,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         val leftInfo = route in listOf("/newsfaq.html", "/newsguidelines.html", "/formatdoc")
         path = next
         options = false
+        commentMenu = null
         read(true, leftInfo = leftInfo)
     }
 
@@ -716,6 +802,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             look?.card?.let { it.toArgb() }, look?.accent?.let { it.toArgb() })
     }
 
+    fun signIn() {
+        signingIn = true
+        site("/login?goto=" + android.net.Uri.encode(path.takeIf { !it.startsWith("@") }?.drop(1)?.ifEmpty { "news" } ?: "news"))
+    }
+
     fun site(target: String? = null) {
         val source = path
         leaving?.cancel()
@@ -759,7 +850,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                             context == "search" -> searching && (key == search.archiveKey || key == search.key)
                             name in listOf("item_head", "item_thread", "site_notice") && path.startsWith("@reply:") ->
                                 key == "/item?id=" + path.substringAfter(':')
-                            else -> key.substringBefore('#') == path
+                            else -> key.substringBefore('#') == if (route == "/item") path else tail
                         }
                         if (current) {
                             if (state.cached && (rows != null || account.isNotEmpty())) return@collect
@@ -776,7 +867,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                             restorePublicFeed()
                         }
                         if (name in listOf("item_head", "item_thread") && path.startsWith("@reply:")) detail = null
-                        else failure = "Couldn’t read this page"
+                        else {
+                            unreadable = true
+                            failure = "Couldn’t read this page"
+                        }
                     }
                     else -> Unit
                 }
@@ -797,9 +891,14 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private fun read(load: Boolean, retain: Boolean = false, leftInfo: Boolean = false) {
         watch?.cancel()
         siteNotice = null
-        val key = path
         openingStory = null
         publishedReplies = null
+        unreadable = false
+        extending = false
+        arrivals = null
+        before = if (retain) rows.orEmpty().mapTo(HashSet()) { it.text("id") } else emptySet()
+        older = emptyList()
+        tail = path
         notice = ""
         refreshRead = retain
         refreshing = retain
@@ -811,6 +910,12 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             if (!restoreKept()) restorePublicFeed()
         }
         failure = ""
+        load(load, leftInfo)
+    }
+
+    private fun load(load: Boolean, leftInfo: Boolean = false) {
+        val key = if (path.startsWith("@") || route == "/item") path else tail
+        val route = key.substringBefore('?')
         watch = active?.launch {
             try {
                 if (inWebsite) surface(searching && !lent) else lend(false)
@@ -899,6 +1004,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 }
                 val restricted = route in listOf("/hidden", "/upvoted")
                 if (restricted && load) revoke()
+                // A vote sent a moment ago finishes on its own page first.
+                if (load && actions.busy) withTimeoutOrNull(4500) { snapshotFlow { actions.busy }.first { !it } }
                 if (load && !session.loadPath("primary", key)) {
                     failure = "This page can’t be opened"
                     return@launch
@@ -966,14 +1073,19 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         }
                     }
                     val feed = when {
-                        route in listOf("/newcomments", "/threads", "/bestcomments", "/noobcomments") -> "list_comments"
-                        feeds.any { it.path == key } -> "front_stories"
+                        route in commentLists -> "list_comments"
+                        feeds.any { it.path == key } && older.isEmpty() -> "front_stories"
                         else -> "list_stories"
                     }
-                    observe(feed, key, 60) { rows = it; failure = "" }
+                    observe(feed, key, 60) { page ->
+                        val seen = older.mapTo(HashSet()) { it.text("id") }
+                        rows = older + page.filter { it.text("id") !in seen }
+                        extending = false
+                        failure = ""
+                    }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { recordFailure(error); failure = "Couldn’t open this feed" }
+            catch (error: Exception) { recordFailure(error); failure = "Couldn’t open this feed"; extending = false }
         }
     }
 
@@ -981,14 +1093,30 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (validUser(name)) open("/user?id=" + name)
     }
 
+    /** The comment a link, a jump or a search points at. It is marked for a moment. */
+    var pointed by mutableStateOf("")
+    /** How many rows of the list stand above the first comment. */
+    private val rowsStart get() = (if (detail == null || threadFilter.open && !isHiring) 0 else 1) + (if (failure.isEmpty()) 0 else 1)
+
+    fun pointAt(id: String): Boolean {
+        val index = displayedRows(rows ?: return false).indexOfFirst { it.text("id") == id }
+        if (index < 0) return false
+        pointed = id
+        val target = index + rowsStart
+        val scope = active
+        val near = kotlin.math.abs(target - scroll.firstVisibleItemIndex) < 40
+        if (scope == null || !near) scroll.requestScrollToItem(target)
+        else scope.launch(AndroidUiDispatcher.Main) { scroll.animateScrollToItem(target) }
+        return true
+    }
+
     fun nextRoot() {
         val comments = displayedRows(rows ?: return)
         val roots = comments.indices.filter { comments[it].optInt("depth") == 0 }
         if (roots.isEmpty()) return
-        val offset = (if (detail == null) 0 else 1) + (if (failure.isEmpty()) 0 else 1)
-        val current = scroll.firstVisibleItemIndex - offset
+        val current = scroll.firstVisibleItemIndex - rowsStart
         val next = if (scroll.canScrollForward) roots.firstOrNull { it > current } else null
-        scroll.requestScrollToItem((next ?: roots.first()) + offset)
+        pointAt(comments[next ?: roots.first()].text("id"))
     }
 
     fun revealComment(id: String): Boolean {
@@ -997,7 +1125,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         val target = comments.indexOfFirst { it.text("id") == id }
         if (target == -1) return false
         closeArticle()
-        threadFilter = DiscussionFilter()
+        threadFilter.clear()
         var depth = comments[target].optInt("depth")
         collapsed.remove(id)
         for (index in target - 1 downTo 0) {
@@ -1008,11 +1136,23 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 collapsed.remove(row.text("id"))
             }
         }
-        val index = displayedRows(comments).indexOfFirst { it.text("id") == id }
-        if (index < 0) return false
-        val offset = (if (detail == null) 0 else 1) + (if (failure.isEmpty()) 0 else 1)
-        scroll.requestScrollToItem(index + offset)
-        return true
+        return pointAt(id)
+    }
+
+    private var landing: Pair<String, String>? = null
+    /** Opens the thread a comment belongs to and stops at that comment. */
+    fun wholeThread(story: String, comment: String) {
+        item(story)
+        landing = "/item?id=$story" to comment
+    }
+    /** Called as comments arrive. The comment may stand in a later part of the thread. */
+    fun land() {
+        val (page, comment) = landing ?: return
+        if (path != page) { landing = null; return }
+        if (rows == null) return
+        if (revealComment(comment)) landing = null
+        else if (parts < (detail?.optInt("parts")?.coerceIn(1, 12) ?: 1)) loadNextPart()
+        else if (partsLoaded >= parts) landing = null
     }
 
     fun item(id: String) {
@@ -1021,9 +1161,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         val readFirst = preferences?.readerFirst == true && story != null && story.text("articleUrl").isBlank()
         open("/item?id=" + id)
         firstTextPost = readFirst
-        if (detail == null && story != null) openingStory = JSONObject().apply {
-            for (name in listOf("title", "domain", "score", "submitter", "age")) put(name, story.text(name))
-        }
+        if (detail == null && story != null) openingStory = JSONObject(story.toString()).put("earlier", true)
     }
 
     private suspend fun discussion(key: String) = coroutineScope {

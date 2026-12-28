@@ -14,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.graphics.toArgb
-import computer.nirvana.moksha.client.Pages
 import computer.nirvana.moksha.runtime.DebugControls
 import computer.nirvana.moksha.sdk.*
 import kotlinx.coroutines.*
@@ -56,12 +55,12 @@ open class MainActivity : ComponentActivity() {
         enableEdgeToEdge(bars, bars)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(background))
         DebugControls.install(this)
-        val root = Pages(this, 0x1f000000).apply { setBackgroundColor(background) }
+        val root = Stage(this).apply { setBackgroundColor(background) }
         setContentView(root)
         val primary = FrameLayout(this)
         val search = FrameLayout(this).apply { visibility = View.INVISIBLE }
-        root.addView(primary)
-        root.addView(search)
+        root.live.addView(primary)
+        root.live.addView(search)
         fun screen(searching: Boolean) = ComposeView(this).apply {
             // An opaque host lets the browser skip drawing behind the active screen.
             setBackgroundColor(background)
@@ -96,8 +95,13 @@ open class MainActivity : ComponentActivity() {
         root.addView(startupSettings, FrameLayout.LayoutParams(-1, -2))
         var results: View? = null
         reader.turn = { move -> root.turn(move, results?.takeIf { reader.searching && !reader.lent } ?: view) }
+        reader.forgetPages = root::forget
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             private var closing = false
+            override fun handleOnBackProgressed(backEvent: androidx.activity.BackEventCompat) {
+                if (reader.canPeel) root.pull(backEvent.progress)
+            }
+            override fun handleOnBackCancelled() = root.release()
             override fun handleOnBackPressed() {
                 if (closing || reader.back()) return
                 closing = true

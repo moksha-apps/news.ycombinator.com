@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 import java.util.UUID
 
-internal data class ActivityNotice(val name: String, val detail: String, val open: () -> Unit)
+internal data class ActivityNotice(val name: String, val detail: String, val reply: Boolean = false, val open: () -> Unit)
 
 internal fun directReplies(rows: List<JSONObject>, owner: String): List<Pair<JSONObject, JSONObject>> {
     val own = rows.filter { it.text("author") == owner }.associateBy { it.text("id") }
@@ -92,7 +92,7 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
                         if (!showAllReplies && !fresh) continue
                         val heading = parent.text("title").ifBlank { "Reply to your comment" }
                         val detail = parent.text("excerpt").take(100) + "\n" + reply.text("author") + " · " + reply.text("excerpt")
-                        results.add(ActivityNotice(if (fresh) "New · $heading" else heading, detail) { reader.item(reply.text("id")) })
+                        results.add(ActivityNotice(if (fresh) "New · $heading" else heading, detail, fresh) { reader.item(reply.text("id")) })
                     }
                     if (!showAllReplies) edit.putLong(key(owner, "threadsSince"), now / 1000)
                 }

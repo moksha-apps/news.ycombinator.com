@@ -1,0 +1,153 @@
+package applet
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.MotionEvent
+import android.view.View
+import android.view.animation.PathInterpolator
+import android.widget.FrameLayout
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withScale
+import computer.nirvana.moksha.client.PageMove
+
+/**
+ * Holds the live screens and turns between pages. The page being left is a picture that fades while
+ * it recedes, and the live page comes in from the other side. Going back runs the same move in reverse,
+ * and a back gesture pulls the page away from a small picture of the one beneath it.
+ */
+internal class Stage(context: Context) : FrameLayout(context) {
+    val live = FrameLayout(context)
+    private val beneath = View(context).apply { visibility = GONE }
+    private val leaving = View(context).apply { visibility = GONE }
+    private val trail = ArrayDeque<Bitmap>()
+    private var running: ValueAnimator? = null
+    private var pull = 0f
+    private val calm = PathInterpolator(.2f, 0f, 0f, 1f)
+    private val away = PathInterpolator(.3f, 0f, 1f, 1f)
+    private val direction get() = if (layoutDirection == LAYOUT_DIRECTION_RTL) -1 else 1
+    private val travel get() = width * .09f * direction
+
+    init {
+        for (view in listOf(beneath, live, leaving)) addView(view, LayoutParams(-1, -1))
+    }
+
+    fun turn(move: PageMove, showing: View) {
+        finish()
+        val pulled = pull
+        pull = 0f
+        if (width == 0 || height == 0 || showing.width == 0 || showing.height == 0) return
+        val picture = try { picture(showing, 1f) } catch (_: OutOfMemoryError) { forget(); live.translationX = 0f; return }
+        when (move) {
+            PageMove.FORWARD -> {
+                trail.addLast(shrink(picture))
+                if (trail.size > 6) trail.removeFirst()
+            }
+            PageMove.BACK -> trail.removeLastOrNull()
+            PageMove.SWAP -> forget()
+        }
+        beneath.visibility = GONE
+        if (!ValueAnimator.areAnimatorsEnabled()) { live.translationX = 0f; return }
+        leaving.background = android.graphics.drawable.BitmapDrawable(resources, picture)
+        leaving.visibility = VISIBLE
+        val side = when (move) { PageMove.FORWARD -> 1f; PageMove.BACK -> -1f; PageMove.SWAP -> 0f }
+        val from = live.translationX
+        leaving.translationX = from
+        leaving.alpha = 1f
+        val start = if (pulled > 0) -travel * (1 - pulled) else travel * side
+        live.translationX = start
+        val animator = ValueAnimator.ofFloat(0f, 1f)
+        running = animator
+        animator.interpolator = null
+        animator.duration = when (move) {
+            PageMove.FORWARD -> Motion.PAGE
+            PageMove.BACK -> Motion.PAGE_OUT
+            PageMove.SWAP -> Motion.QUICK
+        }.toLong()
+        animator.addUpdateListener {
+            val t = it.animatedValue as Float
+            live.translationX = start * (1 - calm.getInterpolation(t))
+            leaving.translationX = from + (-travel * side - from) * calm.getInterpolation(t)
+            // The old page is gone by the middle, so two texts never sit on each other for long.
+            leaving.alpha = 1 - away.getInterpolation((t / .6f).coerceAtMost(1f))
+        }
+        animator.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (running === animator) rest()
+            }
+        })
+        // The next page draws its first frame under the picture before anything moves.
+        postOnAnimation { postOnAnimation { if (running === animator) animator.start() } }
+    }
+
+    /** Follows a back gesture. Returns false when there is no page beneath to show. */
+    fun pull(progress: Float): Boolean {
+        val page = trail.lastOrNull() ?: return false
+        if (!ValueAnimator.areAnimatorsEnabled()) return false
+        if (pull == 0f) {
+            finish()
+            beneath.background = android.graphics.drawable.BitmapDrawable(resources, page).apply { isFilterBitmap = true }
+            beneath.visibility = VISIBLE
+        }
+        pull = progress.coerceIn(.001f, 1f)
+        live.translationX = width * .22f * pull * direction
+        beneath.translationX = -travel * (1 - pull)
+        beneath.alpha = .5f + .5f * pull
+        return true
+    }
+
+    /** The gesture was let go before it counted. */
+    fun release() {
+        if (pull == 0f) return
+        val from = pull
+        val animator = ValueAnimator.ofFloat(from, 0f).setDuration(Motion.QUICK.toLong())
+        running = animator
+        animator.interpolator = calm
+        animator.addUpdateListener {
+            val t = it.animatedValue as Float
+            live.translationX = width * .22f * t * direction
+            beneath.translationX = -travel * (1 - t)
+        }
+        animator.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (running === animator) { pull = 0f; rest() }
+            }
+        })
+        animator.start()
+    }
+
+    /** Drops the pictures of earlier pages, which may belong to another account. */
+    fun forget() {
+        trail.clear()
+        if (pull == 0f) beneath.background = null
+    }
+
+    private fun finish() {
+        val animator = running ?: return
+        running = null
+        animator.cancel()
+        rest()
+    }
+
+    private fun rest() {
+        running = null
+        live.translationX = 0f
+        leaving.visibility = GONE
+        leaving.background = null
+        beneath.visibility = GONE
+        beneath.background = null
+    }
+
+    private fun picture(view: View, scale: Float): Bitmap =
+        createBitmap((view.width * scale).toInt(), (view.height * scale).toInt()).also { view.draw(Canvas(it)) }
+
+    private fun shrink(full: Bitmap): Bitmap {
+        val small = createBitmap((full.width / 2).coerceAtLeast(1), (full.height / 2).coerceAtLeast(1), Bitmap.Config.RGB_565)
+        Canvas(small).withScale(.5f, .5f) { drawBitmap(full, 0f, 0f, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)) }
+        return small
+    }
+
+    override fun onInterceptTouchEvent(event: MotionEvent) = running != null || super.onInterceptTouchEvent(event)
+    override fun onTouchEvent(event: MotionEvent) = running != null || super.onTouchEvent(event)
+}

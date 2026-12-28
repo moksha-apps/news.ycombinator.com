@@ -71,32 +71,6 @@ data class Search(val query: String = "", val type: String = "story", val sort: 
 }
 
 @Composable
-fun Tabs(reader: Reader) = Column(Modifier.fillMaxWidth().background(card)) {
-    Divider()
-    Row(Modifier.fillMaxWidth().navigationBarsPadding()) {
-        for ((title, target) in listOf("Home" to reader.home, "Search" to "@search", "Saved" to "@saved", "Me" to "@me")) {
-            val chosen = reader.path == target
-            val tint by animateColorAsState(if (chosen) accent else muted, Motion.quick())
-            val mark by animateFloatAsState(if (chosen) 1f else 0f, Motion.quick())
-            val line = accent
-            Box(Modifier.heightIn(min = 64.dp).weight(1f).clip(RoundedCornerShape(18.dp))
-                .selectable(chosen, role = Role.Tab) { reader.tab(target) }
-                // A short indicator sits on the top edge above the selected tab, matching the reference bottom bar.
-                .drawBehind {
-                    val width = 22.dp.toPx()
-                    drawLine(line, Offset((size.width - width) / 2, 0f), Offset((size.width + width) / 2, 0f),
-                        3.dp.toPx(), StrokeCap.Round, alpha = mark)
-                }, Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Symbol(if (title == "Home") "Stories" else title, tint)
-                    Label(when (title) { "Home" -> "Stories"; "Me" -> "You"; else -> title }, Modifier.padding(top = 3.dp), 12, tint, if (chosen) FontWeight.Bold else FontWeight.Medium)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 fun SearchHeader(reader: Reader) {
     val request = reader.search
     val context = LocalContext.current

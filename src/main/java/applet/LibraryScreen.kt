@@ -25,57 +25,6 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 
 @Composable
-fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMenu = null }) { row ->
-    val context = LocalContext.current
-    val id = row.text("id")
-    fun close() { reader.storyMenu = null }
-    fun act(label: String, command: String, undo: Boolean) = reader.actions.ask(label, command, label.lowercase() + ":$id",
-        JSONObject().put("id", id).put("undo", undo))
-    fun copy(kind: String, url: String) {
-        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(kind, url))
-        close()
-    }
-    val article = row.text("articleUrl").takeIf { articleUri(it) != null }
-    val link = "https://news.ycombinator.com/item?id=$id"
-    SheetTitle(row.text("title"), listOf(row.text("domain"), facts(row)).filter { it.isNotBlank() }.joinToString(" · "))
-    if (article != null) {
-        val pdf = pdfContext(article)
-        Entry(if (pdf == null) "Read article" else "Open PDF", pdf.orEmpty(), symbol = "Website") { close(); reader.article(row) }
-        Entry("Open in browser") { close(); reader.browse(article) }
-        archiveLookup(article)?.let { archive ->
-            Entry("Find an archived copy", "Look up the public link on the Wayback Machine") {
-                close()
-                reader.visit(archive, row.text("title"), "Archived copy · " + facts(row))
-            }
-        }
-    }
-    if (reader.path != "/item?id=$id") Entry("Discussion", symbol = "Discussion") { close(); reader.item(id) }
-    Entry(if (id in reader.library.ids) "Edit bookmark" else "Save story", symbol = "Saved") { reader.keep(row) }
-    if (reader.account.isNotEmpty() && !reader.path.startsWith("@")) {
-        ItemActions(reader, row, ::close)
-        voteOn(row, reader)?.let { Entry(if (row.optBoolean("voted")) "Unvote" else "Upvote", symbol = "Vote", action = it) }
-        if (row.optBoolean("canHide")) Entry("Hide", symbol = "Hide") { act("Hide", "setHidden", false) }
-        if (row.optBoolean("canUnhide")) Entry("Unhide", symbol = "Hide") { act("Unhide", "setHidden", true) }
-        if (row.optBoolean("canFlag")) Entry("Flag", symbol = "Flag") { act("Flag", "setFlagged", false) }
-    }
-    Divider(Modifier.padding(horizontal = Gutter, vertical = 6.dp))
-    if (article != null) {
-        Entry("Share article", symbol = "Share") { close(); share(context, article) }
-        Entry("Copy article link", symbol = "Copy") { copy("article", article) }
-    }
-    val domain = row.text("domain")
-    if (domain.matches(Regex("[A-Za-z0-9.-]{1,253}"))) Entry("More from $domain") { close(); reader.open("/from?site=$domain") }
-    if (article != null) Entry("Previous discussions") { close(); reader.findStories(article) }
-    reader.preferences?.let { rules ->
-        val author = row.text("submitter")
-        if (author.isNotBlank()) Entry("Mute $author") { rules.mute(Mute.AUTHOR, author); close() }
-        if (domain.isNotBlank()) Entry("Mute " + domain.substringBefore('/')) { rules.mute(Mute.DOMAIN, domain.substringBefore('/')); close() }
-    }
-    Entry("Share discussion", symbol = "Share") { close(); share(context, link) }
-    Entry("Copy discussion link", symbol = "Copy") { copy("discussion", link) }
-}
-
-@Composable
 fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
     val library = reader.library
     val scope = rememberCoroutineScope()
@@ -269,7 +218,7 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
                 }
                 Divider()
                 val waiting = !loaded || listing
-                Pull(false, Modifier.weight(1f).fillMaxWidth().background(card), { retry++ }) {
+                Pull(false, Modifier.weight(1f).fillMaxWidth().background(page), { retry++ }) {
                     LazyColumn(Modifier.fillMaxSize(), if (waiting) rememberLazyListState() else reader.scroll, PaddingValues(bottom = end)) {
                         if (waiting) { if (error.isEmpty()) item { Loading { repeat(6) { StoryBones(it) } } } }
                         else if (library.entries.isEmpty() && error.isEmpty()) item {
@@ -317,7 +266,7 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
                         Box(Modifier.fillMaxWidth().onGloballyPositioned {
                             centers[index] = it.positionInParent().y + it.size.height / 2f
                         }.zIndex(if (drag == 0f) 0f else 1f).graphicsLayer { translationY = drag }
-                            .background(card).pointerInput(library.folders, busy) {
+                            .background(page).pointerInput(library.folders, busy) {
                                 if (!busy) detectDragGesturesAfterLongPress(
                                     onDragCancel = { drag = 0f },
                                     onDragEnd = {

@@ -356,7 +356,7 @@ fun Entry(title: String, detail: String = "", symbol: String? = null, tint: Colo
         else -> Modifier.clickable(enabled, role = Role.Button, onClick = action)
     }
     Column(Modifier.fillMaxWidth()) {
-        Row(touch.fillMaxWidth().heightIn(min = 52.dp).padding(start = Gutter, end = if (trail != null) 4.dp else Gutter, top = 9.dp, bottom = 9.dp),
+        Row(touch.fillMaxWidth().heightIn(min = 52.dp).padding(start = Gutter, end = if (trail != null) 4.dp else Gutter, top = 12.dp, bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (lead != null) lead()
             if (symbol != null) Symbol(symbol, if (!enabled) muted else if (tint == ink) palettes.current.muted else tint, 21)

@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.*
 
 // Moksha's own cream-and-wine reading theme: the warm orange is reserved for the upvote alone.
 private val moksha = Palette(false, 0xffffffff, 0xfffbf7ef, 0xfff1e8da, 0xff1e1419, 0xff65585e, 0x1f3c1828, 0xff5e1a14, 0xffb4491f,
-    placeholder = 0xffe9e1d1, warning = 0xffa0322f, eyebrow = 0xffa0322f, mark = 0xffecc6a0)
+    placeholder = 0xffe9e1d1, warning = 0xffa0322f, eyebrow = 0xffa0322f, mark = 0xffecc6a0, sheet = 0xffffffff)
 // Classic Light reads like Hacker News on paper: warm off-white, near-black text, one burnt orange
 // standing in for the site's own, used for both the main action and the vote.
 private val light = Palette(false, 0xfff6f6ef, 0xffffffff, 0xffeceae1, 0xff1b1a17, 0xff6b6760, 0x14000000, 0xffc2410c)

@@ -57,8 +57,8 @@ internal class Reading(private val store: SharedPreferences) {
     fun clearHistory() {
         order.clear()
         history.clear()
-        val editor = store.edit().remove("recentStories")
-        for (key in store.all.keys) if (key.startsWith("visited:")) editor.remove(key)
+        val editor = store.edit().remove("recentStories").remove("folded")
+        for (key in store.all.keys) if (key.startsWith("visited:") || key.startsWith("folds:")) editor.remove(key)
         editor.apply()
     }
 
@@ -67,6 +67,20 @@ internal class Reading(private val store: SharedPreferences) {
         if (!showReplies) return 0
         val before = history[story.text("id")] ?: return 0
         return ((count(story.text("comments")).toIntOrNull() ?: 0) - before).coerceAtLeast(0)
+    }
+
+    /** The comments folded in each thread. They stay on this phone. */
+    fun folds(thread: String) = store.getString("folds:$thread", "").orEmpty().split(',').filter { it.isNotEmpty() }
+    fun fold(thread: String, ids: Set<String>) {
+        val order = store.getString("folded", "").orEmpty().split(',').filter { it.isNotEmpty() && it != thread }
+        val edit = store.edit()
+        if (ids.isEmpty()) edit.remove("folds:$thread").putString("folded", order.joinToString(","))
+        else {
+            for (old in order.dropLast(99)) edit.remove("folds:$old")
+            edit.putString("folds:$thread", ids.take(400).joinToString(","))
+                .putString("folded", (order.takeLast(99) + thread).joinToString(","))
+        }
+        edit.apply()
     }
 
     fun lastVisit(id: String): Long = store.getLong("visited:$id", 0)

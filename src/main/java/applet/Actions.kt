@@ -11,12 +11,23 @@ import java.util.UUID
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-data class Decision(val label: String, val command: String, val target: String, val args: JSONObject, val owner: String)
+internal data class Decision(val label: String, val command: String, val target: String, val args: JSONObject, val owner: String,
+                    val wish: Wish? = null, val page: String? = null, val undo: (() -> Unit)? = null)
+
+/** A mark turned on or off, with the state and score it had before. */
+internal class Wish(val key: String, val on: Boolean, val was: Boolean, val score: Int?, val done: String)
+
+internal enum class CommentMark(val on: String, val off: String, val command: String, val offered: String, val seen: String,
+                                val done: String, val undone: String, val purpose: String) {
+    DOWNVOTE("downvote", "undown", "setDownvoted", "canDownvote", "downvoted", "Downvoted", "Downvote removed", "vote"),
+    FLAG("flag-comment", "unflag-comment", "setCommentFlagged", "canFlagComment", "flagged", "Flagged", "Flag removed", "flag"),
+    VOUCH("vouch", "unvouch", "setVouched", "canVouch", "vouched", "You vouched for this comment", "Vouch taken back", "vouch"),
+}
 
 /** Persist only the identifiers for receipt lookup, never website controls or draft text. */
 class Actions(private val reader: Reader) {
     lateinit var client: Session
-    var decision by mutableStateOf<Decision?>(null)
+    internal var decision by mutableStateOf<Decision?>(null)
     var prepared by mutableStateOf("")
     var failedReply by mutableStateOf("")
         private set
@@ -29,10 +40,99 @@ class Actions(private val reader: Reader) {
         private set
     var message by mutableStateOf("")
     var review by mutableStateOf<Submission?>(null)
+    /** What the person last chose, shown before the site answers and taken back if it does not agree. */
+    private val wishes = mutableStateMapOf<String, Wish>()
+    private val queue = ArrayDeque<Decision>()
+    /** An action left the site on another page than the one the list came from. */
+    private var astray = false
+
+    /** The vote as the screen should show it. [Vote.act] is null where this row cannot take one. */
+    internal fun voteOf(row: JSONObject, done: String = "Upvoted"): Vote {
+        val id = row.text("id")
+        val wish = wishes["vote:$id"]
+        val on = wish?.on ?: row.optBoolean("voted")
+        val score = count(row.text("score")).toIntOrNull()
+        // The site leaves its number alone until the page loads again, so the person's own vote is counted here.
+        val shown = if (score != null && wish != null && wish.score == score && wish.on != wish.was) score + (if (on) 1 else -1) else score
+        // A row from another page of the list, from search or from Saved is voted on at its own page.
+        val away = row.optBoolean("earlier") || reader.path.startsWith("@")
+        val own = reader.account.isNotEmpty() && reader.account in listOf(row.text("submitter"), row.text("author"))
+        val possible = !own && (reader.signedOut || reader.account.isEmpty() || on || away || row.optBoolean("canVote"))
+        return Vote(on, shown, if (!possible) null else ({
+            mark(Wish("vote:$id", !on, wish?.was ?: on, wish?.score ?: score, if (!on) done else if (reader.route == "/item") "Vote removed" else "Vote taken back"),
+                "vote", "setVoted", (if (on) "unvote:" else "vote:") + id, JSONObject().put("id", id).put("voted", !on),
+                if (away) "/item?id=$id" else null) { voteOf(row, done).act?.invoke() }
+        }))
+    }
+
+    fun favoriteOf(row: JSONObject) = wishes["favorite:" + row.text("id")]?.on ?: row.optBoolean("canUnfavorite")
+    fun hidden(id: String) = wishes["hide:$id"]?.on
+
+    fun favorite(row: JSONObject, on: Boolean) {
+        val id = row.text("id")
+        val here = row.optBoolean("canFavorite") || row.optBoolean("canUnfavorite")
+        mark(Wish("favorite:$id", on, !on, null, if (on) "Added to your public favorites" else "Removed from your favorites"),
+            "keep favorites", "setFavorite", (if (on) "favorite:" else "unfavorite:") + id, JSONObject().put("id", id).put("undo", !on),
+            if (here) null else "/item?id=$id") { favorite(row, !on) }
+    }
+
+    /** The story's own page shows whether it is hidden. In a list the row only disappears, which proves nothing. */
+    fun hide(row: JSONObject, on: Boolean) {
+        val id = row.text("id")
+        mark(Wish("hide:$id", on, !on, null, if (on) "Story hidden" else "Story is back in your lists"), "hide stories", "setHidden",
+            (if (on) "hide:" else "unhide:") + id, JSONObject().put("id", id).put("undo", !on),
+            if (reader.path == "/item?id=$id") null else "/item?id=$id") { hide(row, !on) }
+    }
+
+    fun flag(row: JSONObject) {
+        val id = row.text("id")
+        mark(Wish("flag:$id", true, false, null, "Flagged"), "flag", "setFlagged", "flag:$id",
+            JSONObject().put("id", id).put("undo", false), null, null)
+    }
+
+    /** One of the marks a reader can leave on a comment, as the screen should show it. */
+    internal fun has(kind: CommentMark, row: JSONObject) = wishes[kind.on + ":" + row.text("id")]?.on ?: row.optBoolean(kind.seen)
+
+    internal fun set(kind: CommentMark, row: JSONObject, on: Boolean) {
+        val id = row.text("id")
+        // In a thread the site shows only some of its controls. The comment's own page has them all.
+        val here = !reader.path.startsWith("@") && (if (on) row.optBoolean(kind.offered) else row.optBoolean(kind.seen))
+        mark(Wish(kind.on + ":" + id, on, !on, null, if (on) kind.done else kind.undone), kind.purpose, kind.command,
+            (if (on) kind.on else kind.off) + ":" + id, JSONObject().put("id", id).put("undo", !on),
+            if (here) null else "/item?id=$id") { set(kind, row, !on) }
+    }
+
+    private fun mark(wish: Wish, purpose: String, command: String, target: String, args: JSONObject, page: String?, undo: (() -> Unit)?) {
+        when {
+            reader.signedOut -> { reader.needs = purpose; return }
+            reader.account.isEmpty() -> { reader.say("Still checking your account. Try again in a moment."); return }
+            review != null -> { reader.say("Check the last action first. It is waiting above."); return }
+        }
+        val choice = Decision(wish.done, command, target, args, reader.account, wish, page, undo)
+        wishes[wish.key] = wish
+        // Changing your mind before the first tap was sent leaves nothing to send.
+        if (queue.removeAll { it.wish?.key == wish.key }) return
+        if (busy) queue.addLast(choice) else run(choice, false)
+    }
+
+    private fun next() {
+        if (review != null) {
+            queue.forEach { wishes.remove(it.wish?.key) }
+            queue.clear()
+        }
+        val choice = queue.removeFirstOrNull()
+        if (choice != null) run(choice, false)
+        else if (astray) {
+            astray = false
+            reader.reload()
+        }
+    }
     private var generation = 0L
     private var job: Job? = null
 
     private var logout: Submission? = null
+    /** True while the person is signing out, so the end of the session is no surprise. */
+    val leaving get() = logout != null
     private var logoutDeadline = 0L
     private var observedLogout: String? = null
 
@@ -64,6 +164,9 @@ class Actions(private val reader: Reader) {
 
     fun invalidate() {
         generation++
+        wishes.clear()
+        queue.clear()
+        astray = false
         prepared = ""
         failedReply = ""
         job?.cancel()
@@ -88,7 +191,7 @@ class Actions(private val reader: Reader) {
     fun undoVerifiedHide() {
         if (verifiedHidden()) run(null, true, undoHide = true)
     }
-    fun confirm(choice: Decision) {
+    internal fun confirm(choice: Decision) {
         if (choice != decision || choice.owner != reader.account) return
         decision = null
         run(choice, false)
@@ -110,10 +213,10 @@ class Actions(private val reader: Reader) {
             if (stamp != generation || owner != reader.account) throw CancellationException()
         }
         // Automatic receipt lookup should never hold the UI open.
-        val showUntil = if (show == null && (choice != null || acknowledge)) android.os.SystemClock.elapsedRealtime() + 800 else 0L
+        val showUntil = if (show == null && choice?.wish == null && (choice != null || acknowledge)) android.os.SystemClock.elapsedRealtime() + 800 else 0L
         var pendingUndo: Decision? = null
         busy = true
-        quiet = show != null || (choice == null && !acknowledge)
+        quiet = show != null || choice?.wish != null || (choice == null && !acknowledge)
         message = ""
         job = scope.launch {
             var scrolled = false
@@ -179,12 +282,22 @@ class Actions(private val reader: Reader) {
                     return@launch
                 }
                 if (choice == null) return@launch
+                if (choice.page != null) {
+                    astray = true
+                    if (!client.loadPath("primary", choice.page)) {
+                        wishes.remove(choice.wish?.key)
+                        reader.say("Couldn’t reach Hacker News. Nothing was changed.")
+                        return@launch
+                    }
+                    ensureCurrent()
+                }
                 if (!client.verifyAccount("primary")) error("Account changed")
                 ensureCurrent()
-                val baseline = if (choice.command in listOf("setFavorite", "setVoted", "setHidden", "setFlagged", "preparePost", "prepareReply"))
+                val baseline = if (choice.command in listOf("setFavorite", "setVoted", "setHidden", "setFlagged",
+                        "setDownvoted", "setCommentFlagged", "setVouched", "preparePost", "prepareReply"))
                     client.actionRevision("primary", choice.command, choice.target) else "0"
                 ensureCurrent()
-                if (baseline != "0") {
+                if (baseline != "0" && choice.wish == null) {
                     if (choice.command == "prepareReply") {
                         failedReply = choice.target
                         message = "Check the existing reply before replacing it."
@@ -216,7 +329,20 @@ class Actions(private val reader: Reader) {
                     if (result.status != "dispatched") finish(operation, record, revision)
                     return@launch
                 }
-                message = outcome(result.status, operation.command)
+                val wish = choice.wish
+                if (wish != null) {
+                    if (result.status == "confirmed") { if (wishes[wish.key] === wish) reader.say(wish.done, if (choice.undo == null) "" else "Undo") { choice.undo?.invoke() } }
+                    else {
+                        wishes.remove(wish.key)
+                        queue.removeAll { it.wish?.key == wish.key }
+                        if (result.status in listOf("rejected", "cancelled")) {
+                            finish(operation, record, revision)
+                            reader.say("Hacker News didn’t offer that here. Nothing was changed.")
+                            return@launch
+                        }
+                    }
+                }
+                message = if (wish != null && result.status == "confirmed") "" else outcome(result.status, operation.command)
                 if (result.status in listOf("rejected", "cancelled") && operation == logout) logout = null
                 if (choice.command == "prepareReply" && result.status != "confirmed") failedReply = choice.target
                 if (result.status == "confirmed") {
@@ -232,6 +358,7 @@ class Actions(private val reader: Reader) {
                 throw e
             } catch (_: Exception) {
                 if (stamp == generation && choice?.command == "prepareReply") failedReply = choice.target
+                if (stamp == generation) wishes.remove(choice?.wish?.key)
                 if (stamp == generation && show == null) message = "Couldn’t verify this action. Check Hacker News before trying again."
             } finally {
                 try {
@@ -241,6 +368,7 @@ class Actions(private val reader: Reader) {
                         busy = false
                         if (show != null && current() && reader.account == owner) show(scrolled)
                         if (reader.path == "/hidden?id=$owner" && pendingUndo != null) decision = pendingUndo
+                        next()
                     }
                 }
             }
@@ -262,17 +390,8 @@ class Actions(private val reader: Reader) {
     }
 }
 
-/** Asks before voting. Null where this row cannot take a vote. */
-internal fun voteOn(row: JSONObject, reader: Reader): (() -> Unit)? {
-    if (reader.account.isEmpty() || reader.path.startsWith("@")) return null
-    val undo = row.optBoolean("voted")
-    if (!undo && !row.optBoolean("canVote")) return null
-    val id = row.text("id")
-    return {
-        reader.actions.ask(if (undo) "Unvote" else "Upvote", "setVoted", (if (undo) "unvote:" else "vote:") + id,
-            JSONObject().put("id", id).put("voted", !undo))
-    }
-}
+internal class Vote(val on: Boolean, val score: Int?, val act: (() -> Unit)?)
+internal fun voteOn(row: JSONObject, reader: Reader) = reader.actions.voteOf(row).act
 
 @Composable
 fun ActionStatus(reader: Reader) {
