@@ -35,6 +35,7 @@ internal fun Reader.answer(id: String) { if (signedOut) needs = "comment" else o
 internal fun ThreadBar(reader: Reader) {
     val filter = reader.threadFilter
     val back: () -> Unit = { if (!reader.back()) reader.tab(reader.home) }
+    if (reader.onBoard) return HiringBar(reader, back)
     AnimatedContent(filter.open && !filter.jobs, transitionSpec = {
         fadeIn(Motion.quick()) togetherWith fadeOut(Motion.quickOut())
     }, label = "thread bar") { finding ->
@@ -42,6 +43,7 @@ internal fun ThreadBar(reader: Reader) {
         val story = reader.threadStory
         val comment = reader.head?.optJSONObject("comment")
         val title = when {
+            isJobPost(comment) -> jobTitle(comment!!)
             comment != null -> "Comment"
             reader.head != null && story == null -> "Item"
             story == null -> if (reader.failure.isEmpty()) "Comments" else "Discussion"
@@ -50,8 +52,16 @@ internal fun ThreadBar(reader: Reader) {
         }
         Bar(title, detail = comment?.optJSONObject("onStory")?.text("title").orEmpty(), back = back) {
             if (story?.isJob == true) IconAction("Share", "Share") { reader.sharing = story }
+            else if (comment != null && isJobPost(comment)) {
+                val post = jobAsStory(comment)
+                val saved = post.text("id") in reader.library.ids
+                IconAction("Share", "Share") { reader.sharing = post }
+                IconAction("Saved", if (saved) "Saved, change categories" else "Save", if (saved) accent else ink, filled = saved) { reader.keep(post) }
+                IconAction("More", "Comment options") { reader.commentMenu = comment }
+            }
             else {
                 if (reader.rows.orEmpty().isNotEmpty()) IconAction("Search", "Search this thread") { filter.open = true }
+                if (reader.isHiring) IconAction("Job", "Show the posts as a list") { filter.closeSearch(); filter.jobs = true; reader.scroll.requestScrollToItem(0) }
                 if (story != null) IconAction("More", "Story options") { reader.storyMenu = story }
                 else if (comment != null) IconAction("More", "Comment options") { reader.commentMenu = comment }
             }
@@ -126,7 +136,8 @@ fun Detail(value: JSONObject, reader: Reader) {
         if (story != null) {
             Head(story, head, reader)
             if (!story.isJob) CountRow(story, reader)
-        } else if (comment != null) {
+        } else if (isJobPost(comment)) JobHead(comment!!, reader)
+        else if (comment != null) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
                 val parent = comment.text("parent")
                 val whole = comment.optJSONObject("onStory")?.text("id").orEmpty()
@@ -282,6 +293,7 @@ fun ThreadFooter(reader: Reader) {
     if (reader.rows == null) return
     val total = detail.optInt("parts").coerceIn(1, 12)
     val wide = Modifier.fillMaxWidth().padding(Gutter)
+    if (reader.onBoard && reader.partsLoaded >= total) return HiringEnd(reader)
     if (reader.partsLoaded < minOf(total, reader.parts)) {
         if (reader.failure.isNotEmpty()) Action("Try again", wide) { reader.refresh() }
         else if (reader.previewAge == null) Column { CommentBones(0); CommentBones(1) }

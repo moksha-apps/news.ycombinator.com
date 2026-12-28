@@ -43,7 +43,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     // account, without vote, reply or moderation controls. The live page replaces it.
     private class Kept(val path: String, val owner: String, val saved: Long, val rows: List<JSONObject>, val detail: JSONObject?,
                        val results: JSONObject?, val more: String, val parts: Int, val collapsed: Map<String, Boolean>,
-                       val older: List<JSONObject>, val tail: String)
+                       val older: List<JSONObject>, val tail: String, val filter: DiscussionFilter)
     private class Destination(val path: String, val readerOffset: Int, var kept: Kept? = null, val search: Search? = null)
     private var returning: Kept? = null
     /** The kept page on screen, until live rows replace it. */
@@ -55,7 +55,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         // Repeated visits to a page that never became live must not make it look newer.
         val saved = android.os.SystemClock.elapsedRealtime() - (previewAge ?: 0)
         return Kept(path, known, saved, source.map(::previewRow), detail?.let(::previewRow),
-            results, more, parts, collapsed.toMap(), older, tail)
+            results, more, parts, collapsed.toMap(), older, tail, threadFilter)
     }
 
     private fun restoreKept(): Boolean {
@@ -69,6 +69,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         detail = kept.detail
         more = kept.more
         parts = kept.parts
+        threadFilter = kept.filter
         collapsed.putAll(kept.collapsed)
         if (searching) results = kept.results
         previewAge = age
@@ -329,6 +330,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     internal var threadFilter by mutableStateOf(DiscussionFilter())
     internal fun displayedRows(source: List<JSONObject>): List<JSONObject> {
         val rules = preferences
+        if (onBoard) return threadFilter.apply(source, emptyMap()).filter { rules?.accepts(it) != false }
         if (route == "/item") return threadFilter.apply(source,
             if (rules?.muted(Mute.AUTHOR).isNullOrEmpty()) collapsed else source.filter(::folded).associate { it.text("id") to true })
         // The site shows the answers of others in between. This list is what one person wrote.
@@ -340,6 +342,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         return entries.filter { rules.accepts(it) && actions.hidden(it.text("id")) != true }
     }
 
+    /** The months of the hiring threads, newest first, once they have been listed. */
+    internal var hiringThreads by mutableStateOf<List<JSONObject>>(emptyList())
+    /** The latest hiring thread is being looked up. */
+    internal var seekingHiring by mutableStateOf(false)
     var parts by mutableIntStateOf(1)
     var partsLoaded by mutableIntStateOf(0)
     val collapsed = mutableStateMapOf<String, Boolean>()
@@ -786,6 +792,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             firstTextPost = false
             threadFilter = DiscussionFilter()
             parts = 1
+            seekingHiring = false
         }
         profile?.let { profiles[it.text("name")] = it }
         if (profiles.size > 48) profiles.remove(profiles.keys.first())
@@ -1094,10 +1101,12 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                             }
                             return@coroutineScope
                         }
-                        "/newsguidelines.html", "/newsfaq.html", "/formatdoc", "/lists", "/leaders" -> {
+                        "/newsguidelines.html", "/newsfaq.html", "/formatdoc", "/lists", "/leaders", "/topcolors" -> {
                             observe("info_page", key, 1) {
-                                detail = it.firstOrNull()?.optJSONObject("value")
-                                rows = emptyList()
+                                val info = it.firstOrNull()?.optJSONObject("value")
+                                val listed = info?.let(::infoRows)
+                                detail = info.takeIf { listed == null }
+                                rows = listed.orEmpty()
                             }
                             return@coroutineScope
                         }
@@ -1159,7 +1168,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     /** The comment a link, a jump or a search points at. It is marked for a moment. */
     var pointed by mutableStateOf("")
     /** How many rows of the list stand above the first comment. */
-    private val rowsStart get() = (if (detail == null || threadFilter.open && !isHiring) 0 else 1) + (if (failure.isEmpty()) 0 else 1)
+    private val rowsStart get() = (if (detail == null || threadFilter.open || onBoard) 0 else 1) + (if (failure.isEmpty()) 0 else 1)
 
     fun pointAt(id: String): Boolean {
         val index = displayedRows(rows ?: return false).indexOfFirst { it.text("id") == id }
@@ -1271,6 +1280,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                     val prefs = preferences ?: return@let
                     if (threadFilter.since == null) threadFilter.since = prefs.lastVisit(story.text("id"))
                     prefs.mark(story)
+                }
+                // A hiring thread is a list of posts first, unless a link points at one comment in it.
+                if (!threadFilter.settled && head != null) {
+                    threadFilter.settled = true
+                    if (isHiring) threadFilter.jobs = landing?.first != path
                 }
                 if (firstTextPost && (head?.optJSONArray("text")?.length() ?: 0) > 0) openArticle()
                 firstTextPost = false

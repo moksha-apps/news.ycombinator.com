@@ -65,7 +65,7 @@ internal fun Reader.link(value: String, title: String = "", detail: String = "")
             url.rawPath == "/item" && revealComment(url.rawFragment ?: id) -> return
             url.rawPath == "/item" && id.matches(Regex("[1-9][0-9]{0,19}")) -> item(id)
             url.rawPath == "/user" && id.matches(Regex("[A-Za-z0-9_-]{1,64}")) -> user(id)
-            url.rawPath in listOf("/newsguidelines.html", "/newsfaq.html", "/formatdoc", "/lists", "/leaders") -> open(url.rawPath)
+            url.rawPath in listOf("/newsguidelines.html", "/newsfaq.html", "/formatdoc", "/lists", "/leaders", "/topcolors") -> open(url.rawPath)
             url.rawPath in listOf("/vote", "/flag", "/hide", "/fave", "/logout", "/r", "/comment", "/submitlink") ->
                 notice = "Use the corresponding Hacker News action instead."
             else -> site(url.rawPath.ifEmpty { "/" } + (url.rawQuery?.let { "?$it" } ?: ""))
@@ -99,14 +99,14 @@ internal fun AnnotatedString.Builder.highlightMatches(query: String, color: Colo
 }
 
 @Composable
-internal fun SearchMatch(text: String, query: String, modifier: Modifier, excerpt: Boolean = false) {
+internal fun SearchMatch(text: String, query: String, modifier: Modifier, excerpt: Boolean = false, tint: Color = muted) {
     val color = palettes.current.found
     val value = remember(text, query, color) {
         buildAnnotatedString { append(text); highlightMatches(query, color) }
     }
     BasicText(value, modifier, maxLines = if (excerpt) 2 else Int.MAX_VALUE,
         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        style = if (excerpt) TextStyle(color = muted, fontSize = 14.sp, lineHeight = 18.sp, fontFamily = Rounded)
+        style = if (excerpt) TextStyle(color = tint, fontSize = 14.sp, lineHeight = 18.sp, fontFamily = Rounded)
         else TextStyle(color = ink, fontSize = 16.sp, lineHeight = 21.6.sp, fontWeight = FontWeight.Medium, fontFamily = Rounded))
 }
 

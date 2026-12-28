@@ -10,10 +10,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
+import org.json.JSONObject
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -37,7 +39,7 @@ internal val places = listOf(
     Place("/noobstories", "Me", "Stories from new accounts", heading = "From new accounts", sub = "Accounts under two weeks old"),
     Place("/noobcomments", "Chat", "Comments from new accounts"),
     Place("/classic", "Clock", "Classic", "Ranked by early members’ votes", sub = "Ranked by early members’ votes"),
-    Place("/submitted?id=whoishiring", "Job", "Who is hiring?", "The monthly thread, made searchable", sub = "Choose a month"),
+    Place(HIRING, "Job", "Who is hiring?", "The monthly thread, made searchable", sub = "Choose a month"),
     Place("/launches", "Flag", "Launches", "Launch HN posts", sub = "Launch HN posts"),
     Place("/leaders", "Leader", "Leaders", "Most points"),
     Place("/topcolors", "Palette", "Top colours", "Colours people chose for the bar", sub = "The bar colour people picked"),
@@ -51,7 +53,7 @@ internal fun MoreLists(reader: Reader, end: Dp) = LazyColumn(Modifier.fillMaxSiz
     items(places) { place ->
         Entry(place.title, place.detail, arrow = true, lead = {
             Box(Modifier.size(42.dp).background(surface, Corner), Alignment.Center) { Symbol(place.symbol, accent, 20) }
-        }) { reader.open(place.path) }
+        }) { if (place.path == HIRING) reader.openHiring() else reader.open(place.path) }
     }
 }
 
@@ -122,4 +124,37 @@ internal fun Month(month: YearMonth, picked: ClosedRange<LocalDate>, turn: (Year
             }
         }
     }
+}
+
+// ---- Leaders and colours --------------------------------------------------
+
+/** The rows of the two information pages that are lists, or null for one that is text. */
+internal fun infoRows(info: JSONObject): List<JSONObject>? {
+    info.optJSONArray("leaders")?.let { people ->
+        return List(people.length()) { index ->
+            val person = people.getJSONObject(index)
+            JSONObject().put("id", person.text("name")).put("rank", index + 1).put("karma", person.text("karma"))
+        }.distinctBy { it.text("id") }
+    }
+    return info.optJSONArray("colors")?.let { codes ->
+        List(codes.length()) { JSONObject().put("id", codes.getString(it)).put("colour", true) }.distinctBy { it.text("id") }
+    }
+}
+
+@Composable
+internal fun Leader(row: JSONObject, reader: Reader) {
+    val karma = row.text("karma").toIntOrNull()
+    Entry(row.text("id"), lead = {
+        Label("${row.optInt("rank")}", Modifier.widthIn(min = 22.dp), color = muted, weight = FontWeight.Bold)
+    }, trail = {
+        // The site keeps the points of the first ten to itself.
+        if (karma != null) Label(grouped(karma), 14.5f, Modifier.padding(end = Gutter), weight = FontWeight.Bold)
+    }) { reader.user(row.text("id")) }
+}
+
+@Composable
+internal fun Colour(row: JSONObject) {
+    val code = row.text("id")
+    val colour = remember(code) { Color(android.graphics.Color.parseColor(code)) }
+    Entry(code, lead = { Box(Modifier.size(40.dp).background(colour, Corner).border(1.dp, line, Corner)) })
 }

@@ -30,8 +30,23 @@ function tidy(parts: TextPart[], title: string): TextPart[] {
   return kept;
 }
 
+/** The leaders table: a rank, a link to the person and their karma. */
+function leadersOf(doc: Document): NonNullable<InfoData["leaders"]> {
+  return [...doc.querySelectorAll("#bigbox tr.athing")].flatMap(row => {
+    const name = clean(row.querySelector("a[href^='user?id=']")?.textContent, 64);
+    const karma = clean(row.lastElementChild?.textContent, 16);
+    return name ? [{ name, karma: /^\d+$/.test(karma) ? karma : null }] : [];
+  });
+}
+
+/** The colours table: a code and a cell painted with it. */
+function colorsOf(doc: Document): string[] {
+  const codes = [...doc.querySelectorAll("#bigbox td[bgcolor]")].map(cell => clean(cell.getAttribute("bgcolor"), 7).toLowerCase());
+  return [...new Set(codes.filter(code => /^#[0-9a-f]{6}$/.test(code)))];
+}
+
 /**
- * HN's information pages: guidelines, FAQ, formatting help, lists and leaders. The guidelines
+ * HN's information pages: guidelines, FAQ, formatting help, lists, leaders and colours. The guidelines
  * and FAQ are static files outside HN's layout table and without its top bar, so they do not
  * show the account; the others do.
  */
@@ -39,6 +54,8 @@ function sectionsOf(html: Element): InfoData {
   const doc = html.ownerDocument;
   const body = html.querySelector("#bigbox") ?? html.querySelector("body");
   const title = clean(doc.title.replace(/\s*\|\s*Hacker News$/, ""), 120) || "Hacker News";
+  if (doc.location?.pathname === "/leaders") return { title, parts: [], leaders: leadersOf(doc) };
+  if (doc.location?.pathname === "/topcolors") return { title, parts: [], colors: colorsOf(doc) };
   return { title, parts: tidy(richText(body, 60_000), title) };
 }
 

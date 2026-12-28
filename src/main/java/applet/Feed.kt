@@ -75,7 +75,7 @@ internal fun Feed(reader: Reader, modifier: Modifier) {
 private fun ListTop(path: String, reader: Reader) {
     when (path) {
         "/show" -> Strip("Info", "Rules for Show HN") { reader.site("/showhn.html") }
-        "/jobs" -> Strip("Job", "Open the monthly “Who is hiring?” thread") { reader.open("/submitted?id=whoishiring") }
+        "/jobs" -> Strip("Job", "Open the monthly “Who is hiring?” thread") { reader.openHiring() }
         else -> Spacer(Modifier.height(0.dp))
     }
 }
@@ -142,7 +142,7 @@ internal fun Listing(reader: Reader, end: Dp) = Column(Modifier.fillMaxSize()) {
                     if (reader.searching && reader.typing) item(key = "suggestions") { Suggestions(reader) }
                     if (reader.searching && reader.results != null && !rows.isNullOrEmpty()) item(key = "total") { ResultLine(reader) }
                     if (reader.detail == null) reader.openingStory?.let { item(key = "opening") { Head(it, null, reader) } }
-                    if (!reader.threadFilter.open || reader.isHiring) reader.detail?.let { item(key = "detail") { Detail(it, reader) } }
+                    if (!reader.threadFilter.open && !reader.onBoard) reader.detail?.let { item(key = "detail") { Detail(it, reader) } }
                     if (reader.failure.isNotEmpty()) item(key = "failure") {
                         Centred(rows == null && reader.detail == null) { if (reader.searching) SearchFailure(reader) else Failure(reader) }
                     }
@@ -152,7 +152,7 @@ internal fun Listing(reader: Reader, end: Dp) = Column(Modifier.fillMaxSize()) {
                         else if (reader.failure.isEmpty() && !(reader.searching && reader.search.idle)) item(key = "loading") { Waiting(reader) }
                     } else if (list.isEmpty()) item(key = "empty") {
                         // Under a story's head it takes what the head leaves, on its own page the whole of it.
-                        Middle(if (reader.detail == null || reader.threadStory == null) .72f else .46f) { Nothing(reader) }
+                        Middle(if (reader.detail == null || reader.threadStory == null || reader.onBoard) .72f else .46f) { Nothing(reader) }
                     }
                     else items(list, key = { it.getString("id") }, contentType = { it.has("parts") }) {
                         Box(Modifier.animateItem(Motion.quick(), Motion.page(), Motion.quickOut())
@@ -207,7 +207,7 @@ private fun NextComment(reader: Reader, modifier: Modifier) {
     val scroll = reader.scroll
     val useful by remember(scroll) {
         derivedStateOf {
-            reader.route == "/item" && scroll.firstVisibleItemIndex > 0 &&
+            reader.route == "/item" && !reader.onBoard && scroll.firstVisibleItemIndex > 0 &&
                 reader.rows.orEmpty().count { it.optInt("depth") == 0 } > 1
         }
     }
@@ -223,7 +223,9 @@ private fun NextComment(reader: Reader, modifier: Modifier) {
 @Composable
 private fun Record(row: JSONObject, reader: Reader) {
     when {
-        reader.route == "/item" && reader.threadFilter.jobs -> JobSummary(row, reader)
+        reader.onBoard -> JobRow(row, reader)
+        row.has("karma") -> Leader(row, reader)
+        row.has("colour") -> Colour(row)
         row.has("parts") -> Comment(row, reader)
         reader.route == "/hidden" -> HiddenStory(row, reader)
         else -> Story(row, reader)
@@ -290,6 +292,7 @@ private fun span(millis: Long): String {
 @Composable
 private fun Nothing(reader: Reader) {
     when {
+        reader.onBoard -> NoJobs(reader)
         reader.route == "/item" -> NothingSaid(reader)
         reader.rows.orEmpty().isNotEmpty() -> Empty(Art.STILL, "Everything here is hidden", "Your muted people and sites cover this whole page.") {
             Action("Look at the mute list") { reader.open("@settings/muted") }

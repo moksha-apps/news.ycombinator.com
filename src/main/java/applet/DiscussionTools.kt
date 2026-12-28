@@ -1,10 +1,6 @@
 package applet
 
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
 internal fun JSONObject.commentText(): String {
@@ -14,20 +10,37 @@ internal fun JSONObject.commentText(): String {
     }
 }
 
-private val hiringTitle = Regex("""^Ask HN:\s*Who is hiring\?""", RegexOption.IGNORE_CASE)
-internal val Reader.isHiring get() = detail?.optJSONObject("head")?.optJSONObject("story")?.let {
-    it.text("submitter") == "whoishiring" && hiringTitle.containsMatchIn(it.text("title"))
-} == true
-
-private class Match(val row: JSONObject, body: String, val heading: String) {
+private class Match(val row: JSONObject, body: String, heading: String) {
+    val heading = heading.lowercase()
     val search = (row.text("author") + " " + body).lowercase()
 }
 
-private fun jobKind(kind: String) = when (kind) {
-    "Remote" -> Regex("""\bremote\b""")
-    "On-site" -> Regex("""\bon[- ]?site\b""")
-    "Contract" -> Regex("""\bcontract(?:or|ing)?s?\b""")
-    else -> null
+/** Any work place. */
+internal const val ANY = "All"
+internal const val VISA = "Visa help"
+
+/** What people write for each choice. A post says more than one of them often enough. */
+private val jobWords = mapOf(
+    "Remote" to Regex("""\bremote\b"""),
+    "On site" to Regex("""\b(?:on[- ]?site|in[- ]office|hybrid)\b"""),
+    "Full time" to Regex("""\bfull[- ]?time\b"""),
+    "Contract" to Regex("""\b(?:contract(?:or|ing)?s?|freelance)\b"""),
+    "Intern" to Regex("""\bintern(?:s|ships?)?\b"""),
+    VISA to Regex("""\bvisas?\b"""),
+)
+private val refused = Regex("""\b(?:no|not|non)[- ]remote\b""")
+
+private fun offers(place: String, match: Match): Boolean {
+    if (place == ANY) return true
+    // The first line is where people say it. The rest of the post only counts when that line is silent.
+    fun says(text: String, word: String) = jobWords.getValue(word).containsMatchIn(if (word == "Remote") text.replace(refused, "") else text)
+    val text = match.heading.takeIf { says(it, "Remote") || says(it, "On site") } ?: match.search
+    return when (place) {
+        "Mixed" -> says(text, "Remote") && says(text, "On site") || "hybrid" in text
+        "On-site" -> says(text, "On site")
+        "Contract" -> says(match.heading, place)
+        else -> says(text, place)
+    }
 }
 
 internal class DiscussionFilter {
@@ -44,18 +57,29 @@ internal class DiscussionFilter {
     var open by mutableStateOf(false)
     var term by mutableStateOf("")
     var newest by mutableStateOf(false)
+    /** Only the posts of a hiring thread, without the replies. Off again to read it as a thread. */
     var jobs by mutableStateOf(false)
+    /** The list or the thread has been chosen, so a refresh does not choose again. */
+    var settled = false
     var location by mutableStateOf("")
-    var kind by mutableStateOf("All")
+    /** The work place. */
+    var kind by mutableStateOf(ANY)
+    var kinds by mutableStateOf(emptySet<String>())
+    val narrowed get() = term.isNotBlank() || kind != ANY || kinds.isNotEmpty()
+
+    fun everyJob() {
+        term = ""
+        kind = ANY
+        kinds = emptySet()
+    }
     private var source: List<JSONObject>? = null
     private var index = emptyList<Match>()
 
     /** Everything back to the thread as the site orders it. What was new stays known. */
     fun clear() {
         closeSearch()
-        jobs = false
+        everyJob()
         location = ""
-        kind = "All"
         newest = false
         freshFirst = false
         freshOnly = false
@@ -65,6 +89,13 @@ internal class DiscussionFilter {
         open = false
         term = ""
         at = 0
+    }
+
+    /** Any of the chosen kinds of contract, and help with a visa when that is asked for too. */
+    private fun wanted(match: Match): Boolean {
+        val contracts = kinds - VISA
+        return (contracts.isEmpty() || contracts.any { jobWords.getValue(it).containsMatchIn(match.search) }) &&
+            (VISA !in kinds || jobWords.getValue(VISA).containsMatchIn(match.search))
     }
 
     fun apply(rows: List<JSONObject>, collapsed: Map<String, Boolean>): List<JSONObject> {
@@ -77,12 +108,10 @@ internal class DiscussionFilter {
             source = rows
         }
         val query = term.trim().lowercase()
-        val kindPattern = jobKind(kind)
         if (freshOnly || jobs || query.isNotEmpty()) {
             val matches = index.asSequence().filter {
-                (!freshOnly || fresh(it.row)) && (!jobs || it.row.optInt("depth") == 0 &&
-                    it.heading.contains(location.trim(), ignoreCase = true) &&
-                    kindPattern?.containsMatchIn(it.heading.lowercase()) != false) && it.search.contains(query)
+                (!freshOnly || fresh(it.row)) && (!jobs || isPost(it.row) &&
+                    it.heading.contains(location.trim(), ignoreCase = true) && offers(kind, it) && wanted(it)) && it.search.contains(query)
             }.map { it.row }.toList()
             return if (newest) matches.sortedByDescending { it.optLong("id") } else matches
         }
@@ -95,22 +124,15 @@ internal class DiscussionFilter {
         val sorted = if (newest) groups.sortedByDescending { it.first().optLong("id") } else groups.sortedByDescending { it.any(::fresh) }
         return visibleThread(sorted.flatten(), collapsed)
     }
+
+    companion object {
+        /** A deleted post has no author. */
+        fun isPost(row: JSONObject) = row.optInt("depth") == 0 && row.text("author").isNotEmpty()
+    }
 }
 
 internal fun Reader.loadNextPart() {
     val total = detail?.optInt("parts")?.coerceIn(1, 12) ?: return
     if (route == "/item" && previewAge == null && rows != null &&
         partsLoaded == parts && parts < total) parts++
-}
-
-@Composable
-internal fun JobSummary(row: JSONObject, reader: Reader) {
-    val text = remember(row) { row.commentText().trim() }
-    Column(Modifier.fillMaxWidth().clickable { reader.item(row.text("id")) }.padding(Gutter),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Heading(text.substringBefore('|').substringBefore('\n').take(120).ifBlank { row.text("author") })
-        Label(text, lines = 5)
-        Label("Original comment  ·  " + row.text("author"), size = 13, color = accent)
-    }
-    Divider()
 }

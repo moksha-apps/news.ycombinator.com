@@ -101,6 +101,10 @@ export type OwnSettings = Partial<Record<"about" | "email" | "showdead" | "nopro
 export interface InfoData {
   title: string;
   parts: TextPart[];
+  /** The leaders in order. HN shows no karma for the first ten. */
+  leaders?: { name: string; karma: string | null }[];
+  /** The top bar colours people chose, as #rrggbb, in the order the site lists them. */
+  colors?: string[];
 }
 
 export interface AccountData {

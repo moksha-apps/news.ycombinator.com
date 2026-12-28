@@ -63,6 +63,7 @@ private fun ColumnScope.Screen(reader: Reader, settings: Appearance, end: Dp) {
         when {
             reader.siteNotice != null -> Interruption(reader)
             reader.reading -> PostReader(reader, settings, end)
+            reader.seekingHiring -> HiringSearch(reader)
             reader.path == "@lists" -> MoreLists(reader, end)
             reader.path == "@search-settings" -> SearchSettings(reader, end)
             reader.path == "@search-help" -> BetterSearch(reader, end)
@@ -85,7 +86,7 @@ private fun Top(reader: Reader) {
     val detail = when {
         reader.route == "/front" -> dayOf(reader.path).let(::longDay)
         reader.route == "/from" -> "Stories from this site"
-        else -> listed?.second ?: place?.sub.orEmpty()
+        else -> if (reader.seekingHiring) "" else listed?.second ?: place?.sub.orEmpty()
     }
     Bar(title, detail = detail, back = back, big = back == null) {
         if (reader.route == "/from") IconAction("Search", "Search this site") { reader.findStories(reader.path.substringAfter("site=")) }
