@@ -137,3 +137,13 @@
 - [ ] Check eligibility against the controls on synthetic pages, including dead stories, Undo and proposed 30-point flag and 500-point downvote thresholds. Never infer permission from points alone.
 - [ ] Before any combined private archive, verify that the platform tool reads the root manifest and APK output paths. Its current nested layout assumption blocks that workflow.
 - [ ] For outstanding [historical comparisons](docs/site.md#provenance-and-comparisons), record paired outcomes by original case ID. Keep unmatched observations separate.
+
+### Samsung Dev check
+
+- [x] ✅ The Dev APK built from `65d8b93` with Moksha SDK `b996e3f` matched the installed signing certificate and updated in place. The applet code was unchanged since `246f91f`.
+- [x] ✅ The home screen showed story rows and the Top, New, Best, Ask, Show and Jobs labels.
+- [x] ✅ Moksha Settings listed WebView, GeckoView and both font licenses. Opening [Zen Maru Gothic](src/main/assets/licenses/zenmarugothic-OFL.txt) showed its copyright and the words "SIL Open Font". Back returned to Moksha Settings and then to Top.
+- [ ] Open both notices offline, including [IBM Plex Mono](src/main/assets/licenses/ibmplexmono-OFL.txt). Scroll to the end of each and compare the text with the bundled files.
+- [ ] Check which browser is active and whether GeckoView is available on this build. If available, switch both ways and verify live stories, discussion and article links after each switch.
+- [x] ✅ In one cold launch of the debuggable Dev build, Android reported first display at 2,778 ms and classified 21 of 23 frames as janky in the first 10 seconds. Network conditions varied.
+- [ ] Repeat cold launches under comparable conditions. Record first display, first live story and first enabled action separately. Keep the first launch after an update separate from later runs.
