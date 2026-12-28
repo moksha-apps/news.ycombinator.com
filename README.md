@@ -1,6 +1,27 @@
 # Hacker News for Android
 
-Hacker News is a Kotlin and Compose applet. A story row opens its discussion. The separate article button opens the linked page. Save keeps an item on this installation. Voting uses the signed-in account on Hacker News.
+See which Hacker News discussions have grown since you last read them. The story list shows the increase in each comment count. Open a discussion and tap **New since last visit** to filter the loaded comments to just the new replies.
+
+<p align="center">
+  <a href="docs/screenshots/top.png"><img src="docs/screenshots/top.png" width="248" alt="Top stories with an Ask HN question about paper, its comment count and a bookmark button"></a>
+  <a href="docs/screenshots/comments.png"><img src="docs/screenshots/comments.png" width="248" alt="The same discussion with Find, Newest first and a nested reply from the original poster"></a>
+  <a href="docs/screenshots/search.png"><img src="docs/screenshots/search.png" width="248" alt="Search results for maps with matches highlighted in story titles and excerpts"></a>
+</p>
+
+*Android Layoutlib rendered these screens in the Moksha theme with sample stories, comments and search results.*
+
+## Reading and saving
+
+You can read, search and save without an account. Voting requires signing in to Hacker News.
+
+- **Follow a discussion.** Tap a story row for comments or the separate article button for the linked page. Use **Find** to look for a phrase or an author. In long threads, **Search more comments** loads another part of the page and keeps your query.
+- **Find an old story.** In **Search**, try `maps points>99` to find stories about maps with at least 100 points. If you remember a reply, choose **Comments** and search for a phrase from it.
+- **Browse hiring posts.** In **Jobs**, tap **Who is hiring?** and open a monthly hiring thread. Choose **Job listings** to filter loaded top-level comments by location or look for **Remote** in the headings.
+- **Remember why you saved a story.** Hold the bookmark button to choose folders and add a note. Search for words from the note in **Saved**. Guests and signed-in readers share the library on this installation. Saving leaves your votes and public favorites unchanged.
+
+## For developers
+
+This applet uses Kotlin and Compose. See the [source map](#source-map), [local build](#local-build) and [contribution guide](CONTRIBUTING.md).
 
 [The product spec](SPEC.md) describes the intended experience. [The task list](TODO.md) separates implemented behavior from open work and device checks.
 
@@ -18,6 +39,8 @@ The [manifest](moksha.json), [Android build](build.gradle.kts) and [page entry](
 | [Appearance](src/main/java/applet/Appearance.kt), [Reading](src/main/java/applet/Reading.kt) | Manage themes, reading preferences, history and mutes. |
 
 See [site and storage decisions](docs/site.md) before changing readers, actions or Saved.
+
+See the [icon source](docs/site.md#provenance-and-comparisons) and the font licenses for [Zen Maru Gothic](src/main/assets/licenses/zenmarugothic-OFL.txt) and [IBM Plex Mono](src/main/assets/licenses/ibmplexmono-OFL.txt).
 
 ## Local build
 

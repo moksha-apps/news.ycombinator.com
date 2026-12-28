@@ -124,6 +124,7 @@
 - [ ] Run the [24-case interaction suite](src/androidTest/java/applet/InteractionTest.kt), including Find and narrow tabs. The new 160 dp case selects Top, Jobs and Top again and checks that each selected tab is visible.
 - [ ] Verify swiping both ways and resizing with large text in all three themes. Check the selected tab and underline, header menu and story controls.
 - [x] ✅ Default to Android WebView with debug mode off. Preserve existing browser preferences.
+- [x] ✅ On Samsung, Dev build `6cbd688` with the default WebView exposed the Top, Stories, Comments, Search, Saved and Settings labels within 10 seconds. This check covered label visibility only.
 - [x] ✅ Earlier phone checks covered signed-out Top in both engines, switching both ways and archive search in shared GeckoView. After the list import update, Dev build `7180a0a` loaded guest stories in WebView and returned matching archive results for `Linux`.
 - [ ] Verify browser recovery, signed-out settings, Back, rotation, TalkBack and reduced motion.
 - [x] ✅ Recognize standalone break, rate-limit and flagged-item notices. Clear previews and stop imports and activity checks. Source tests distinguish breaks and rate limits from quoted text.
