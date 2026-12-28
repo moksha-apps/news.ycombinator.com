@@ -256,6 +256,8 @@ private fun Failure(reader: Reader) {
 @Composable
 private fun Nothing(reader: Reader) {
     when {
+        reader.route == "/item" && reader.threadFilter.open && reader.rows.orEmpty().isNotEmpty() ->
+            Empty("Search", "No matches in loaded comments", "Try another term or check your filters.")
         reader.rows.orEmpty().isNotEmpty() -> Empty("Search", "No matching items", "Try other words, load more or review your mute list.")
         reader.route == "/item" -> if (reader.detail?.optJSONObject("head") == null) Empty("Info", "No such item")
             else Empty("Discussion", "No comments yet")

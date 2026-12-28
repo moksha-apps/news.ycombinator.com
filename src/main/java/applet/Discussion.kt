@@ -401,7 +401,7 @@ fun ThreadFooter(reader: Reader) {
             Bone(.7f, size = 16)
         }
     } else if (reader.parts < total) {
-        Action("Load more comments · " + reader.rows.orEmpty().size + " of " + detail.optInt("total"), wide) { reader.parts++ }
+        Action("Load more comments · " + reader.rows.orEmpty().size + " of " + detail.optInt("total"), wide) { reader.loadNextPart() }
     } else detail.optJSONObject("rest")?.let { rest ->
         Action("Read " + rest.optInt("count") + " more on the website", wide, symbol = "Website") { reader.showRest(rest.text("after")) }
     }

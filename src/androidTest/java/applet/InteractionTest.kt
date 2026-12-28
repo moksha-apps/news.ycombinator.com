@@ -714,6 +714,30 @@ class InteractionTest {
         }
     }
 
+    @Test fun searchAdvancesOnePartAndKeepsItsFilters() {
+        val reader = Reader()
+        reader.startAt("/item?id=100")
+        reader.detail = JSONObject().put("parts", 3)
+        reader.partsLoaded = 1
+        reader.threadFilter.apply {
+            term = "Kotlin"
+            jobs = true
+            location = "Paris"
+        }
+        reader.rows = null
+        reader.loadNextPart()
+        check(reader.parts == 1)
+        reader.rows = emptyList()
+        repeat(2) { reader.loadNextPart() }
+        check(reader.parts == 2)
+        reader.partsLoaded = 2
+        reader.loadNextPart()
+        reader.partsLoaded = 3
+        reader.loadNextPart()
+        check(reader.parts == 3)
+        with(reader.threadFilter) { check(term == "Kotlin" && jobs && location == "Paris") }
+    }
+
     @Test fun filterHiringWithoutMixingBranches() {
         fun row(id: Int, depth: Int, body: String) = JSONObject().put("id", id.toString())
             .put("depth", depth).put("author", "sample$id")

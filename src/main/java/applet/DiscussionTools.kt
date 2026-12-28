@@ -79,6 +79,35 @@ internal class DiscussionFilter {
     }
 }
 
+internal fun Reader.loadNextPart() {
+    val total = detail?.optInt("parts")?.coerceIn(1, 12) ?: return
+    if (route == "/item" && previewAge == null && rows != null &&
+        partsLoaded == parts && parts < total) parts++
+}
+
+@Composable
+private fun SearchCoverage(reader: Reader) {
+    val detail = reader.detail ?: return
+    val count = reader.rows?.size ?: return
+    val total = detail.optInt("parts").coerceIn(1, 12)
+    val available = detail.optInt("total").coerceAtLeast(count)
+    val extra = detail.optJSONObject("rest")?.optInt("count") ?: 0
+    val label = when {
+        reader.previewAge != null -> "Searching a preview of $count comments"
+        reader.partsLoaded < total -> "Searching $count of $available comments on this page"
+        else -> "Searching $count comments on this page"
+    }
+    Label(label, size = 12, color = muted)
+    if (reader.previewAge != null) return
+    when {
+        reader.partsLoaded < reader.parts && reader.partsLoaded < total ->
+            if (reader.failure.isEmpty()) Label("Loading more comments…", size = 12, color = muted)
+            else Action("Retry comments", tone = Tone.PLAIN) { reader.refresh() }
+        reader.parts < total -> Action("Search more comments", tone = Tone.PLAIN) { reader.loadNextPart() }
+        extra > 0 -> Label("$extra more on the website are outside this search.", size = 12, color = muted)
+    }
+}
+
 @Composable
 internal fun DiscussionTools(reader: Reader) {
     val filter = reader.threadFilter
@@ -102,7 +131,7 @@ internal fun DiscussionTools(reader: Reader) {
         if (filter.open) {
             Input(filter.term, if (filter.jobs) "Company, role or keyword" else "Find text or author",
                 Modifier.fillMaxWidth(), "Search") { filter.term = it.take(150) }
-            Label("Searches loaded comments on this device", size = 12, color = muted)
+            SearchCoverage(reader)
             if (filter.jobs) {
                 Input(filter.location, "Location", Modifier.fillMaxWidth()) { filter.location = it.take(80) }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
