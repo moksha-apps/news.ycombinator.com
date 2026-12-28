@@ -110,26 +110,22 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
                     edit.putString(key(owner, "counts"), counts.toString())
                 }
                 if (!showAllReplies && enabled(owner, "saved")) {
-                    val saved = SearchHistory(context, "user:$owner").saved
+                    val history = SearchHistory.of(context, "user:$owner")
+                    val saved = history.saved.filter { it.tell }
                     if (saved.isNotEmpty()) reader.mountArchive()
-                    for (search in saved) {
+                    for (entry in saved) {
                         ensureActive()
                         check(reader.account == owner)
-                        val token = search.copy(sort = "byDate", page = 0).requestKey(UUID.randomUUID().toString())
-                        val response = withTimeoutOrNull(15000) {
-                            session.readerRows("search", "search_hits", token, search.size + 1).use { stream ->
-                                stream.states.first { it is FeedState.Failed || it is FeedState.Rows && it.complete && it.total == it.items.size }
-                            }
-                        }
-                        if (response !is FeedState.Rows || response.cached || response.items.firstOrNull()?.value?.has("meta") != true)
-                            throw LibraryError("Couldn’t check a saved search")
+                        val search = entry.search
+                        val hits = reader.archivePage(search.copy(sort = "byDate", page = 0), UUID.randomUUID().toString())
+                            ?: throw LibraryError("Couldn’t check a saved search")
                         val sinceKey = key(owner, "seen:" + search.archiveKey)
                         val since = store.getLong(sinceKey, 0)
-                        val found = response.items.count { row ->
-                            val hit = row.value.optJSONObject("story") ?: row.value.optJSONObject("comment")
-                            since > 0 && (hit?.optLong("publishedAt") ?: 0) > since
+                        val found = hits.count { since > 0 && it.optLong("publishedAt") > since }
+                        history.saved.firstOrNull { it.search == search }?.let { now ->
+                            history.keep(now.copy(fresh = hits.count { it.optLong("publishedAt") > now.seen }), now)
                         }
-                        if (found > 0) results.add(ActivityNotice(search.query, "$found new matches on the first page") {
+                        if (found > 0) results.add(ActivityNotice(entry.name, "$found new matches on the first page") {
                             reader.search = search.copy(sort = "byDate", page = 0)
                             reader.tab("@search")
                         })

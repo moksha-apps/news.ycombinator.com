@@ -3,7 +3,7 @@ import { SEARCH_ORIGIN, SEARCH_TYPES, validItemId, validUserName } from "../mode
 import { hitOf } from "./search.ts";
 
 const periods: Record<string, number> = { last24h: 1, pastWeek: 7, pastMonth: 30, pastYear: 365 };
-const qualifier = /^(?:author:([\w-]+)|story:(\d+)|site:([\w.-]+)|(points|comments)>(\d+))$/i;
+const qualifier = /^(?:(?:author|by):([\w-]+)|story:(\d+)|site:([\w.-]+)|(points|comments|date)>(\d+))$/i;
 
 /** Translate the applet's search into one public, same-origin archive request. */
 export function archiveRequest(key: string, now = Math.floor(Date.now() / 1000)) {
@@ -11,7 +11,7 @@ export function archiveRequest(key: string, now = Math.floor(Date.now() / 1000))
   const [q, type, sort, period, start, end, page, size, body, author, typo] = JSON.parse(key.slice(8));
   if (typeof q !== "string" || q.length > 200 || typeof type !== "string" || !Object.hasOwn(SEARCH_TYPES, type) ||
       !["byDate", "byPopularity"].includes(sort) || !Number.isInteger(page) || page < 0 || page > 10000 ||
-      ![10, 20, 30].includes(size) || [body, author, typo].some(v => typeof v !== "boolean")) throw Error("Invalid archive filters");
+      ![10, 20, 30, 50].includes(size) || [body, author, typo].some(v => typeof v !== "boolean")) throw Error("Invalid archive filters");
   const url = new URL(sort === "byDate" ? "/api/v1/search_by_date" : "/api/v1/search", SEARCH_ORIGIN);
   const tags = type === "all" ? [] : [type === "launch_hn" ? "story" : type];
   const words: string[] = type === "launch_hn" ? ["Launch HN:"] : [];
@@ -25,8 +25,8 @@ export function archiveRequest(key: string, now = Math.floor(Date.now() / 1000))
     else if (op[3] && /^[a-z0-9.-]+$/i.test(op[3])) {
       domain = op[3].toLowerCase().replace(/^www\./, "");
       words.push(domain);
-    } else if (op[4] && op[5]!.length <= 9) {
-      limits.push((op[4].toLowerCase() === "points" ? "points>" : "num_comments>") + op[5]);
+    } else if (op[4] && op[5]!.length <= (op[4].toLowerCase() === "date" ? 12 : 9)) {
+      limits.push({ points: "points>", comments: "num_comments>", date: "created_at_i>" }[op[4].toLowerCase()]! + op[5]);
     } else throw Error("Check your search syntax");
   }
   if (period === "custom") {
@@ -67,7 +67,9 @@ export const loadArchive: FeedLoad = async (key, signal, feed) => {
     if (domain) {
       try {
         const host = new URL(raw.url ?? raw.story_url).hostname.toLowerCase();
-        if (host !== domain && !host.endsWith("." + domain)) continue;
+        // A whole address matches itself and what is under it. A bare name matches any site called that.
+        if (domain.includes(".") ? host !== domain && !host.endsWith("." + domain)
+          : !host.split(".").slice(0, -1).some(part => part.includes(domain))) continue;
       } catch { continue; }
     }
     const hit = hitOf(raw, document);
@@ -81,7 +83,6 @@ export const loadArchive: FeedLoad = async (key, signal, feed) => {
     }
     rows.push({ key: id, value: hit });
   }
-  const total = domain ? rows.length + " from " + domain + " on this page" : result.nbHits.toLocaleString() + " results";
-  rows.unshift({ key: "meta", value: { meta: { pages: result.nbPages, total } } });
+  rows.unshift({ key: "meta", value: { meta: { pages: result.nbPages, hits: result.nbHits, site: domain } } });
   feed.publish(rows, { complete: true });
 };

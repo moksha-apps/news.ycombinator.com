@@ -31,6 +31,9 @@ fun Reader.screenTitle() = chosen?.title ?: when {
     path.startsWith("@reply:") -> "Reply"
     path == "@me" -> "You"
     path == "@lists" -> "More lists"
+    path == "@search-settings" -> "Search settings"
+    path == "@search-help" -> "Ways to search better"
+    path == "@search-years" -> "This week in another year"
     path in extraLists -> extraLists.getValue(path)
     route in extraLists -> extraLists.getValue(route)
     path == "@settings" -> "Settings"

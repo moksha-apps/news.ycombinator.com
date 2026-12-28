@@ -79,16 +79,11 @@ internal fun DayBar(reader: Reader) {
         val first = YearMonth.from(firstDay)
         val last = YearMonth.now()
         SheetTitle("Go to a day")
-        Month(month, picked) { picked = it }
+        Month(month, picked..picked, { month = it }) { picked = it }
         Column(Modifier.padding(horizontal = Gutter)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Action("Month before", Modifier.weight(1f), small = true, enabled = month > first) { month = month.minusMonths(1) }
-                Action(if (month < last) "Month after" else "Year before", Modifier.weight(1f), small = true, enabled = month > first) {
-                    month = if (month < last) month.plusMonths(1) else month.minusYears(1).coerceAtLeast(first)
-                }
-            }
-            if (month < last) Action("Year before", Modifier.padding(top = 8.dp).fillMaxWidth(), small = true, enabled = month > first) {
-                month = month.minusYears(1).coerceAtLeast(first)
+                Action("Year before", Modifier.weight(1f), small = true, enabled = month > first) { month = month.minusYears(1).coerceAtLeast(first) }
+                Action("Year after", Modifier.weight(1f), small = true, enabled = month < last) { month = month.plusYears(1).coerceAtMost(last) }
             }
             Action("Show this day", Modifier.padding(top = 12.dp).fillMaxWidth(), Tone.MAIN) { choosing = false; show(picked) }
         }
@@ -96,12 +91,16 @@ internal fun DayBar(reader: Reader) {
 }
 
 @Composable
-private fun Month(month: YearMonth, picked: LocalDate, pick: (LocalDate) -> Unit) {
+internal fun Month(month: YearMonth, picked: ClosedRange<LocalDate>, turn: (YearMonth) -> Unit, pick: (LocalDate) -> Unit) {
     val start = WeekFields.of(Locale.getDefault()).firstDayOfWeek
     val lead = (month.atDay(1).dayOfWeek.value - start.value + 7) % 7
     val today = LocalDate.now()
     Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
-        Label(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")), 16f, Modifier.padding(start = 6.dp, bottom = 6.dp), weight = FontWeight.Bold)
+        Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconAction("Previous", "Month before", enabled = month > YearMonth.from(firstDay)) { turn(month.minusMonths(1)) }
+            Label(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")), 16f, Modifier.weight(1f), weight = FontWeight.Bold, align = TextAlign.Center)
+            IconAction("Next", "Month after", enabled = month < YearMonth.now()) { turn(month.plusMonths(1)) }
+        }
         Row { for (day in 0..6) Label(start.plus(day.toLong()).getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()), 12f,
             Modifier.weight(1f).clearAndSetSemantics { }, muted, align = TextAlign.Center, mono = true) }
         // Six weeks every time, so another month never moves the buttons below.
@@ -110,14 +109,15 @@ private fun Month(month: YearMonth, picked: LocalDate, pick: (LocalDate) -> Unit
                 val number = week * 7 + place - lead + 1
                 val day = if (number in 1..month.lengthOfMonth()) month.atDay(number) else null
                 val open = day != null && day in firstDay..today
-                val chosen = day == picked
+                val chosen = day != null && day in picked
+                val end = day == picked.start || day == picked.endInclusive
                 Box(Modifier.weight(1f).height(44.dp).padding(2.dp).clip(Corner)
-                    .background(if (chosen) accent else card)
+                    .background(if (chosen && end) accent else if (chosen) accent.copy(alpha = .16f) else card)
                     .then(if (day == today && !chosen) Modifier.border(1.dp, edge, Corner) else Modifier)
                     .then(if (!open) Modifier else Modifier.selectable(chosen, role = Role.RadioButton) { pick(day) }
                         .semantics { contentDescription = longDay(day) }), Alignment.Center) {
                     if (day != null) Label("$number", 15f, Modifier.clearAndSetSemantics { },
-                        if (chosen) onAccent else if (open) ink else muted.copy(alpha = .5f), if (chosen) FontWeight.Bold else FontWeight.Normal)
+                        if (chosen && end) onAccent else if (open) ink else muted.copy(alpha = .5f), if (chosen) FontWeight.Bold else FontWeight.Normal)
                 }
             }
         }

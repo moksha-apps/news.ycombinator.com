@@ -41,9 +41,10 @@ open class MainActivity : ComponentActivity() {
                 reader.notice = "No browser available."
             }
         }
+        reader.searchDefault = searchDefaults()
         if (restored != null) reader.restore(restored)
         else {
-            reader.search = searchDefaults()
+            reader.search = reader.searchDefault
             reader.home = settings.openingList
             reader.sharedPost = sharedPost(intent)
             val destination = if (reader.sharedPost != null) "@post" else publicDestination(intent) ?: reader.home

@@ -44,7 +44,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private class Kept(val path: String, val owner: String, val saved: Long, val rows: List<JSONObject>, val detail: JSONObject?,
                        val results: JSONObject?, val more: String, val parts: Int, val collapsed: Map<String, Boolean>,
                        val older: List<JSONObject>, val tail: String)
-    private class Destination(val path: String, val readerOffset: Int, var kept: Kept? = null)
+    private class Destination(val path: String, val readerOffset: Int, var kept: Kept? = null, val search: Search? = null)
     private var returning: Kept? = null
     /** The kept page on screen, until live rows replace it. */
     private var displayed: Kept? = null
@@ -223,8 +223,19 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     var previousResults by mutableStateOf<List<JSONObject>>(emptyList())
         private set
 
-    fun findStories(query: String) {
-        search = Search(query.take(200), prefix = false)
+    /** The person's usual type, order and dates. */
+    var searchDefault = Search()
+    /** The field has the keyboard: suggestions show, and results follow the words after a pause. */
+    var typing by mutableStateOf(false)
+    /** The pages of results after the first, for the search they belong to. */
+    private var later: Pair<String, List<JSONObject>> = "" to emptyList()
+    private var laterPages = 0
+    val moreResults get() = (results?.optInt("pages") ?: 0) > search.page + 1 + laterPages
+
+    fun findStories(query: String) = findStories(Search(query.take(200), prefix = false))
+    internal fun findStories(next: Search) {
+        search = next
+        typing = false
         pages.clear()
         searchPosition = LazyListState()
         open("@search")
@@ -232,6 +243,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     fun searchFor(next: Search, push: Boolean = false) {
         if (!searching || next == search) return
+        // The start page and a first search are two pages to the eye, but one place in the history.
+        later = "" to emptyList()
+        laterPages = 0
         if (push) {
             if (pages.size == 24) pages.removeAt(0)
             pages.add(Visit(search.page, searchPosition, keep()))
@@ -247,6 +261,36 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         read(true)
     }
 
+    /** One page of results, asked for once. Null when the search site did not answer in time. */
+    internal suspend fun archivePage(request: Search, visit: String? = null): List<JSONObject>? {
+        val client = session
+        val answer = withTimeoutOrNull(15000) {
+            client.readerRows("search", "search_hits", request.requestKey(visit), request.size + 1).use { stream ->
+                stream.states.first { it is FeedState.Failed || it is FeedState.Rows && it.complete && it.total == it.items.size }
+            }
+        }
+        if (answer !is FeedState.Rows || answer.cached || answer.items.firstOrNull()?.value?.has("meta") != true) return null
+        return answer.items.mapNotNull { it.value.optJSONObject("story") ?: it.value.optJSONObject("comment") }
+    }
+
+    fun showMoreResults() {
+        val request = search
+        if (extending || !moreResults) return
+        extending = true
+        active?.launch {
+            try {
+                val found = archivePage(request.copy(page = request.page + laterPages + 1))
+                if (!searching || search != request) return@launch
+                if (found == null) say("Couldn’t load more results")
+                else {
+                    laterPages++
+                    later = request.archiveKey to later.second + found
+                    rows = (rows.orEmpty() + found).distinctBy { it.text("id") }
+                }
+            } finally { if (search == request) extending = false }
+        }
+    }
+
     val personalScroll = ScrollState(0)
     var focusSearch by mutableIntStateOf(0)
         private set
@@ -254,7 +298,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     fun tab(destination: String) {
         if (destination == path && !pushed) {
             when (destination) {
-                "@search" -> focusSearch++
+                "@search" -> when {
+                    search.idle || typing -> focusSearch++
+                    scroll.firstVisibleItemIndex == 0 -> { typing = false; searchFor(searchDefault) }
+                    else -> active?.launch(AndroidUiDispatcher.Main) { scroll.animateScrollToItem(0) }
+                }
                 // The session scope has no frame clock, which an animation needs.
                 "@me" -> active?.launch(AndroidUiDispatcher.Main) { personalScroll.animateScrollTo(0) }
                 else -> active?.launch(AndroidUiDispatcher.Main) { scroll.animateScrollToItem(0) }
@@ -674,6 +722,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         else if (options) options = false
         else if (threadFilter.open && route == "/item" && !threadFilter.jobs) threadFilter.closeSearch()
         else if (reading) closeArticle()
+        else if (searching && typing) typing = false
         else if (searching && pages.isNotEmpty()) {
             val previous = pages.removeAt(pages.lastIndex)
             move(PageMove.BACK)
@@ -681,9 +730,13 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             searchPosition = previous.position
             search = search.copy(page = previous.page)
             read(true)
-        } else if (pushed) {
+        } else if (searching && !pushed && !search.idle) searchFor(searchDefault)
+        else if (pushed) {
             val previous = history.removeAt(history.lastIndex)
-            go(previous.path, false, PageMove.BACK) { returning = previous.kept }
+            go(previous.path, false, PageMove.BACK) {
+                returning = previous.kept
+                previous.search?.let { search = it }
+            }
             resumeArticle(previous.readerOffset)
         } else if (path != home) tab(home)
         else return false
@@ -708,7 +761,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         returning = null
         if (push) {
             if (history.size == 48) history.removeAt(0)
-            history.add(Destination(path, readerOffset, keep()))
+            history.add(Destination(path, readerOffset, keep(), search.takeIf { searching }))
             // Older pages load again. Only the nearest ones are worth the memory.
             history.getOrNull(history.size - 9)?.kept = null
         }
@@ -986,6 +1039,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 }
                 if (searching) {
                     val request = search
+                    if (request.idle) return@launch
                     if (previewAge == null) results = null
                     coroutineScope {
                         launch {
@@ -996,7 +1050,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                             val meta = hits.firstOrNull()?.optJSONObject("meta") ?: return@observe
                             results = meta
                             previousResults = emptyList()
-                            rows = hits.mapNotNull { it.optJSONObject("story") ?: it.optJSONObject("comment") }
+                            val found = hits.mapNotNull { it.optJSONObject("story") ?: it.optJSONObject("comment") }
+                            rows = if (later.first == request.archiveKey) (found + later.second).distinctBy { it.text("id") } else found
                             failure = ""
                         }
                     }

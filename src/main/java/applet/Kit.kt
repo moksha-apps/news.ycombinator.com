@@ -356,12 +356,12 @@ fun Entry(title: String, detail: String = "", symbol: String? = null, tint: Colo
         else -> Modifier.clickable(enabled, role = Role.Button, onClick = action)
     }
     Column(Modifier.fillMaxWidth()) {
-        Row(touch.fillMaxWidth().heightIn(min = 52.dp).padding(start = Gutter, end = if (trail != null) 4.dp else Gutter, top = 12.dp, bottom = 12.dp),
+        Row(touch.fillMaxWidth().heightIn(min = 52.dp).padding(start = Gutter, end = if (trail != null) 4.dp else Gutter, top = if (trail != null) 2.dp else 12.dp, bottom = if (trail != null) 2.dp else 12.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (lead != null) lead()
             if (symbol != null) Symbol(symbol, if (!enabled) muted else if (tint == ink) palettes.current.muted else tint, 21)
-            Column(Modifier.weight(1f)) {
-                Label(title, 15f, color = if (enabled) tint else muted, weight = FontWeight.Medium)
+            Column(Modifier.weight(1f).padding(vertical = if (trail != null) 6.dp else 0.dp)) {
+                Label(title, 15f, color = if (!enabled) muted else if (tint == accent) ink else tint, weight = FontWeight.Medium)
                 if (detail.isNotEmpty()) Label(detail, 13f, Modifier.padding(top = 1.dp), muted)
             }
             if (value.isNotEmpty()) Label(value, 13.5f, Modifier.widthIn(max = 150.dp), muted, lines = 1)

@@ -70,7 +70,9 @@ private fun Title(row: JSONObject, reader: Reader) {
     val site = row.text("domain")
     val age = row.text("age")
     // The facts stay together, so a site never parts from its age at the end of a line.
-    val facts = listOf(site.ifBlank { row.text("submitter").let { if (it.isBlank()) "" else "by $it" } }, compactAge(age))
+    val facts = if (reader.searching) listOf(site, row.text("submitter").let { if (it.isBlank()) "" else it }, age.removeSuffix(" ago"))
+        .filter { it.isNotBlank() }.joinToString(" · ").replace(' ', '\u00a0')
+    else listOf(site.ifBlank { row.text("submitter").let { if (it.isBlank()) "" else "by $it" } }, compactAge(age))
         .filter { it.isNotBlank() }.joinToString(" · ").replace(' ', '\u00a0')
     val quiet = muted
     val found = palettes.current.found

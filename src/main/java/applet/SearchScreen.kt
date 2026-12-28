@@ -1,0 +1,520 @@
+package applet
+
+import androidx.compose.animation.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.*
+import java.time.*
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.delay
+import org.json.JSONObject
+
+/** Recent and saved searches of whoever is reading. Null until the site has said who that is. */
+@Composable
+internal fun searchesOf(reader: Reader): SearchHistory? {
+    val context = LocalContext.current
+    val owner = reader.account.takeIf { it.isNotEmpty() }?.let { "user:$it" } ?: "guest".takeIf { reader.signedOut }
+    return remember(owner) { owner?.let { SearchHistory.of(context, it) } }
+}
+
+/** Leaves the field and shows the results of [next]. */
+internal fun Reader.submit(next: Search, history: SearchHistory?) {
+    val asked = next.copy(query = next.query.trim().take(200), page = 0, prefix = false)
+    typing = false
+    // No words and no filters ask for nothing.
+    if (asked.query.isEmpty() && asked == searchDefault.copy(prefix = false)) return searchFor(searchDefault)
+    history?.submitted(asked)
+    searchFor(asked)
+}
+
+internal val Search.link get() = "https://hn.algolia.com$path"
+
+/**
+ * The field and what surrounds it. On the start page it rests under the title. Touching it folds the title away,
+ * so the same field moves up into the bar.
+ */
+@Composable
+internal fun SearchTop(reader: Reader) {
+    val request = reader.search
+    val history = searchesOf(reader)
+    val home = request.idle && !reader.typing && !reader.pushed
+    var words by remember { mutableStateOf(request.query) }
+    var sheet by remember { mutableStateOf("") }
+    val focus = LocalFocusManager.current
+    val field = remember { FocusRequester() }
+    val asked = remember { reader.focusSearch }
+    LaunchedEffect(reader.focusSearch) { if (reader.focusSearch != asked) field.requestFocus() }
+    LaunchedEffect(request.query, reader.typing) {
+        if (!reader.typing) { words = request.query; focus.clearFocus() }
+    }
+    LaunchedEffect(words, reader.typing) {
+        if (!reader.typing || words.trim() == reader.search.query) return@LaunchedEffect
+        delay(320)
+        // The keyboard's Search key may have sent this very query during the pause.
+        if (reader.typing && words.trim() != reader.search.query)
+            reader.searchFor(reader.search.copy(query = words.trim(), page = 0, prefix = true))
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Reveal(home) {
+            Bar("Search", big = true, divided = false) { IconAction("Settings", "Search settings") { reader.open("@search-settings") } }
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            AnimatedVisibility(!home, enter = expandHorizontally(Motion.quick()) + fadeIn(Motion.quick()),
+                exit = shrinkHorizontally(Motion.quick()) + fadeOut(Motion.quickOut())) {
+                Row { Spacer(Modifier.width(4.dp)); IconAction("Back") { reader.back() } }
+            }
+            val results = !home && !reader.typing
+            Input(words, "Stories, comments, people", Modifier.weight(1f)
+                .padding(start = if (home) Gutter else 4.dp, end = if (results) 0.dp else Gutter)
+                .focusRequester(field).onFocusChanged { if (it.isFocused) reader.typing = true }, "Search",
+                submit = { reader.submit(reader.search.copy(query = words), history) }) { words = it.take(200) }
+            if (results) IconAction("More", "This search") { sheet = "This search" }
+        }
+        if (!home) Divider()
+        Reveal(!home && !reader.typing) {
+            val usual = reader.searchDefault
+            Chips(Modifier.padding(bottom = 4.dp)) {
+                Chip(searchTypes.getValue(request.type), request.type != "story", true, Role.DropdownList) { sheet = "Search in" }
+                Chip(searchOrders.getValue(request.sort), request.sort != "byPopularity", true, Role.DropdownList) { sheet = "Order" }
+                Chip(request.dateLabel(), request.period != "all", true, Role.DropdownList) { sheet = "When" }
+                Chip("More", request.limits().isNotEmpty(), role = Role.Button, symbol = "Tune", description = "More filters") { sheet = "More filters" }
+                if (request.copy(query = "", prefix = true, page = 0) != usual)
+                    Chip("Clear filters", role = Role.Button) { reader.submit(usual.copy(query = ArchiveFilters(request.query).keywords), null) }
+            }
+        }
+    }
+    val saved = history?.find(request)
+    // Opening a saved search counts as having seen what it finds.
+    LaunchedEffect(saved?.name, reader.results) {
+        if (saved != null && reader.results != null && (saved.fresh > 0 || saved.seen == 0L))
+            history.keep(saved.copy(seen = System.currentTimeMillis() / 1000, fresh = 0), saved)
+    }
+    Sheet(sheet.ifEmpty { null }, { sheet = "" }) { name -> SearchSheet(reader, name, { sheet = it }, history) }
+}
+
+@Composable
+internal fun SearchSheet(reader: Reader, name: String, show: (String) -> Unit, history: SearchHistory?) {
+    val context = LocalContext.current
+    val request = reader.search
+    fun choose(next: Search) { show(""); reader.submit(next, null) }
+    when (name) {
+        "Search in" -> Choices(name, searchTypes, request.type) { choose(request.copy(type = it)) }
+        "Order" -> OrderChoice(request.sort) { choose(request.copy(sort = it)) }
+        "When" -> WhenChoice(request, { show("dates") }) { choose(request.copy(period = it, start = 0, end = 0)) }
+        "dates" -> DateRange(request) { choose(request.between(it)) }
+        "More filters" -> MoreFilters(request) { choose(it) }
+        "save" -> SaveSearch(history?.find(request) ?: SavedSearch(request, request.title()), "Save this search") { entry ->
+            show("")
+            history?.keep(entry.copy(seen = System.currentTimeMillis() / 1000), history.find(request))
+            reader.say("Search saved", "View") { reader.searchFor(reader.searchDefault) }
+        }
+        else -> {
+            SheetTitle(name)
+            val kept = history?.find(request)
+            if (history != null && kept == null) Entry("Save this search", symbol = "Alerts") { show("save") }
+            if (history != null && kept != null) Entry("Stop saving this search", symbol = "Saved") { show(""); history.remove(kept) }
+            Entry("Copy link to results", symbol = "Link") { show(""); context.copy(request.link); reader.say("Link copied") }
+            Entry("Share", symbol = "Share") { show(""); share(context, request.link) }
+            Entry("Open on hn.algolia.com", symbol = "Website") { show(""); reader.site() }
+            Entry("Ways to search better", symbol = "Help") { show(""); reader.open("@search-help") }
+            Entry("Search settings", symbol = "Settings") { show(""); reader.open("@search-settings") }
+        }
+    }
+}
+
+// ---- The start page -------------------------------------------------------
+
+@Composable
+internal fun SearchHome(reader: Reader, end: Dp) {
+    val history = searchesOf(reader)
+    var menu by remember { mutableStateOf<SavedSearch?>(null) }
+    var editing by remember { mutableStateOf<SavedSearch?>(null) }
+    val plain = reader.searchDefault
+    fun top(next: Search) = reader.submit(next.copy(query = "", type = "story", sort = "byPopularity"), null)
+    if (history != null) NewMatches(reader, history)
+    LazyColumn(Modifier.fillMaxSize().background(page), reader.scroll, PaddingValues(bottom = end + 16.dp)) {
+        item("kinds") {
+            Chips(Modifier.padding(top = 2.dp)) {
+                for (kind in listOf("ask_hn", "show_hn", "launch_hn", "job", "poll"))
+                    Chip(searchTypes.getValue(kind), role = Role.Button) { reader.submit(plain.copy(type = kind, query = ""), null) }
+            }
+        }
+        if (history != null && history.recent.isNotEmpty()) {
+            item("recent") {
+                Heading("Recent", action = "Clear") {
+                    reader.asking = Question("Clear recent searches?", "Saved searches stay.", "Clear", harmful = true) { history.clear() }
+                }
+            }
+            items(history.recent.take(8), key = { "r" + it.archiveKey }) { recent ->
+                Box(Modifier.animateItem(Motion.quick(), Motion.page(), Motion.quickOut())) {
+                    Entry(recent.query, symbol = "Clock", trail = {
+                        IconAction("Close", "Forget ${recent.query}", muted) { history.forget(recent) }
+                    }) { reader.submit(recent, history) }
+                }
+            }
+        }
+        if (history != null && history.saved.isNotEmpty()) {
+            item("saved") { Heading("Saved searches") }
+            items(history.saved, key = { "s" + it.search.archiveKey }) { entry ->
+                Box(Modifier.animateItem(Motion.quick(), Motion.page(), Motion.quickOut())) {
+                    Entry(entry.name, if (entry.fresh > 0) "${entry.fresh} new since ${sinceDay(entry.seen)}" else entry.search.brief(),
+                        symbol = if (entry.tell) "Alerts" else "Saved", tint = if (entry.fresh > 0) accent else ink,
+                        trail = { IconAction("More", "Options for ${entry.name}", muted) { menu = entry } }) { reader.submit(entry.search, null) }
+                }
+            }
+        }
+        item("back") {
+            Group("Look back") {
+                Entry("Top stories, past 24 hours", symbol = "Active") { top(plain.copy(period = "last24h")) }
+                Entry("Top stories, past week", symbol = "Calendar") { top(plain.copy(period = "pastWeek")) }
+                Entry("This week in another year", symbol = "Calendar") { reader.open("@search-years") }
+                Entry("Ways to search better", symbol = "Help") { reader.open("@search-help") }
+            }
+        }
+    }
+    Sheet(menu, { menu = null }) { entry ->
+        SheetTitle(entry.name)
+        Entry("Rename or change", symbol = "Edit") { menu = null; editing = entry }
+        Entry(if (entry.tell) "Stop telling me" else "Tell me about new results", symbol = if (entry.tell) "Quiet" else "Alerts") {
+            menu = null; history?.keep(entry.copy(tell = !entry.tell), entry)
+        }
+        Entry("Delete", symbol = "Delete", tint = danger) {
+            menu = null
+            history?.remove(entry)
+            reader.say("Search deleted", "Undo") { history?.keep(entry) }
+        }
+    }
+    Sheet(editing, { editing = null }) { entry ->
+        SaveSearch(entry, "Change this search", true) { next -> editing = null; history?.keep(next, entry) }
+    }
+}
+
+/** "Stories, newest first, past week" under a saved search with nothing new. */
+private fun Search.brief() = listOf(searchTypes.getValue(type), searchOrders.getValue(sort).lowercase(),
+    if (period == "all") "" else dateLabel().replaceFirstChar { it.lowercase() }).filter { it.isNotEmpty() }.joinToString(", ")
+
+private fun sinceDay(seconds: Long): String {
+    val day = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()).toLocalDate()
+    return when (day) {
+        LocalDate.now() -> "earlier today"
+        LocalDate.now().minusDays(1) -> "yesterday"
+        else -> day.format(DateTimeFormatter.ofPattern(if (day > LocalDate.now().minusDays(7)) "EEEE" else "d MMMM", Locale.UK))
+    }
+}
+
+/** Looks for new matches of the searches that asked for it, while the start page is open. One look every half hour is plenty. */
+@Composable
+private fun NewMatches(reader: Reader, history: SearchHistory) = LaunchedEffect(history) {
+    delay(1500)
+    for (entry in history.saved.filter { it.tell && it.seen > 0 }) {
+        val looked = looks[entry.search.archiveKey] ?: 0
+        if (System.currentTimeMillis() - looked < 1_800_000) continue
+        val hits = reader.archivePage(entry.search.copy(sort = "byDate"), entry.seen.toString()) ?: return@LaunchedEffect
+        looks[entry.search.archiveKey] = System.currentTimeMillis()
+        history.find(entry.search)?.let { now ->
+            val fresh = hits.count { it.optLong("publishedAt") > now.seen }
+            if (fresh != now.fresh) history.keep(now.copy(fresh = fresh), now)
+        }
+        delay(600)
+    }
+}
+private val looks = mutableMapOf<String, Long>()
+
+// ---- While typing ---------------------------------------------------------
+
+/** What the words so far could mean, above the results that already follow them. */
+@Composable
+internal fun Suggestions(reader: Reader) {
+    val history = searchesOf(reader)
+    val words = reader.search.query
+    val known = (history?.recent.orEmpty().map { it to "Clock" } + history?.saved.orEmpty().map { it.search to "Saved" })
+        .filter { (search) -> search.query.isNotBlank() && search.query != words && search.query.contains(words, true) }
+        .distinctBy { it.first.query }.take(if (words.isEmpty()) 8 else 3)
+    Column(Modifier.fillMaxWidth()) {
+        if (words.isNotEmpty() || known.isNotEmpty()) Heading(if (words.isEmpty()) "Recent" else "Searches")
+        if (words.isNotEmpty()) Entry(words, symbol = "Search") { reader.submit(reader.search, history) }
+        for ((search, symbol) in known) Entry(search.query, symbol = symbol) { reader.submit(search, history) }
+        if (words.isNotEmpty() && ' ' !in words && ':' !in words && '>' !in words) {
+            Heading("People and sites")
+            if (validUser(words)) Entry("Posts by “$words”", symbol = "Me") {
+                reader.submit(reader.search.copy(query = "by:$words", type = "all"), history)
+            }
+            if (words.matches(Regex("[A-Za-z0-9.-]+"))) Entry("Posts from sites named “$words”", symbol = "Globe") {
+                reader.submit(reader.search.copy(query = "site:${words.lowercase()}", type = "story"), history)
+            }
+        }
+    }
+}
+
+// ---- Results --------------------------------------------------------------
+
+@Composable
+internal fun ResultLine(reader: Reader) {
+    val found = reader.results ?: return
+    val request = reader.search
+    val site = found.text("site")
+    val total = found.optInt("hits")
+    val limits = request.limits().filterNot { site.isNotEmpty() && it.startsWith("from ") }
+    val text = when {
+        // The search site cannot count one site's posts, so only what is on the page is counted.
+        site.isNotEmpty() -> "${reader.rows.orEmpty().size} from $site so far"
+        request.query.isBlank() && request.period == "all" -> "Everything, " + searchOrders.getValue(request.sort).replaceFirstChar { it.lowercase() }
+        request.type == "comment" -> plural(total, "comment")
+        else -> plural(total, "result")
+    }
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 11.dp), Arrangement.SpaceBetween, Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically) {
+        Label((listOf(text) + limits).joinToString(" · "), 13.5f, Modifier.padding(end = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, muted, weight = FontWeight.Medium)
+        Eyebrow("Powered by Algolia")
+    }
+}
+
+@Composable
+internal fun MoreResults(reader: Reader) {
+    val total = reader.results?.optInt("hits") ?: 0
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 22.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
+        if (reader.moreResults) Action(if (reader.extending) "Loading…" else "Show ${reader.search.size} more", Modifier.fillMaxWidth(),
+            enabled = !reader.extending) { reader.showMoreResults() }
+        if (total > 1000) Label("Search stops at 1,000 results. Narrow the dates to go deeper.", 13.5f, color = muted, align = TextAlign.Center)
+        else if (!reader.moreResults && total > 8) Label("That’s everything it found.", 13.5f, color = muted, align = TextAlign.Center)
+    }
+}
+
+@Composable
+internal fun NoResults(reader: Reader) {
+    val request = reader.search
+    val history = searchesOf(reader)
+    val kind = when (request.type) { "comment" -> "comments"; "all" -> "posts"; "job" -> "jobs"; "poll" -> "polls"; else -> "stories" }
+    val narrowed = request.period != "all" || request.limits().isNotEmpty()
+    Empty(Art.STILL, "No $kind match", if (narrowed) "Check the spelling, try fewer words, or widen the filters."
+        else "Check the spelling, try fewer words, or look in " + if (request.type == "comment") "stories." else "comments.") {
+        if (request.type == "comment") Action("Search stories", tone = Tone.MAIN) { reader.submit(request.copy(type = "story"), history) }
+        else Action("Search comments", tone = Tone.MAIN) { reader.submit(request.copy(type = "comment"), history) }
+        if (!request.typo) Action("Turn on typo help") { reader.submit(request.copy(typo = true), history) }
+    }
+}
+
+/** The search site is separate from Hacker News, so one can be down while the other works. What is saved here still counts. */
+@Composable
+internal fun SearchFailure(reader: Reader) {
+    if (!reader.rows.isNullOrEmpty()) return Note("Couldn’t refresh these results.", symbol = "Offline") {
+        Action("Retry", tone = Tone.PLAIN) { reader.refresh() }
+    }
+    val words = ArchiveFilters(reader.search.query).keywords.lowercase()
+    var saved by remember(words) { mutableStateOf<List<JSONObject>>(emptyList()) }
+    LaunchedEffect(words) {
+        if (words.length < 2) return@LaunchedEffect
+        val found = mutableListOf<JSONObject>()
+        try {
+            reader.library.forEachPage { entries ->
+                entries.map { it.story() }.filterTo(found) { words in it.text("title").lowercase() || words in it.text("domain").lowercase() }
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        // The library has its own page for its own trouble. Here it only had something to add.
+        catch (_: Exception) { return@LaunchedEffect }
+        saved = found
+    }
+    Column {
+        if (saved.isNotEmpty()) {
+            Note("No answer from search. Showing what’s saved on this phone.", symbol = "Offline") {
+                Action("Try again", tone = Tone.PLAIN) { reader.refresh() }
+            }
+            for (story in saved.take(30)) Story(story, reader)
+            Label(if (saved.size == 1) "1 of your saved stories matches." else "${saved.size} of your saved stories match.", 13.5f,
+                Modifier.fillMaxWidth().padding(24.dp), muted, align = TextAlign.Center)
+        } else Empty(Art.PEAK, "Search didn’t answer", "Hacker News itself is fine. Search runs on another service.", tone = 2) {
+            Action("Try again", tone = Tone.MAIN, symbol = "Refresh") { reader.refresh() }
+        }
+    }
+}
+
+// ---- Sheets ---------------------------------------------------------------
+
+@Composable
+internal fun Choices(title: String, options: Map<String, String>, current: String, choose: (String) -> Unit) {
+    SheetTitle(title)
+    Column(Modifier.choices()) { for ((id, label) in options) Entry(label, chosen = id == current) { choose(id) } }
+}
+
+private fun Modifier.choices() = semantics { selectableGroup() }
+
+@Composable
+internal fun OrderChoice(current: String, choose: (String) -> Unit) {
+    SheetTitle("Order")
+    Entry("Popular first", "Points, comments and how well it matches", chosen = current == "byPopularity") { choose("byPopularity") }
+    Entry("Newest first", chosen = current == "byDate") { choose("byDate") }
+}
+
+@Composable
+internal fun WhenChoice(request: Search, range: (() -> Unit)?, choose: (String) -> Unit) {
+    SheetTitle("When")
+    for ((id, label) in searchDates) if (id != "custom") Entry(label, chosen = id == request.period) { choose(id) }
+    if (range != null) Entry("Choose dates", request.days()?.short().orEmpty(), symbol = "Calendar", arrow = true, action = range)
+}
+
+@Composable
+private fun DateRange(request: Search, apply: (ClosedRange<LocalDate>) -> Unit) {
+    val today = LocalDate.now()
+    var range by remember { mutableStateOf(request.days() ?: (today.minusDays(6)..today)) }
+    // The next tap ends the range that the last one began.
+    var open by remember { mutableStateOf(false) }
+    var month by remember { mutableStateOf(YearMonth.from(range.start)) }
+    val long = DateTimeFormatter.ofPattern(if (range.start.year == today.year && range.endInclusive.year == today.year) "d MMMM" else "d MMMM yyyy", Locale.UK)
+    val sameMonth = YearMonth.from(range.start) == YearMonth.from(range.endInclusive)
+    SheetTitle(when {
+        open -> "From ${range.start.format(long)}"
+        range.start == range.endInclusive -> range.start.format(long)
+        else -> "From ${if (sameMonth) "${range.start.dayOfMonth}" else range.start.format(long)} to ${range.endInclusive.format(long)}"
+    }, if (open) "Now the last day" else "")
+    Month(month, range, { month = it }) { day ->
+        range = if (open && day >= range.start) range.start..day else day..day
+        open = !open || day < range.start
+    }
+    Action("Show these dates", Modifier.padding(horizontal = Gutter).fillMaxWidth(), Tone.MAIN) { apply(range) }
+}
+
+private val digits = KeyboardOptions(keyboardType = KeyboardType.Number)
+
+@Composable
+private fun MoreFilters(request: Search, apply: (Search) -> Unit) {
+    val fields = remember(request.query) { ArchiveFilters(request.query) }
+    SheetTitle("More filters")
+    Column(Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 14.dp), Arrangement.spacedBy(14.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Field("Points, at least", Modifier.weight(1f)) { Input(fields.points, "Any", Modifier.fillMaxWidth(), keyboard = digits) { fields.points = it.filter(Char::isDigit).take(9) } }
+            Field("Comments, at least", Modifier.weight(1f)) { Input(fields.comments, "Any", Modifier.fillMaxWidth(), keyboard = digits) { fields.comments = it.filter(Char::isDigit).take(9) } }
+        }
+        val name = fields.name.trim()
+        Field("By this person", error = if (name.isEmpty() || validUser(name)) "" else "That isn’t a Hacker News username.") {
+            Input(fields.name, "Username", Modifier.fillMaxWidth(), keyboard = exact) { fields.name = it.take(64) }
+        }
+        Field("From this site") { Input(fields.site, "example.com", Modifier.fillMaxWidth(), keyboard = exact) { fields.site = it.take(200) } }
+        Field("Inside this story") { Input(fields.story, "Story number or link", Modifier.fillMaxWidth(), keyboard = exact) { fields.story = it.take(128) } }
+        val query = fields.build()
+        Reveal(query == null) { Wrong("Check the site and the story, and keep it short.") }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Action("Clear", Modifier.weight(1f)) { apply(request.copy(query = fields.keywords)) }
+            Action("Show results", Modifier.weight(1f), Tone.MAIN, enabled = query != null) {
+                if (query != null) apply(request.copy(query = query, type = if (fields.story.isBlank()) request.type else "comment"))
+            }
+        }
+    }
+}
+
+private val exact = KeyboardOptions(capitalization = KeyboardCapitalization.None,
+    autoCorrectEnabled = false, keyboardType = KeyboardType.Uri)
+
+@Composable
+private fun SaveSearch(entry: SavedSearch, title: String, words: Boolean = false, save: (SavedSearch) -> Unit) {
+    var name by remember(entry) { mutableStateOf(entry.name) }
+    var query by remember(entry) { mutableStateOf(entry.search.query) }
+    var tell by remember(entry) { mutableStateOf(entry.tell) }
+    SheetTitle(title)
+    Column(Modifier.padding(start = Gutter, end = Gutter, top = 14.dp, bottom = 6.dp), Arrangement.spacedBy(14.dp)) {
+        Field("Name") { Input(name, "Name", Modifier.fillMaxWidth()) { name = it.take(80) } }
+        if (words) Field("Looks for") { Input(query, "Words", Modifier.fillMaxWidth(), keyboard = exact) { query = it.take(200) } }
+    }
+    Entry("Tell me about new results", "Checked while the applet is open", on = tell) { tell = !tell }
+    Action("Save", Modifier.padding(start = Gutter, end = Gutter, top = 12.dp).fillMaxWidth(), Tone.MAIN, enabled = name.isNotBlank()) {
+        save(entry.copy(search = entry.search.copy(query = query.trim()), name = name.trim(), tell = tell))
+    }
+}
+
+// ---- Pages that belong to Search ------------------------------------------
+
+private val ways = listOf(
+    "“paper notebook”" to "These words, in this order",
+    "radio -music" to "Leave out a word",
+    "by:priyar" to "Written by one person",
+    "story:4129" to "Only comments on that story",
+    "points>100" to "More than that many points",
+    "comments>20" to "More than that many comments",
+    "date>1772000000" to "After a moment in time, as a number",
+)
+
+@Composable
+internal fun BetterSearch(reader: Reader, end: Dp) = Column(Modifier.fillMaxSize().background(page).verticalScroll(rememberScrollState()).padding(bottom = end)) {
+    Label("Put these in the search box, on their own or together.", 15f, Modifier.padding(start = Gutter, end = Gutter, top = 14.dp, bottom = 6.dp), muted)
+    for ((example, meaning) in ways) {
+        Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Label(example, 15.5f, weight = FontWeight.Medium)
+                Label(meaning, 13.5f, Modifier.padding(top = 3.dp), muted)
+            }
+            Action("Use", tone = Tone.PLAIN, small = true, description = "Use $example") {
+                reader.findStories(reader.searchDefault.copy(query = example.replace('“', '"').replace('”', '"'),
+                    type = if (example.startsWith("story:")) "comment" else reader.searchDefault.type, prefix = false))
+            }
+        }
+        Divider()
+    }
+}
+
+/** The same week, year by year. */
+@Composable
+internal fun OtherYears(reader: Reader, end: Dp) {
+    val today = LocalDate.now()
+    LazyColumn(Modifier.fillMaxSize().background(page), contentPadding = PaddingValues(bottom = end)) {
+        items((today.year - 1 downTo 2007).toList()) { year ->
+            val last = today.withYear(year)
+            Entry("This week in $year", (last.minusDays(6)..last).short(), arrow = true) {
+                reader.findStories(reader.searchDefault.copy(query = "", type = "story", sort = "byPopularity").between(last.minusDays(6)..last))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SearchSettings(reader: Reader, end: Dp) {
+    val context = LocalContext.current
+    val history = searchesOf(reader)
+    var usual by remember { mutableStateOf(reader.searchDefault) }
+    var choosing by remember { mutableStateOf("") }
+    fun set(next: Search) {
+        choosing = ""
+        usual = next
+        context.saveDefaults(next)
+        if (reader.search.idle) reader.search = next
+        reader.searchDefault = next
+    }
+    Column(Modifier.fillMaxSize().background(page).verticalScroll(rememberScrollState()).padding(bottom = end + 16.dp)) {
+        Entry("Search in", value = searchTypes.getValue(usual.type), arrow = true) { choosing = "type" }
+        Entry("Order", value = searchOrders.getValue(usual.sort), arrow = true) { choosing = "order" }
+        Entry("When", value = searchDates.getValue(usual.period), arrow = true) { choosing = "when" }
+        Entry("Results at a time", value = usual.size.toString(), arrow = true) { choosing = "size" }
+        Group("Matching") {
+            Entry("Look inside story text", "Not only titles", on = usual.body) { set(usual.copy(body = !usual.body)) }
+            Entry("Let a username match too", on = usual.usernames) { set(usual.copy(usernames = !usual.usernames)) }
+            Entry("Allow small typing mistakes", on = usual.typo) { set(usual.copy(typo = !usual.typo)) }
+        }
+        if (history != null) Group("Kept on this phone") {
+            Entry("Remember recent searches", on = history.enabled) { history.setRetention(!history.enabled) }
+            Entry("Clear recent searches", symbol = "Delete", enabled = history.recent.isNotEmpty()) {
+                reader.asking = Question("Clear recent searches?", "Saved searches stay.", "Clear", harmful = true) { history.clear() }
+            }
+        }
+    }
+    Sheet(choosing.ifEmpty { null }, { choosing = "" }) { name ->
+        when (name) {
+            "type" -> Choices("Search in", searchTypes, usual.type) { set(usual.copy(type = it)) }
+            "order" -> OrderChoice(usual.sort) { set(usual.copy(sort = it)) }
+            "when" -> WhenChoice(usual, null) { set(usual.copy(period = it)) }
+            else -> Choices("Results at a time", searchSizes.associate { "$it" to "$it" }, "${usual.size}") { set(usual.copy(size = it.toInt())) }
+        }
+    }
+}

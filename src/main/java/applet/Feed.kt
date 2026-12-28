@@ -105,7 +105,6 @@ private fun arrival(waiting: Boolean): Animatable<Float, *> {
 
 @Composable
 internal fun Listing(reader: Reader, end: Dp) = Column(Modifier.fillMaxSize()) {
-    if (reader.searching) { SearchHeader(reader); Divider() }
     key(reader.path, reader.search) {
         val scroll = reader.scroll
         val rows by remember(reader) { derivedStateOf { reader.rows?.let(reader::displayedRows) } }
@@ -141,17 +140,18 @@ internal fun Listing(reader: Reader, end: Dp) = Column(Modifier.fillMaxSize()) {
                             }
                         }
                     }
-                    if (reader.searching) reader.results?.let { found ->
-                        item(key = "total") { Label(found.text("total") + " · Powered by Algolia", Modifier.padding(horizontal = Gutter, vertical = 12.dp), 13, muted) }
-                    }
+                    if (reader.searching && reader.typing) item(key = "suggestions") { Suggestions(reader) }
+                    if (reader.searching && reader.results != null && !rows.isNullOrEmpty()) item(key = "total") { ResultLine(reader) }
                     reader.profile?.let { item(key = "profile") { Profile(it, reader) } }
                     if (reader.detail == null) reader.openingStory?.let { item(key = "opening") { Head(it, null, reader) } }
                     if (!reader.threadFilter.open || reader.isHiring) reader.detail?.let { item(key = "detail") { Detail(it, reader) } }
-                    if (reader.failure.isNotEmpty()) item(key = "failure") { Failure(reader) }
+                    if (reader.failure.isNotEmpty()) item(key = "failure") {
+                        Centred(rows == null && reader.detail == null && reader.profile == null) { if (reader.searching) SearchFailure(reader) else Failure(reader) }
+                    }
                     val list = rows
                     if (list == null) {
                         if (stale) items(reader.previousResults) { Past { Record(it, reader) } }
-                        else if (reader.failure.isEmpty()) item(key = "loading") { Waiting(reader) }
+                        else if (reader.failure.isEmpty() && !(reader.searching && reader.search.idle)) item(key = "loading") { Waiting(reader) }
                     } else if (list.isEmpty()) item(key = "empty") {
                         // Under a story's head it takes what the head leaves, on its own page the whole of it.
                         val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
@@ -162,7 +162,7 @@ internal fun Listing(reader: Reader, end: Dp) = Column(Modifier.fillMaxSize()) {
                         Box(Modifier.animateItem(Motion.quick(), Motion.page(), Motion.quickOut())
                             .graphicsLayer { alpha = arrived.value }) { Record(it, reader) }
                     }
-                    if (reader.searching && list != null) item(key = "pages") { SearchPages(reader) }
+                    if (reader.searching && list != null) item(key = "pages") { if (list.isNotEmpty()) MoreResults(reader) }
                     if (reader.route == "/item") item(key = "rest") { ThreadFooter(reader) }
                     if (reader.more.isNotEmpty() && !grows) item(key = "more") {
                         Action(if (reader.route == "/item") "Next page of comments" else "Next page",
@@ -174,6 +174,13 @@ internal fun Listing(reader: Reader, end: Dp) = Column(Modifier.fillMaxSize()) {
             NextComment(reader, Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = end + 18.dp))
         }
     }
+}
+
+/** A message that has the page to itself sits in the middle of it. */
+@Composable
+private fun Centred(alone: Boolean, content: @Composable () -> Unit) {
+    val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    Box(Modifier.fillMaxWidth().heightIn(min = if (alone) window * .72f else 0.dp), Alignment.CenterStart) { content() }
 }
 
 /** Results of the search before this one. They show where the new ones will be, nothing more. */
@@ -291,10 +298,7 @@ private fun Nothing(reader: Reader) {
             Action("Look at the mute list") { reader.open("@settings") }
         }
         reader.route == "/user" -> Empty(Art.ORBIT, "No such user")
-        reader.searching -> Empty(Art.STILL, "No results", "Try other words or a wider filter.") {
-            if (reader.search.type !in setOf("comment", "all") && reader.search.query.isNotBlank())
-                Action("Search comments") { reader.searchFor(reader.search.copy(type = "comment", page = 0)) }
-        }
+        reader.searching -> NoResults(reader)
         reader.route == "/submitted" -> Empty(Art.STRATA, "No posts yet")
         reader.route == "/threads" -> Empty(Art.DUNES, "No comments yet")
         reader.route == "/favorites" -> Empty(Art.ARCH, "No favorites yet", "Stories marked as favorite on Hacker News appear here.")

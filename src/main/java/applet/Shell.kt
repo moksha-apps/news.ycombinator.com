@@ -56,6 +56,10 @@ private fun ColumnScope.Screen(reader: Reader, settings: Appearance, end: Dp) {
             reader.siteNotice != null -> Interruption(reader)
             reader.reading -> PostReader(reader, settings, end)
             reader.path == "@lists" -> MoreLists(reader, end)
+            reader.path == "@search-settings" -> SearchSettings(reader, end)
+            reader.path == "@search-help" -> BetterSearch(reader, end)
+            reader.path == "@search-years" -> OtherYears(reader, end)
+            reader.searching && reader.search.idle && !reader.typing -> SearchHome(reader, end)
             reader.path in listOf("/submit", "@post") || reader.path.startsWith("@reply:") -> Composer(reader, end)
             reader.path == "@me" || reader.path == "@settings" -> Personal(reader, settings, end)
             reader.path in listOf("@save", "@saved", "@folders") -> LibraryScreen(reader, end)
@@ -68,6 +72,7 @@ private fun ColumnScope.Screen(reader: Reader, settings: Appearance, end: Dp) {
 @Composable
 private fun Top(reader: Reader) {
     if (reader.route == "/item" && !reader.reading) return ThreadBar(reader)
+    if (reader.searching) return SearchTop(reader)
     val back: (() -> Unit)? = if (reader.pushed || reader.reading) ({ reader.back() }) else null
     val place = placeOf(reader.path)
     val title = if (reader.reading) "Reader view" else place?.heading ?: reader.screenTitle()
@@ -76,9 +81,9 @@ private fun Top(reader: Reader) {
         reader.route == "/from" -> "Stories from this site"
         else -> place?.sub.orEmpty()
     }
-    Bar(title, detail = detail, back = back, big = back == null, divided = !reader.searching) {
+    Bar(title, detail = detail, back = back, big = back == null) {
         if (reader.route == "/from") IconAction("Search", "Search this site") { reader.findStories(reader.path.substringAfter("site=")) }
-        val local = reader.path.startsWith("@") && !reader.searching
+        val local = reader.path.startsWith("@")
         if (!reader.reading && !local && reader.path != "/submit") IconAction("More", "Page options") { reader.options = true }
     }
     if (reader.route == "/front") DayBar(reader)
