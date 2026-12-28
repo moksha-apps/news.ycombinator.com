@@ -76,12 +76,12 @@ private fun Swatch(name: String, preview: Palette, chosen: Boolean, modifier: Mo
 fun Personal(reader: Reader, settings: Appearance, end: Dp) {
     Column(Modifier.fillMaxSize().verticalScroll(if (reader.path == "@me") reader.personalScroll else rememberScrollState())
         .padding(start = Gutter, end = Gutter, top = 12.dp, bottom = 24.dp + end), Arrangement.spacedBy(24.dp)) {
-        if (reader.path == "@settings") Settings(settings) else Account(reader)
+        if (reader.path == "@settings") Settings(reader, settings) else Account(reader)
     }
 }
 
 @Composable
-private fun Settings(settings: Appearance) {
+private fun Settings(reader: Reader, settings: Appearance) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Heading("Theme")
         for ((name, preview) in themes) {
@@ -91,6 +91,7 @@ private fun Settings(settings: Appearance) {
             }
         }
     }
+    reader.preferences?.let { ReadingPreferences(it, reader.library) }
     Group("Opening list") {
         for (feed in feeds) Entry(feed.title, chosen = feed.path == settings.openingList) {
             settings.openingList = feed.path

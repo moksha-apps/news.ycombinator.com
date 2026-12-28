@@ -81,12 +81,21 @@ private fun Reader.link(value: String, title: String = "", detail: String = "") 
 @Composable
 fun StoryTitle(row: JSONObject, reader: Reader, modifier: Modifier = Modifier) {
     if (reader.searching) SearchMatch(row.text("title"), reader.search.query, modifier)
-    else Label(row.text("title"), modifier, 16, weight = FontWeight.Medium)
+    else {
+        val rules = reader.preferences
+        val read = rules != null && rules.dim && rules.seen(row.text("id"))
+        Label(row.text("title"), modifier, 16, color = if (read) muted else ink, weight = FontWeight.Medium)
+        val added = rules?.newCount(row) ?: 0
+        if (added > 0) Label("+$added new comments", size = 13, color = accent)
+    }
 }
 
 internal fun Reader.article(story: JSONObject) {
     val url = story.text("articleUrl")
-    if (url.isNotEmpty()) link(url, story.text("title"), facts(story))
+    if (url.isNotEmpty()) {
+        preferences?.mark(story)
+        link(url, story.text("title"), facts(story))
+    }
     else if (route != "/item") item(story.text("id"))
 }
 

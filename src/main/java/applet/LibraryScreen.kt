@@ -49,6 +49,11 @@ fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMenu = nul
     val domain = row.text("domain")
     if (domain.matches(Regex("[A-Za-z0-9.-]{1,253}"))) Entry("More from $domain") { close(); reader.open("/from?site=$domain") }
     if (article != null) Entry("Previous discussions") { close(); reader.findStories(article) }
+    reader.preferences?.let { rules ->
+        val author = row.text("submitter")
+        if (author.isNotBlank()) Entry("Mute $author") { rules.mute(Mute.AUTHOR, author); close() }
+        if (domain.isNotBlank()) Entry("Mute " + domain.substringBefore('/')) { rules.mute(Mute.DOMAIN, domain.substringBefore('/')); close() }
+    }
     Entry("Share discussion", symbol = "Share") { close(); share(context, link) }
     Entry("Copy discussion link", symbol = "Copy") { copy("discussion", link) }
 }
@@ -101,7 +106,7 @@ fun LibraryScreen(reader: Reader, end: Dp) = key(reader.path) {
             if (editing) {
                 entry = library.find(requireNotNull(story).getString("id"))
                 note = entry?.savedNote().orEmpty()
-                selected = entry?.folderIds().orEmpty()
+                selected = entry?.folderIds() ?: reader.defaultFolders()
             }
             loaded = true
         }

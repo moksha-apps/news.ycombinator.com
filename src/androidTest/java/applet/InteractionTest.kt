@@ -797,4 +797,29 @@ class InteractionTest {
         item.remove("articleUrl")
         check(runCatching { restoredStory(item.put("id", "1&other=yes")) }.isFailure)
     }
+
+    @Test fun readingHistoryAndMutesStayLocal() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("test-reading", 0)
+        prefs.edit().clear().apply()
+        try {
+            val story = JSONObject().put("id", "100").put("comments", "2 comments")
+                .put("domain", "example.org/user").put("title", "Short guide").put("submitter", "writer")
+            val initial = Reading(prefs)
+            initial.mark(story)
+            story.put("comments", "5 comments")
+            val next = Reading(prefs)
+            check(next.seen("100") && next.newCount(story) == 3)
+            for ((kind, word) in listOf(Mute.DOMAIN to "Example.ORG", Mute.TITLE to "guide", Mute.AUTHOR to "WRITER")) {
+                next.mute(kind, word)
+                check(!Reading(prefs).accepts(story))
+                next.mute(kind, word, remove = true)
+                check(next.accepts(story))
+            }
+            next.clearHistory()
+            check(!Reading(prefs).seen("100") && next.newCount(story) == 0)
+        } finally {
+            prefs.edit().clear().apply()
+        }
+    }
 }

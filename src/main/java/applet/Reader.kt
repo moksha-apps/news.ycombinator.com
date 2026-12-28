@@ -123,18 +123,21 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         }
     }
     val library = Library()
+    internal var preferences: Reading? = null
+    internal var browse: (String) -> Unit = {}
+    private var firstTextPost = false
     var storyMenu by mutableStateOf<JSONObject?>(null)
     var editing by mutableStateOf<JSONObject?>(null)
     /** The story saved a moment ago, while its note and folder are still on offer. */
     var kept by mutableStateOf<JSONObject?>(null)
     /** Saves at once. A story that is already saved opens its bookmark instead. */
     fun keep(story: JSONObject) {
-        if (story.text("id") in library.ids) return save(story)
+        if (preferences?.prompt == true || story.text("id") in library.ids) return save(story)
         storyMenu = null
         active?.launch {
             try {
                 library.load()
-                if (story.text("id") !in library.ids) library.save(story, null, "", emptySet())
+                if (story.text("id") !in library.ids) library.save(story, null, "", defaultFolders())
                 kept = story
             } catch (e: CancellationException) {
                 throw e
@@ -143,6 +146,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             }
         }
     }
+    internal fun defaultFolders() = library.folders.map { it.text("id") }
+        .filter { it == preferences?.defaultFolder }.toSet()
+
     fun save(story: JSONObject) {
         storyMenu = null
         kept = null
@@ -225,8 +231,12 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         articleScroll = ScrollState(offset.coerceAtLeast(0))
     }
     internal var threadFilter by mutableStateOf(DiscussionFilter())
-    internal fun displayedRows(source: List<JSONObject>): List<JSONObject> =
-        if (route == "/item") threadFilter.apply(source, collapsed) else source
+    internal fun displayedRows(source: List<JSONObject>): List<JSONObject> {
+        val entries = if (route == "/item") threadFilter.apply(source, collapsed) else source
+        val rules = preferences ?: return entries
+        if (route in setOf("/hidden", "/upvoted", "/submitted", "/favorites", "/threads")) return entries
+        return entries.filter(rules::accepts)
+    }
 
     var parts by mutableIntStateOf(1)
     var partsLoaded by mutableIntStateOf(0)
@@ -602,6 +612,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             if (path == "@post") sharedPost = null
             form = null
             collapsed.clear()
+            firstTextPost = false
             threadFilter = DiscussionFilter()
             parts = 1
         }
@@ -645,6 +656,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     /** Opens another website over the applet. It shares nothing with the Hacker News session. */
     fun visit(url: String, title: String = "", detail: String = "") {
+        if (preferences?.external == true) return browse(url)
         val source = path
         leaving?.cancel()
         leaving = active?.launch {
@@ -653,7 +665,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 if (searching) lend(false)
                 val context = if (searching) "search" else "primary"
                 ask(context)
-                session.openLink(context, url, sheet(title, detail))
+                val panel = if (preferences?.showSource == false) null else sheet(title, detail)
+                if (!session.openLink(context, url, panel)) notice = "Couldn’t open this link"
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
                 recordFailure(error)
@@ -961,7 +974,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 collapsed.remove(row.text("id"))
             }
         }
-        val index = visibleThread(comments, collapsed).indexOfFirst { it.text("id") == id }
+        val index = displayedRows(comments).indexOfFirst { it.text("id") == id }
+        if (index < 0) return false
         if (index < 0) return false
         val offset = (if (detail == null) 0 else 1) + (if (failure.isEmpty()) 0 else 1)
         scroll.requestScrollToItem(index + offset)
@@ -971,7 +985,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     fun item(id: String) {
         if (!id.matches(Regex("[1-9][0-9]{0,19}"))) return
         val story = rows?.firstOrNull { it.text("id") == id && it.text("title").isNotBlank() }
+        val readFirst = preferences?.readerFirst == true && story != null && story.text("articleUrl").isBlank()
         open("/item?id=" + id)
+        firstTextPost = readFirst
         if (detail == null && story != null) openingStory = JSONObject().apply {
             for (name in listOf("title", "domain", "score", "submitter", "age")) put(name, story.text(name))
         }
@@ -997,6 +1013,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             observe("item_head", key, 1) { values ->
                 openingStory = null
                 detail = values.firstOrNull()?.optJSONObject("value")
+                val head = detail?.optJSONObject("head")
+                head?.optJSONObject("story")?.let { preferences?.mark(it) }
+                if (firstTextPost && (head?.optJSONArray("text")?.length() ?: 0) > 0) openArticle()
+                firstTextPost = false
                 more = ""
                 publishLoaded()
             }

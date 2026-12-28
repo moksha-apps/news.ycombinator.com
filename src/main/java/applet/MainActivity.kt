@@ -33,6 +33,13 @@ open class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val restored = savedInstanceState?.getBundle("reader")
         val settings = Appearance(getSharedPreferences("appearance", MODE_PRIVATE))
+        reader.preferences = Reading(getSharedPreferences("reading", MODE_PRIVATE))
+        reader.browse = { link ->
+            val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link)).addCategory(Intent.CATEGORY_BROWSABLE)
+            try { startActivity(intent) } catch (_: android.content.ActivityNotFoundException) {
+                reader.notice = "No browser available."
+            }
+        }
         if (restored != null) reader.restore(restored)
         else {
             reader.home = settings.openingList

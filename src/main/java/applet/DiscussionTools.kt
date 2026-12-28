@@ -139,6 +139,8 @@ internal fun CommentActions(row: JSONObject, reader: Reader) {
                     .put("title", body.take(1400)).put("comment", true))
             }
         }
+        val author = row.text("author")
+        if (author.isNotBlank()) Entry("Mute $author") { reader.preferences?.mute(Mute.AUTHOR, author); visible = false }
         Entry("Share comment link", symbol = "Share") { visible = false; share(context, link) }
         Entry("Open on Hacker News", symbol = "Website") { visible = false; reader.site("/item?id=$id") }
     }
