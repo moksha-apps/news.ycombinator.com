@@ -217,14 +217,15 @@ private fun CategoryOrder(reader: Reader, body: Modifier, end: Dp) {
                     CustomAccessibilityAction("Move down") { move(id, order.indexOf(id) + 1); true })
             }) {
                 Entry(name, stories(library.count(id)), lead = {
-                    Box(Modifier.size(32.dp, 48.dp).pointerInput(id) {
+                    // The grip reaches into the margin, so it is wide enough for a thumb without moving the name.
+                    Box(Modifier.width(32.dp).wrapContentWidth(Alignment.End, true).size(48.dp).pointerInput(id) {
                         detectDragGestures(onDragStart = { held = id; scope.launch { shift.snapTo(0f) } },
                             onDragEnd = { scope.launch { shift.animateTo(0f, Motion.quick()); held = null } },
                             onDragCancel = { scope.launch { shift.animateTo(0f, Motion.quick()); held = null } }) { change, by ->
                             change.consume()
                             scope.launch { shift.snapTo(shift.value + by.y); settle() }
                         }
-                    }, Alignment.CenterStart) { Symbol("Drag", if (mine) accent else muted, 20) }
+                    }.padding(start = 16.dp), Alignment.CenterStart) { Symbol("Drag", if (mine) accent else muted, 20) }
                     Tile(folder)
                 }, trail = { IconAction("Delete", "Delete $name", danger) { reader.shelf.discard(folder) } })
             }

@@ -42,11 +42,11 @@ private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMe
     val inThread = reader.route == "/item" && row.text("id") == reader.threadStory?.text("id")
     SheetTitle(if (inThread) "This story" else row.text("title"))
     val vote = actions.voteOf(row)
-    if (!local && !inThread && vote.act != null) Entry(if (vote.on) "Take back your vote" else "Upvote", symbol = "Vote", chosen = vote.on) { close(); vote.act.invoke() }
+    if (!local && !inThread && vote.act != null) Entry(if (vote.on) "Take back your vote" else "Upvote", symbol = "Vote") { close(); vote.act.invoke() }
     Entry(if (id in reader.library.ids) "Saved, change categories" else "Save", symbol = "Saved") { close(); reader.keep(row) }
     if (!local) {
         val favorite = actions.favoriteOf(row)
-        Entry(if (favorite) "Remove from favorites" else "Favorite on Hacker News", "Public", symbol = "Favorite") {
+        Entry(if (favorite) "Remove from favorites" else "Favorite on Hacker News", if (inThread) "Public" else "Anyone can see your favorites", symbol = "Favorite") {
             close(); actions.favorite(row, !favorite)
         }
         if (row.optBoolean("canUnhide")) Entry("Stop hiding", symbol = "Show") { close(); actions.hide(row, false) }
@@ -64,7 +64,7 @@ private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMe
         }
     }
     reader.preferences?.let { rules ->
-        if (author.isNotBlank()) Entry("Mute $author", symbol = "Mute") {
+        if (author.isNotBlank() && author != reader.account) Entry("Mute $author", symbol = "Mute") {
             close(); reader.mutePerson(author)
         }
         val site = domain.substringBefore('/')

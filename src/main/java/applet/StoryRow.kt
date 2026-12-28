@@ -92,11 +92,10 @@ private fun Title(row: JSONObject, reader: Reader) {
     val read = !reader.searching && rules != null && rules.dim && rules.seen(row.text("id"))
     val site = row.text("domain")
     val age = row.text("age")
-    // The facts stay together, so a site never parts from its age at the end of a line.
-    val facts = if (reader.searching) listOf(site, row.text("submitter").let { if (it.isBlank()) "" else it }, age.removeSuffix(" ago"))
-        .filter { it.isNotBlank() }.joinToString(" · ").replace(' ', '\u00a0')
-    else listOf(site.ifBlank { row.text("submitter").let { if (it.isBlank()) "" else "by $it" } }, compactAge(age))
-        .filter { it.isNotBlank() }.joinToString(" · ").replace(' ', '\u00a0')
+    // A fact is never split. A line may end after the dot between two of them.
+    val facts = (if (reader.searching) listOf(site, row.text("submitter"), age.removeSuffix(" ago"))
+        else listOf(site.ifBlank { row.text("submitter").let { if (it.isBlank()) "" else "by $it" } }, compactAge(age)))
+        .filter { it.isNotBlank() }.joinToString("\u00a0· ") { it.replace(' ', '\u00a0') }
     val quiet = muted
     val found = palettes.current.found
     val text = buildAnnotatedString {

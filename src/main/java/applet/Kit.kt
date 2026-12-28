@@ -101,7 +101,7 @@ fun Action(text: String, modifier: Modifier = Modifier, tone: Tone = Tone.SOFT, 
         .border(1.dp, border, Corner)
         .clickable(enabled = enabled, role = Role.Button, onClick = action)
         .semantics { if (description != text) contentDescription = description }
-        .padding(horizontal = if (tone == Tone.PLAIN) 10.dp else if (small) 14.dp else 20.dp, vertical = 8.dp),
+        .padding(horizontal = if (tone == Tone.PLAIN) 10.dp else if (small || LocalDensity.current.fontScale > 1.5f) 14.dp else 20.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically) {
         if (symbol != null) Symbol(symbol, tint, 18)
