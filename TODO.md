@@ -78,14 +78,15 @@
 - [x] ✅ Create, rename, recolor and delete folders. Reject case-insensitive duplicate names and offer six colors. Move folders up or down and move contents while retaining other memberships.
 - [x] ✅ Drag folders to reorder. Sort by save date, story date, points or author. Reuse one index for the current folder and query across all three ranked orders. Keep ties in service order and missing values last.
 - [x] ✅ Match a stable full sort in all three ranked orders at eight synthetic sizes. At 5,000 items, the host model counted 50 service reads instead of 190 to load the first page of each order.
-- [ ] Decide picker order and substring matching.
+- [x] ✅ Show folders in the user's manual order in the save, bulk filing, default folder and import pickers.
+- [x] ✅ Match the trimmed Saved query as a literal substring of stored search text, notes or the item's folder names. Escape `%`, `_` and `\` so they match literally. The note field ignores case only for ASCII letters.
 - [x] ✅ Edit or clear one searchable note up to 1,000 code points. Read older short notes and keep longer notes in the local snapshot.
 - [x] ✅ File multiple items, remove a membership without deleting the item, undo a single removal and confirm permanent bulk removal or clearing. Warn about uninstall loss.
 - [x] ✅ Confirm removal of a bookmark with a note. Estimate item and folder storage separately from database overhead.
 - [ ] Verify offline reopen, concurrent edits and note removal. Check sort order after writes and measure large-list latency on Android.
 - [x] ✅ Offer HTML, CSV and backup export through the system picker. Omit notes by default. Validate backup links, reuse folders, count restored and skipped items and skip existing IDs on restart.
 - [ ] Verify file round trips with and without notes, malformed files, interruption and duplicate IDs. Confirm what happens to existing notes and folder colors.
-- [x] ✅ Copy favorites or upvoted stories to Unfiled or a folder without changing the site. Count additions, duplicates and failures. Keep completed saves on stop and resume at the interrupted page. Offer first-page checks at launch.
+- [x] ✅ Copy favorites or upvoted stories to Unfiled or a folder without changing the site. Skip already saved item IDs and count them separately from additions and failed saves. Keep completed saves on stop and resume at the interrupted page. Offer first-page checks at launch.
 - [ ] Verify signed-in imports, duplicate note preservation, stop and resume, launch checks and account changes mid-import.
 
 ## 8. People and replies
