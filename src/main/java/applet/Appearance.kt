@@ -150,11 +150,13 @@ private fun Account(reader: Reader) {
         }
     }
     if (name.isNotBlank()) Group("On Hacker News") {
+        Entry("Edit profile or change password", "On Hacker News", arrow = true) { reader.site("/user?id=$name") }
         for ((label, symbol, route) in listOf(Triple("My submissions", "Post", "submitted"), Triple("My comments", "Discussion", "threads"),
             Triple("HN favorites", "Favorite", "favorites"), Triple("Upvoted", "Vote", "upvoted"), Triple("Hidden", "Hide", "hidden")))
             Entry(label, symbol = symbol, arrow = true) { reader.open("/$route?id=$name") }
     }
     Group("On this device") {
+        if (name.isNotBlank()) DraftList(reader, name)
         Entry("Saved stories", symbol = "Saved", arrow = true) { reader.tab("@saved") }
         Entry("Settings", "Theme and reading size", "Settings", arrow = true) { reader.open("@settings") }
     }

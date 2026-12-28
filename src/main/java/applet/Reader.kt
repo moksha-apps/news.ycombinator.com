@@ -407,7 +407,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         observeAccount(foreground)
                         val elsewhere = strayed
                         strayed = false
-                        if (path == "/submit" || route in listOf("/hidden", "/upvoted")) read(false)
+                        if (path.startsWith("@reply:")) read(true)
+                        else if (path == "/submit" || route in listOf("/hidden", "/upvoted")) read(false)
                         // The website left the page this screen shows. Load it again behind the rows on screen.
                         else if (elsewhere && !path.startsWith("@")) refresh()
                     }
@@ -466,6 +467,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
     /** The context whose website covers the applet's screens. */
     private var website: String? = null
+    internal var publishedReplies by mutableStateOf<List<JSONObject>?>(null)
+        private set
     var form by mutableStateOf<JSONObject?>(null)
         private set
 
@@ -731,7 +734,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         currentCoroutineContext().ensureActive()
                         val current = when {
                             context == "search" -> searching && (key == search.archiveKey || key == search.key)
-                            name == "item_head" && path.startsWith("@reply:") ->
+                            name in listOf("item_head", "item_thread") && path.startsWith("@reply:") ->
                                 key == "/item?id=" + path.substringAfter(':')
                             else -> key.substringBefore('#') == path
                         }
@@ -749,7 +752,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                             rows = null
                             restorePublicFeed()
                         }
-                        if (name == "item_head" && path.startsWith("@reply:")) detail = null
+                        if (name in listOf("item_head", "item_thread") && path.startsWith("@reply:")) detail = null
                         else failure = "Couldn’t read this page"
                     }
                     else -> Unit
@@ -772,6 +775,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         watch?.cancel()
         val key = path
         openingStory = null
+        publishedReplies = null
         notice = ""
         refreshRead = retain
         refreshing = retain
@@ -793,6 +797,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         if (!session.loadPath("primary", target)) failure = "Couldn’t reach the form"
                     }
                     if (key.startsWith("@reply:") && failure.isEmpty()) {
+                        launch { observe("item_thread", target, 200) { publishedReplies = it } }
                         observe("item_head", target, 1) { records ->
                             detail = records.firstOrNull()?.optJSONObject("value")
                         }

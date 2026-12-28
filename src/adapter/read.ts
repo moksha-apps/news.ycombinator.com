@@ -1,3 +1,4 @@
+import { itemControls } from "./itemActions.ts";
 import { moderationControls } from "./moderation.ts";
 import { FEED_RECORD_BYTES_MAX, type CommandSteps } from "@nirvanacp/moksha/page";
 import { hostOf, itemIdOf, ORIGIN, safeUrl, validItemId, type CommentEntry, type MoreLink, type Story, type TextPart } from "../model.ts";
@@ -171,6 +172,7 @@ export function story(row: Element): Story | null {
     rank: clean(row.querySelector(".rank")?.textContent, 8).replace(/\.$/, "") || null,
     ...voteState(row.id, row, sub),
     ...moderationControls(row),
+    ...itemControls(row),
   };
 }
 
@@ -275,6 +277,7 @@ export function comment(row: Element, { links = false } = {}): CommentEntry | nu
     }).slice(0, 6) : [],
     canReply: body.querySelector(".reply a[href^='reply?id=']") !== null,
     ...voteState(row.id, row),
+    ...itemControls(row),
   });
 }
 

@@ -1,4 +1,5 @@
 import { ORIGIN, validItemId } from "../model.ts";
+import { favorite } from "../adapter/itemActions.ts";
 import { moderate } from "../adapter/moderation.ts";
 import { account } from "../adapter/read.ts";
 
@@ -26,6 +27,10 @@ export function toggleEvidence(doc: Document, args: unknown) {
     const un = visible("un");
     if (up === un) return null;
     changed = operation === "vote" ? un : up;
+  } else if (operation === "favorite" || operation === "unfavorite") {
+    const state = favorite(doc, { id, account: owner, dryRun: true, undo: operation === "unfavorite" });
+    if (!("inverse" in state) || state.available === state.inverse) return null;
+    changed = state.inverse;
   } else if (operation === "hide" || operation === "flag" || operation === "unhide") {
     const state = moderate(doc, { id, account: owner, dryRun: true, undo: operation === "unhide" },
       operation === "flag" ? "flag" : "hide");

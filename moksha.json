@@ -93,6 +93,12 @@
     }
   },
   "commands": {
+    "setFavorite": {
+      "context": "primary",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "toggleEvidence"
+    },
     "setHidden": {
       "context": "primary",
       "actionClass": "toggle",

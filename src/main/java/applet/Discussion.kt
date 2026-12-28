@@ -311,6 +311,16 @@ fun Head(story: JSONObject, head: JSONObject?, reader: Reader) {
         if (head == null) return@Column
         val textPost = (text?.length() ?: 0) > 0
         if (textPost) Rich(text, reader, Modifier.fillMaxWidth().padding(top = 8.dp))
+        head.optJSONArray("poll")?.let { choices ->
+            Group("Poll") {
+                for (i in 0 until choices.length()) {
+                    val option = choices.getJSONObject(i)
+                    val vote = voteOn(option, reader)
+                    val label = if (vote == null) "" else if (option.optBoolean("voted")) "Undo vote" else "Vote"
+                    Entry(option.text("text"), listOf(option.text("score"), label).filter { it.isNotBlank() }.joinToString(" · "), action = vote)
+                }
+            }
+        }
         val saved = id in reader.library.ids
         Row(Modifier.fillMaxWidth().padding(top = 14.dp), Arrangement.spacedBy(8.dp)) {
             if (story.text("articleUrl").isNotBlank()) Action("Read article", Modifier.weight(1f), Tone.MAIN, "Website") { reader.article(story) }

@@ -137,6 +137,7 @@ internal fun CommentActions(row: JSONObject, reader: Reader) {
     Action("More", tone = Tone.PLAIN) { visible = true }
     if (visible) Sheet(true, { visible = false }) {
         SheetTitle(row.text("author").ifBlank { "Comment" }, row.text("age"))
+        ItemActions(reader, row) { visible = false }
         if (body.isNotBlank()) {
             Entry("Copy comment", symbol = "Copy") {
                 context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Comment", body))
@@ -152,5 +153,27 @@ internal fun CommentActions(row: JSONObject, reader: Reader) {
         if (author.isNotBlank()) Entry("Mute $author") { reader.preferences?.mute(Mute.AUTHOR, author); visible = false }
         Entry("Share comment link", symbol = "Share") { visible = false; share(context, link) }
         Entry("Open on Hacker News", symbol = "Website") { visible = false; reader.site("/item?id=$id") }
+    }
+}
+
+@Composable
+internal fun ItemActions(reader: Reader, row: JSONObject, close: () -> Unit) {
+    if (reader.account.isBlank() || reader.path.startsWith("@") || reader.previewAge != null) return
+    val id = row.text("id")
+    val remove = row.optBoolean("canUnfavorite")
+    if (remove != row.optBoolean("canFavorite")) {
+        val label = if (remove) "Remove public favorite" else "Favorite publicly"
+        Entry(label, "On Hacker News") {
+            close()
+            reader.actions.ask(label, "setFavorite", (if (remove) "unfavorite:" else "favorite:") + id,
+                JSONObject().put("id", id).put("undo", remove))
+        }
+    }
+    // Leave the final review and submission on the live site. No privileged URLs cross the page boundary.
+    val own = row.text("author").ifEmpty { row.text("submitter") } == reader.account
+    for ((key, label) in listOf("canEdit" to "Edit", "canDelete" to "Review deletion",
+        "canDownvote" to "Downvote", "canFlagComment" to "Flag", "canVouch" to "Vouch")) {
+        if (!row.optBoolean(key) || own != (key == "canEdit" || key == "canDelete")) continue
+        Entry(label, "Review on Hacker News", arrow = true) { close(); reader.site("/item?id=$id") }
     }
 }

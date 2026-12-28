@@ -86,6 +86,14 @@ fun Composer(reader: Reader, end: Dp) {
                 val text = editor.value.text("text")
                 val encoded = editor.value.toString()
                 val saved = editor.saved
+                val context = androidx.compose.ui.platform.LocalContext.current
+                LaunchedEffect(owner, target, saved) {
+                    if (!guest && saved.isNotEmpty()) {
+                        val record = JSONObject(saved)
+                        DraftIndex(context, actions.draftKey(owner, "index")).update(target,
+                            listOf("title", "url", "text").any { record.text(it).isNotBlank() })
+                    }
+                }
                 if (post) reader.sharedPost?.let { shared ->
                     Group("Shared link") {
                         Label(shared.url, Modifier.padding(Gutter), lines = 3)
@@ -168,7 +176,12 @@ fun Composer(reader: Reader, end: Dp) {
                 if (guest) {
                     if (saved == encoded) Wide("Sign in", Tone.MAIN) { reader.site("/login?goto=submit") }
                 } else if (reviewed) {
-                    Note("This draft may have been opened on Hacker News. Check whether you posted it before using it again.") {
+                    val match = remember(owner, reader.publishedReplies, text) {
+                        replyCandidate(reader.publishedReplies.orEmpty(), owner, text)
+                    }
+                    Note(if (match != null) "A reply by you matches this draft. Check it before posting again."
+                        else "The loaded replies can’t confirm this draft was posted. Check your comments before using it again.") {
+                        if (match != null) Action("View matching reply", tone = Tone.PLAIN) { reader.item(match) }
                         Action("Check my comments", tone = Tone.PLAIN) { reader.open("/threads?id=$owner") }
                         Action("Keep editing", tone = Tone.PLAIN) { checkPrevious = true; editor.resumeEditing() }
                     }

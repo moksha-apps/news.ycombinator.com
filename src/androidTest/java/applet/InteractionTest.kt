@@ -862,4 +862,15 @@ class InteractionTest {
         filters.story = "https://other.invalid/item?id=23"
         check(filters.build() == null)
     }
+
+    @Test fun replyReviewNeedsOneDirectCompleteMatchFromThisOwner() {
+        fun response(id: String, author: String, depth: Int = 0) = JSONObject().put("id", id)
+            .put("author", author).put("depth", depth).put("parts", org.json.JSONArray().put(JSONObject().put("text", "Some text")))
+        val rows = listOf(response("1", "one"), response("2", "two"), response("3", "one", 1))
+        check(replyCandidate(rows, "one", "Some   text") == "1")
+        check(replyCandidate(rows, "one", "Some") == null)
+        check(replyCandidate(rows + response("4", "one"), "one", "Some text") == null)
+        rows.first().put("tooLong", true)
+        check(replyCandidate(rows, "one", "Some text") == null)
+    }
 }

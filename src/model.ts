@@ -65,6 +65,7 @@ export interface ItemHead {
   text: TextPart[];
   /** HN shows its add-comment form on the page. */
   canComment: boolean;
+  poll?: { id: string; text: string; score: string; canVote: boolean; voted: boolean }[];
 }
 
 /** HN's "More" link of a paged list or thread. */

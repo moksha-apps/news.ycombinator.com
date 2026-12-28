@@ -1,3 +1,4 @@
+import { favorite } from "../adapter/itemActions.ts";
 import { toggleEvidence } from "./evidence.ts";
 import { preparePost, formEvidence } from "./forms.ts";
 import { moderate } from "../adapter/moderation.ts";
@@ -50,11 +51,12 @@ export default definePageModule({
     signedOut: value(doc => accountEvidence(doc) === false),
   },
   allowCommand(doc, name, args) {
-    if (!["setHidden", "setFlagged", "prepareReply", "preparePost", "setField", "setVoted", "submit", "signOut"].includes(name)) return true;
+    if (!["setFavorite", "setHidden", "setFlagged", "prepareReply", "preparePost", "setField", "setVoted", "submit", "signOut"].includes(name)) return true;
     const owner = (args as { account?: unknown } | null)?.account;
     return typeof owner === "string" && owner.length > 0 && accountEvidence(doc) === owner;
   },
   commands: {
+    setFavorite: ({ document }, args) => favorite(document, args),
     setHidden: ({ document }, args) => moderate(document, args, "hide"),
     setFlagged: ({ document }, args) => moderate(document, args, "flag"),
     preparePost: ({ document }, args) => preparePost(document, args),

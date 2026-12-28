@@ -429,3 +429,37 @@ test("archive queries bind the original owner, thread, threshold and interval wi
   assert.throws(() => archiveRequest(key("a", "unknown")));
   assert.throws(() => archiveRequest(key("story:0")));
 });
+
+test("public favorites need the exact live item and owner, then the inverse action", async () => {
+  const { toggleEvidence } = await import("../src/page/evidence.ts");
+  const doc = parse(feedPage(), "https://news.ycombinator.com/");
+  const row = doc.querySelector("tr.athing");
+  const link = doc.createElement("a");
+  link.textContent = "favorite";
+  link.setAttribute("href", "fave?id=1001&auth=fixture");
+  row.nextElementSibling.querySelector(".subtext").append(link);
+  const args = { id: "1001", account: "alice", undo: false, receipt: "s" };
+  assert.equal(readStory(row).canFavorite, true);
+  assert.throws(() => call("setFavorite", doc, { ...args, account: "bob" }));
+  assert.throws(() => call("setFavorite", doc, { ...args, id: "1002" }));
+  const command = call("setFavorite", doc, args);
+  assert.equal(command.guard(link), true);
+  assert.equal(toggleEvidence(doc, { target: "favorite:1001" }).accepted, false);
+  link.textContent = "un-favorite";
+  link.setAttribute("href", "fave?id=1001&un=t&auth=fixture");
+  assert.equal(command.guard(link), false);
+  assert.equal(readStory(row).canUnfavorite, true);
+  assert.equal(toggleEvidence(doc, { target: "favorite:1001" }).accepted, true);
+  link.remove();
+  assert.equal(toggleEvidence(doc, { target: "favorite:1001" }), null);
+});
+
+test("poll options retain their own vote identities", () => {
+  const body = '<table class="fatitem">' + storyRows("200", { title: "Poll", href: "item?id=200", user: "bob" }) +
+    '<tr class="athing pollopt" id="201"><td><a id="up_201" href="vote?id=201&how=up&auth=fixture">up</a></td>' +
+    '<td class="comment"><span class="commtext">First</span></td></tr><tr><td class="subtext"><span class="score">7 points</span></td></tr>' +
+    '<tr class="athing pollopt" id="202"><td class="comment">Second</td></tr></table>';
+  const result = readOne(parse(layout(body), "https://news.ycombinator.com/item?id=200"), "story");
+  assert.deepEqual(result.poll.map(({ id, text, score, canVote }) => [id, text, score, canVote]),
+    [["201", "First", "7 points", true], ["202", "Second", "", false]]);
+});

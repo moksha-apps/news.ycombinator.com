@@ -42,6 +42,7 @@ fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMenu = nul
     if (reader.path != "/item?id=$id") Entry("Discussion", symbol = "Discussion") { close(); reader.item(id) }
     Entry(if (id in reader.library.ids) "Edit bookmark" else "Save story", symbol = "Saved") { reader.keep(row) }
     if (reader.account.isNotEmpty() && !reader.path.startsWith("@")) {
+        ItemActions(reader, row, ::close)
         voteOn(row, reader)?.let { Entry(if (row.optBoolean("voted")) "Unvote" else "Upvote", symbol = "Vote", action = it) }
         if (row.optBoolean("canHide")) Entry("Hide", symbol = "Hide") { act("Hide", "setHidden", false) }
         if (row.optBoolean("canUnhide")) Entry("Unhide", symbol = "Hide") { act("Unhide", "setHidden", true) }

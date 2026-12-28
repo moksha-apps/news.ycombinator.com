@@ -181,7 +181,7 @@ class Actions(private val reader: Reader) {
                 if (choice == null) return@launch
                 if (!client.verifyAccount("primary")) error("Account changed")
                 ensureCurrent()
-                val baseline = if (choice.command in listOf("setVoted", "setHidden", "setFlagged", "preparePost", "prepareReply"))
+                val baseline = if (choice.command in listOf("setFavorite", "setVoted", "setHidden", "setFlagged", "preparePost", "prepareReply"))
                     client.actionRevision("primary", choice.command, choice.target) else "0"
                 ensureCurrent()
                 if (baseline != "0") {

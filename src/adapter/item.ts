@@ -1,12 +1,26 @@
 import { list, one } from "@nirvanacp/moksha/page";
 import { validItemId, type CommentEntry, type ItemHead, type RestOfThread } from "../model.ts";
-import { comment, richText, story, type CommandResult } from "./read.ts";
+import { clean, comment, richText, story, type CommandResult } from "./read.ts";
 
 /** The item at the top of `/item?id=`: a story with its text, or a comment on its own page. */
 function itemHead(table: Element): ItemHead {
   const row = table.querySelector("tr.athing");
   const head = row?.matches(".submission") ? story(row) : null;
+  const poll = [...table.querySelectorAll("tr.athing.pollopt")].slice(0, 100).flatMap(option => {
+    const id = option.id;
+    if (!validItemId(id)) return [];
+    const text = clean(option.querySelector(".commtext, .comment")?.textContent, 500);
+    if (!text) return [];
+    const sub = option.nextElementSibling?.querySelector(".subtext");
+    const score = clean(sub?.querySelector(".score")?.textContent, 40);
+    const up = option.querySelector('a[id="up_' + id + '"]');
+    const undo = sub?.querySelector('a[id="un_' + id + '"]');
+    const voted = !!undo && !undo.closest(".nosee,[hidden]");
+    const canVote = !!up && !up.closest(".nosee,[hidden]") && !voted;
+    return [{ id, text, score, canVote, voted }];
+  });
   return {
+    ...(poll.length && head ? { poll } : {}),
     story: head,
     comment: row && !head ? comment(row, { links: true }) : null,
     text: richText(table.querySelector(".toptext")),
