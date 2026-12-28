@@ -87,7 +87,11 @@
 - [x] ✅ Confirm removal of a bookmark with a note. Estimate item and folder storage separately from database overhead.
 - [ ] Verify offline reopen, concurrent edits and note removal. Check sort order after writes and measure large-list latency on Android.
 - [x] ✅ Offer HTML, CSV and backup export through the system picker. Omit notes by default. Validate backup links, reuse folders, count restored and skipped items and skip existing IDs on restart.
-- [ ] Verify file round trips with and without notes, malformed files, interruption and duplicate IDs. Confirm what happens to existing notes and folder colors.
+- [x] ✅ Backup restore updates saved IDs after each successful write. It skips the per-item count refresh and requests a final reload on completion, cancellation or failure.
+- [x] ✅ The extracted Kotlin test ran on the host with the production [SavedIds](src/main/java/applet/Library.kt) class. A duplicate left 2,500 unique IDs. Single and bulk removal left 2,497. Earlier snapshots stayed unchanged after replacement and clearing.
+- [x] ✅ After four warmups, the median time to add 2,500 synthetic IDs across 11 timed host runs fell from 42.45 ms to 0.79 ms. This measured only index operations and excluded storage and Android rendering.
+- [ ] On Android, check folder counts against the saved items after a restore finishes, stops or fails partway through. Reopen the backup and verify that completed items count as duplicates.
+- [ ] Verify backup round trips with and without notes, malformed files and duplicate IDs. Check existing notes and folder colors after restore.
 - [x] ✅ Copy favorites or upvoted stories to Unfiled or a folder without changing the site. Skip already saved item IDs and count them separately from additions and failed saves. Keep completed saves on stop and resume at the interrupted page. Offer first-page checks at launch.
 - [ ] Verify signed-in imports, duplicate note preservation, stop and resume, launch checks and account changes mid-import.
 
@@ -116,12 +120,12 @@
 ## Recovery and verification
 
 - [x] ✅ Keep the synthetic account switch across reload in `voteAndSwitchAccount`. The earlier nine-case Standalone run verified dismissal of the original review and proof of the new owner.
-- [x] ✅ At `6cbd688`, `npm run verify:source` passed all 33 Node tests and the default Dev APK built.
-- [x] ✅ All 24 Android cases compiled at `7ee2b07`. The earlier 15-case suite passed.
+- [x] ✅ At `246f91f`, all 33 site tests passed and the default Dev APK built.
+- [x] ✅ All 25 Android interaction cases compiled at `246f91f`. The earlier 15-case suite passed on Android.
 - [x] ✅ The packaged bookmarks Wasm and digest, browser trust file, Reader script, four font files and both font licenses matched their inputs byte for byte.
 - [x] ✅ Visual inspection covered isolated Layoutlib host renders of Top, Search and a discussion at 390 × 844 dp with synthetic stories.
 - [x] ✅ The Standalone Dev lint report before the narrow-tab fix showed 0 errors and 29 warnings.
-- [ ] Run the [24-case interaction suite](src/androidTest/java/applet/InteractionTest.kt), including Find and narrow tabs. The new 160 dp case selects Top, Jobs and Top again and checks that each selected tab is visible.
+- [ ] Run the [25-case interaction suite](src/androidTest/java/applet/InteractionTest.kt) on Android, including saved ID snapshots, Find and narrow tabs. At 160 dp, check that selecting Top, Jobs and Top again keeps the selected tab visible.
 - [ ] Verify swiping both ways and resizing with large text in all three themes. Check the selected tab and underline, header menu and story controls.
 - [x] ✅ Default to Android WebView with debug mode off. Preserve existing browser preferences.
 - [x] ✅ On Samsung, Dev build `6cbd688` with the default WebView exposed the Top, Stories, Comments, Search, Saved and Settings labels within 10 seconds. This check covered label visibility only.
