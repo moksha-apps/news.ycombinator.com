@@ -2,6 +2,7 @@ package applet
 
 import android.content.ContentResolver
 import android.net.Uri
+import android.os.Bundle
 import android.text.TextUtils
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -44,6 +45,7 @@ internal fun exportRow(record: JSONObject, names: Map<String, String>, notes: Bo
 private suspend fun Library.exportFile(resolver: ContentResolver, uri: Uri, format: ExportFormat,
                                        notes: Boolean, folder: String?, progress: (Int) -> Unit) {
     // A copy of one category names only that one.
+    if (folder != null && folders.none { it.text("id") == folder }) throw LibraryError("That category is gone, so no copy was made.")
     val names = folders.filter { folder == null || it.text("id") == folder }.associate { it.text("id") to it.text("name") }
     val categories = JSONArray()
     folders.filter { folder == null || it.text("id") == folder }.forEach { categories.put(JSONObject().put("name", it.text("name")).put("color", it.text("color"))) }
@@ -193,9 +195,9 @@ internal class SavedFiles(private val reader: Reader) {
             } catch (stopped: CancellationException) {
                 reader.say(if (chosen.format == null) "Stopped. ${grouped(added)} were added." else "Stopped. The file is not complete.")
                 throw stopped
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 reader.say(when {
-                    chosen.format != null -> "Couldn’t finish the file. Try again."
+                    chosen.format != null -> (error as? LibraryError)?.message ?: "Couldn’t finish the file. Try again."
                     added + here > 0 -> "Stopped after ${grouped(added + here)}. Bring the file in again to carry on."
                     else -> "This isn’t a full backup from this applet."
                 })
@@ -210,21 +212,47 @@ internal class SavedFiles(private val reader: Reader) {
 internal class LibraryPicker(activity: ComponentActivity) {
     class Selected(val uri: Uri, val format: ExportFormat?, val notes: Boolean, val folder: String?)
     var result by mutableStateOf<Selected?>(null)
-    private var includeNotes = false
-    private var only: String? = null
+    /** A file came back, but what it was for is not known any more. */
+    var lost by mutableStateOf(false)
+    /** The copy that was asked for. It outlives this screen, because the phone may close it behind the file picker. */
+    private class Asked(val format: ExportFormat, val notes: Boolean, val folder: String?)
+    private var asked: Asked? = null
     private val open = activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) result = Selected(uri, null, false, null)
     }
     private val create = ExportFormat.entries.associateWith { format ->
         activity.registerForActivityResult(ActivityResultContracts.CreateDocument(format.mime)) { uri ->
-            if (uri != null) result = Selected(uri, format, includeNotes, only)
-            includeNotes = false
+            val known = asked?.takeIf { it.format == format }
+            asked = null
+            if (uri != null) {
+                if (known == null) lost = true else result = Selected(uri, format, known.notes, known.folder)
+            }
         }
     }
+
+    fun snapshot() = Bundle().apply {
+        // A chosen file that is still waiting for the library goes along too.
+        val chosen = result
+        val now = asked
+        putString("uri", chosen?.uri?.toString())
+        putString("format", (if (chosen != null) chosen.format else now?.format)?.name)
+        putBoolean("notes", (if (chosen != null) chosen.notes else now?.notes) == true)
+        putString("folder", if (chosen != null) chosen.folder else now?.folder)
+    }
+    /** Call before the activity starts, which is when an answer from the file picker arrives. */
+    fun recall(state: Bundle?) {
+        if (state == null) return
+        val format = ExportFormat.entries.find { it.name == state.getString("format") }
+        val notes = state.getBoolean("notes")
+        val folder = state.getString("folder")
+        val uri = state.getString("uri")
+        if (uri != null) result = Selected(Uri.parse(uri), format, notes, folder)
+        else if (format != null) asked = Asked(format, notes, folder)
+    }
+
     fun restore() = open.launch(arrayOf("*/*"))
     fun export(format: ExportFormat, notes: Boolean, folder: String?) {
-        only = folder
-        includeNotes = notes
+        asked = Asked(format, notes, folder)
         create.getValue(format).launch(format.filename)
     }
 }

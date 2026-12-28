@@ -253,7 +253,7 @@ private fun NoteSheet(reader: Reader, form: ShelfSheet.Noting) {
 private fun CopySheet(reader: Reader, folder: JSONObject?) {
     val files = (LocalContext.current as? MainActivity)?.files
     var format by remember { mutableStateOf(ExportFormat.PAGE) }
-    var notes by remember { mutableStateOf(true) }
+    var notes by remember { mutableStateOf(false) }
     SheetTitle("Save a copy as a file", folder?.text("name").orEmpty())
     for ((kind, title, detail) in listOf(Triple(ExportFormat.PAGE, "Web page", "Readable in any browser"),
         Triple(ExportFormat.TABLE, "Spreadsheet (CSV)", "One row for each story"), Triple(ExportFormat.BACKUP, "Full backup", "Can be brought back into this applet")))

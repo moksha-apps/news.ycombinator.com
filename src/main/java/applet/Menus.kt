@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 // The sheets and questions that any page can open.
 
@@ -25,8 +26,15 @@ internal fun Overlays(reader: Reader) {
     val activity = LocalContext.current as? MainActivity
     LaunchedEffect(activity?.files?.result) {
         val chosen = activity?.files?.result ?: return@LaunchedEffect
+        // The file picker answers before the applet is connected again.
+        while (reader.foreground() == null) delay(100)
         activity.files.result = null
         reader.savedFiles.take(chosen, activity.contentResolver)
+    }
+    LaunchedEffect(activity?.files?.lost) {
+        if (activity?.files?.lost != true) return@LaunchedEffect
+        activity.files.lost = false
+        reader.say("The file is empty. Save the copy again.")
     }
     Asking(reader.asking) { reader.asking = null }
 }

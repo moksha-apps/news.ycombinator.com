@@ -31,6 +31,7 @@ open class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val restored = savedInstanceState?.getBundle("reader")
+        files.recall(savedInstanceState?.getBundle("files"))
         val settings = Appearance(getSharedPreferences("appearance", MODE_PRIVATE))
         reader.activityChecks = ActivityChecks(reader, applicationContext)
         reader.siteLists = SiteLists(reader, getSharedPreferences("site-lists", MODE_PRIVATE))
@@ -226,6 +227,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBundle("reader", reader.snapshot())
+        outState.putBundle("files", files.snapshot())
         super.onSaveInstanceState(outState)
     }
 
