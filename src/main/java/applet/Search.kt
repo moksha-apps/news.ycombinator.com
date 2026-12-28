@@ -105,7 +105,7 @@ internal fun Search.title(): String {
 internal data class SavedSearch(val search: Search, val name: String, val tell: Boolean = false, val seen: Long = 0, val fresh: Int = 0)
 
 /** Recent and saved searches of one account, or of a reader without one. They never leave the phone. */
-internal class SearchHistory private constructor(context: Context, owner: String) {
+internal class SearchHistory private constructor(context: Context, private val owner: String) {
     private val store = context.getSharedPreferences("archive-search", Context.MODE_PRIVATE)
     private val savedKey = "saved:$owner"
     private val recentKey = "recent:$owner"
@@ -116,6 +116,9 @@ internal class SearchHistory private constructor(context: Context, owner: String
         private set
     var recent by mutableStateOf(if (enabled) load(recentKey).map { it.search } else emptyList())
         private set
+
+    /** True while these belong to whoever is verified now. A menu or a message may outlive that. */
+    fun current(reader: Reader) = owner == reader.searcher
 
     fun setRetention(on: Boolean) {
         enabled = on
@@ -142,16 +145,19 @@ internal class SearchHistory private constructor(context: Context, owner: String
 
     fun find(search: Search) = saved.firstOrNull { it.search.archiveKey == search.copy(page = 0).archiveKey }
 
-    /** Adds a search, or puts the changed one where the old one was. */
+    /** Adds a search, or puts the changed one where the old one was. Each search is there once, whatever its name. */
     fun keep(entry: SavedSearch, before: SavedSearch? = null) {
         val clean = entry.copy(search = entry.search.copy(page = 0, prefix = false))
-        saved = if (before != null && before in saved) saved.map { if (it == before) clean else it }
-            else listOf(clean) + saved.filter { it.search != clean.search }
+        val old = before?.search?.archiveKey
+        // The one to change was deleted meanwhile, so there is nothing to change.
+        if (old != null && saved.none { it.search.archiveKey == old }) return
+        val rest = saved.filter { it.search.archiveKey == old || it.search.archiveKey != clean.search.archiveKey }
+        saved = if (old == null) listOf(clean) + rest else rest.map { if (it.search.archiveKey == old) clean else it }
         writeSaved()
     }
 
     fun remove(entry: SavedSearch) {
-        saved = saved - entry
+        saved = saved.filter { it.search.archiveKey != entry.search.archiveKey }
         writeSaved()
     }
 
@@ -180,7 +186,7 @@ internal class SearchHistory private constructor(context: Context, owner: String
                 usernames = row.optBoolean("users", true), typo = row.optBoolean("typo", true))
             if (search.type !in searchTypes || search.sort !in searchOrders || search.period !in searchDates) return@mapNotNull null
             SavedSearch(search, row.text("name").ifBlank { search.title() }, !row.has("tell") || row.optBoolean("tell"), row.optLong("seen"), row.optInt("fresh"))
-        }
+        }.distinctBy { it.search.archiveKey }
     }
 
     companion object {

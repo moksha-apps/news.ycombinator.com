@@ -24,11 +24,14 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
+/** Whose searches these are. Null while nobody is verified. */
+internal val Reader.searcher get() = account.takeIf { it.isNotEmpty() }?.let { "user:$it" } ?: "guest".takeIf { signedOut }
+
 /** Recent and saved searches of whoever is reading. Null until the site has said who that is. */
 @Composable
 internal fun searchesOf(reader: Reader): SearchHistory? {
     val context = LocalContext.current
-    val owner = reader.account.takeIf { it.isNotEmpty() }?.let { "user:$it" } ?: "guest".takeIf { reader.signedOut }
+    val owner = reader.searcher
     return remember(owner) { owner?.let { SearchHistory.of(context, it) } }
 }
 
@@ -38,7 +41,7 @@ internal fun Reader.submit(next: Search, history: SearchHistory?) {
     typing = false
     // No words and no filters ask for nothing.
     if (asked.query.isEmpty() && asked == searchDefault.copy(prefix = false)) return searchFor(searchDefault)
-    history?.submitted(asked)
+    history?.takeIf { it.current(this) }?.submitted(asked)
     searchFor(asked)
 }
 
@@ -55,6 +58,8 @@ internal fun SearchTop(reader: Reader) {
     val home = request.idle && !reader.typing && !reader.pushed
     var words by remember { mutableStateOf(request.query) }
     var sheet by remember { mutableStateOf("") }
+    // The form that saves a search belongs to the person who opened it.
+    var saving by remember(history) { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val field = remember { FocusRequester() }
     val asked = remember { reader.focusSearch }
@@ -104,7 +109,9 @@ internal fun SearchTop(reader: Reader) {
         if (saved != null && reader.results != null && (saved.fresh > 0 || saved.seen == 0L))
             history.keep(saved.copy(seen = System.currentTimeMillis() / 1000, fresh = 0), saved)
     }
-    Sheet(sheet.ifEmpty { null }, { sheet = "" }) { name -> SearchSheet(reader, name, { sheet = it }, history) }
+    Sheet(sheet.takeIf { it.isNotEmpty() && (it != "save" || saving) }, { sheet = "" }) { name ->
+        SearchSheet(reader, name, { saving = it == "save"; sheet = it }, history)
+    }
 }
 
 @Composable
@@ -120,14 +127,15 @@ internal fun SearchSheet(reader: Reader, name: String, show: (String) -> Unit, h
         "More filters" -> MoreFilters(request) { choose(it) }
         "save" -> SaveSearch(history?.find(request) ?: SavedSearch(request, request.title()), "Save this search") { entry ->
             show("")
-            history?.keep(entry.copy(seen = System.currentTimeMillis() / 1000), history.find(request))
+            if (history == null || !history.current(reader)) return@SaveSearch
+            history.keep(entry.copy(seen = System.currentTimeMillis() / 1000), history.find(request))
             reader.say("Search saved", "View") { reader.searchFor(reader.searchDefault) }
         }
         else -> {
             SheetTitle(name)
             val kept = history?.find(request)
             if (history != null && kept == null) Entry("Save this search", symbol = "Alerts") { show("save") }
-            if (history != null && kept != null) Entry("Stop saving this search", symbol = "Saved") { show(""); history.remove(kept) }
+            if (history != null && kept != null) Entry("Stop saving this search", symbol = "Saved") { show(""); if (history.current(reader)) history.remove(kept) }
             Entry("Copy link to results", symbol = "Link") { show(""); context.copy(request.link); reader.say("Link copied") }
             Entry("Share", symbol = "Share") { show(""); share(context, request.link) }
             Entry("Open on hn.algolia.com", symbol = "Website") { show(""); reader.site() }
@@ -142,8 +150,10 @@ internal fun SearchSheet(reader: Reader, name: String, show: (String) -> Unit, h
 @Composable
 internal fun SearchHome(reader: Reader, end: Dp) {
     val history = searchesOf(reader)
-    var menu by remember { mutableStateOf<SavedSearch?>(null) }
-    var editing by remember { mutableStateOf<SavedSearch?>(null) }
+    // Both close when somebody else is here, or nobody is verified.
+    var menu by remember(history) { mutableStateOf<SavedSearch?>(null) }
+    var editing by remember(history) { mutableStateOf<SavedSearch?>(null) }
+    fun change(act: SearchHistory.() -> Unit) { if (history != null && history.current(reader)) history.act() }
     val plain = reader.searchDefault
     fun top(next: Search) = reader.submit(next.copy(query = "", type = "story", sort = "byPopularity"), null)
     if (history != null) NewMatches(reader, history)
@@ -157,13 +167,13 @@ internal fun SearchHome(reader: Reader, end: Dp) {
         if (history != null && history.recent.isNotEmpty()) {
             item("recent") {
                 Heading("Recent", action = "Clear") {
-                    reader.asking = Question("Clear recent searches?", "Saved searches stay.", "Clear", harmful = true) { history.clear() }
+                    reader.asking = Question("Clear recent searches?", "Saved searches stay.", "Clear", harmful = true) { change { clear() } }
                 }
             }
             items(history.recent.take(8), key = { "r" + it.archiveKey }) { recent ->
                 Box(Modifier.animateItem(Motion.quick(), Motion.page(), Motion.quickOut())) {
                     Entry(recent.query, symbol = "Clock", trail = {
-                        IconAction("Close", "Forget ${recent.query}", muted) { history.forget(recent) }
+                        IconAction("Close", "Forget ${recent.query}", muted) { change { forget(recent) } }
                     }) { reader.submit(recent, history) }
                 }
             }
@@ -191,16 +201,18 @@ internal fun SearchHome(reader: Reader, end: Dp) {
         SheetTitle(entry.name)
         Entry("Rename or change", symbol = "Edit") { menu = null; editing = entry }
         Entry(if (entry.tell) "Stop telling me" else "Tell me about new results", symbol = if (entry.tell) "Quiet" else "Alerts") {
-            menu = null; history?.keep(entry.copy(tell = !entry.tell), entry)
+            menu = null; change { keep(entry.copy(tell = !entry.tell), entry) }
         }
         Entry("Delete", symbol = "Delete", tint = danger) {
             menu = null
-            history?.remove(entry)
-            reader.say("Search deleted", "Undo") { history?.keep(entry) }
+            change { remove(entry) }
+            reader.say("Search deleted", "Undo") { change { if (find(entry.search) == null) keep(entry) } }
         }
     }
     Sheet(editing, { editing = null }) { entry ->
-        SaveSearch(entry, "Change this search", true) { next -> editing = null; history?.keep(next, entry) }
+        SaveSearch(entry, "Change this search", true, { next ->
+            history?.find(next)?.takeIf { it.search.archiveKey != entry.search.archiveKey }?.name
+        }) { next -> editing = null; change { keep(next, entry) } }
     }
 }
 
@@ -420,18 +432,21 @@ private val exact = KeyboardOptions(capitalization = KeyboardCapitalization.None
     autoCorrectEnabled = false, keyboardType = KeyboardType.Uri)
 
 @Composable
-private fun SaveSearch(entry: SavedSearch, title: String, words: Boolean = false, save: (SavedSearch) -> Unit) {
+private fun SaveSearch(entry: SavedSearch, title: String, words: Boolean = false, twin: (Search) -> String? = { null },
+                       save: (SavedSearch) -> Unit) {
     var name by remember(entry) { mutableStateOf(entry.name) }
     var query by remember(entry) { mutableStateOf(entry.search.query) }
     var tell by remember(entry) { mutableStateOf(entry.tell) }
+    val next = entry.search.copy(query = query.trim())
+    val taken = twin(next)
     SheetTitle(title)
     Column(Modifier.padding(start = Gutter, end = Gutter, top = 14.dp, bottom = 6.dp), Arrangement.spacedBy(14.dp)) {
         Field("Name") { Input(name, "Name", Modifier.fillMaxWidth()) { name = it.take(80) } }
-        if (words) Field("Looks for") { Input(query, "Words", Modifier.fillMaxWidth(), keyboard = exact) { query = it.take(200) } }
+        if (words) Field("Looks for", error = if (taken == null) "" else "“$taken” already looks for this.") { Input(query, "Words", Modifier.fillMaxWidth(), keyboard = exact) { query = it.take(200) } }
     }
     Entry("Tell me about new results", "Checked while the applet is open", on = tell) { tell = !tell }
-    Action("Save", Modifier.padding(start = Gutter, end = Gutter, top = 12.dp).fillMaxWidth(), Tone.MAIN, enabled = name.isNotBlank()) {
-        save(entry.copy(search = entry.search.copy(query = query.trim()), name = name.trim(), tell = tell))
+    Action("Save", Modifier.padding(start = Gutter, end = Gutter, top = 12.dp).fillMaxWidth(), Tone.MAIN, enabled = name.isNotBlank() && taken == null) {
+        save(entry.copy(search = next, name = name.trim(), tell = tell))
     }
 }
 
@@ -503,9 +518,9 @@ internal fun SearchSettings(reader: Reader, end: Dp) {
             Entry("Allow small typing mistakes", on = usual.typo) { set(usual.copy(typo = !usual.typo)) }
         }
         if (history != null) Group("Kept on this phone") {
-            Entry("Remember recent searches", on = history.enabled) { history.setRetention(!history.enabled) }
+            Entry("Remember recent searches", on = history.enabled) { if (history.current(reader)) history.setRetention(!history.enabled) }
             Entry("Clear recent searches", symbol = "Delete", enabled = history.recent.isNotEmpty()) {
-                reader.asking = Question("Clear recent searches?", "Saved searches stay.", "Clear", harmful = true) { history.clear() }
+                reader.asking = Question("Clear recent searches?", "Saved searches stay.", "Clear", harmful = true) { if (history.current(reader)) history.clear() }
             }
         }
     }
