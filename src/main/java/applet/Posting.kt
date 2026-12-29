@@ -36,7 +36,7 @@ internal class Posting(private val reader: Reader) {
         private set
     val busy get() = stage == Stage.CHECKING || stage == Stage.OPENING || stage == Stage.LOOKING
     /** Whether the form may be opened. While an attempt is open it may not. */
-    val open get() = (stage == Stage.WRITING || stage == Stage.FAILED) && !reader.actions.blocked
+    val open get() = (stage == Stage.WRITING || stage == Stage.FAILED) && !reader.actions.stops("post", "submit")
     /** Nobody knows yet how the attempt ended. */
     val unsettled get() = stage == Stage.UNSURE || stage == Stage.UNLISTED
 
@@ -89,7 +89,7 @@ internal class Posting(private val reader: Reader) {
             actions.idle()
             // An action that still needs its review says so on the page. It is not this post's to answer.
             if (reader.account != owner) return@work Stage.FAILED
-            if (actions.blocked) return@work Stage.WRITING
+            if (actions.stops("post", "submit")) return@work Stage.WRITING
             editor.finishWrite()
             if (editor.pending || editor.conflict) return@work Stage.FAILED
             // An earlier attempt is still open. The page brings it back.
@@ -173,7 +173,7 @@ internal class Posting(private val reader: Reader) {
     /** Back to the site's page as it was left. */
     fun reopen() {
         val owner = attempt?.owner
-        if (owner == null || reader.account == owner) return reader.site()
+        if (owner == null || reader.account == owner) { reader.site(); return }
         with {
             // The page names nobody. It is only shown again to the one who was on it.
             if (reader.siteLists?.proof(owner, "submitted", 5000) != null && attempt?.owner == owner) reader.site()

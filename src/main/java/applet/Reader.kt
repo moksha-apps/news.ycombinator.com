@@ -775,7 +775,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     internal fun canFollowLink() = !inWebsite && !formShown && !actions.busy && actions.decision == null &&
-        !actions.blocked && actions.prepared.isEmpty() && actions.failedReply.isEmpty() &&
+        !actions.held && !actions.unread && actions.review?.target !in listOf("post", "submit") && actions.prepared.isEmpty() && actions.failedReply.isEmpty() &&
         path !in listOf("/submit", "@post") && !path.startsWith("@reply:")
 
     internal fun followLink(destination: String) {
@@ -1277,6 +1277,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private fun revealOnSite(command: String, args: JSONObject, fallback: String?, detail: String = "") {
         val stamp = generation
         val source = path
+        // The page is not moved about under an action. Whether the site opens at all is decided there.
         if (account.isEmpty() || searching || actions.busy || actions.blocked) {
             site(fallback, detail)
             return
@@ -1335,16 +1336,26 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     fun signOut() {
         if (account.isEmpty()) return
         if (formShown) return leaveForm { signOut() }
-        site("/user?id=$account", Effect.SIGN_OUT.there)
-        signingOut = true
+        if (site("/user?id=$account", Effect.SIGN_OUT.there)) signingOut = true
     }
 
     /**
      * Opens the site itself, on the page [target] or the one behind this screen. [detail] says in its header what to
      * do there. [ended] is called when it did not come up, and tells whether the page was loaded all the same.
+     *
+     * Every way to the site's own page comes through here, so this is where it waits for an action that may still need
+     * that page. Only [review], the look at that very action, goes ahead. Returns false when nothing was opened yet.
      */
-    fun site(target: String? = null, detail: String = "", ended: ((loaded: Boolean) -> Unit)? = null) {
-        if (target != null && formShown) return leaveForm { site(target, detail, ended) }
+    fun site(target: String? = null, detail: String = "", review: Boolean = false, ended: ((loaded: Boolean) -> Unit)? = null): Boolean {
+        if (!review && (target != null || !searching) && actions.held) {
+            actions.hold()
+            ended?.invoke(false)
+            return false
+        }
+        if (target != null && formShown) {
+            leaveForm { site(target, detail, review, ended) }
+            return false
+        }
         val source = path
         visit++
         nameless = false
@@ -1385,6 +1396,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             catch (error: Exception) { signingIn = 0; recordFailure(error); unavailable() }
             finally { if (!shown && !inWebsite) ended?.invoke(loaded) }
         }
+        return true
     }
 
     /** Reads a feed, and reads it again under a new proof when rows had come without one. */

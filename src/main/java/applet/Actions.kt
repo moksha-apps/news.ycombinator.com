@@ -146,7 +146,7 @@ class Actions(private val reader: Reader) {
         val own = reader.account.isNotEmpty() && reader.account in listOf(row.text("submitter"), row.text("author"))
         val possible = !own && !row.jobRow && !row.optBoolean("maybeJob") && (reader.signedOut || !known || on || away || row.optBoolean("canVote"))
         return Vote(on, known, shown, if (!possible) null else ({
-            if (!known) there(id, "Your vote shows here. Change it here too")
+            if (!known) reader.site("/item?id=$id", "Your vote shows here. Change it here too")
             else mark(if (on) Effect.UNVOTE else Effect.UPVOTE, Wish("vote:$id", !on, wish?.was ?: on, wish?.score ?: score, if (!on) done else if (reader.route == "/item") "Vote removed" else "Vote taken back"),
                 "vote", "setVoted", (if (on) "unvote:" else "vote:") + id, JSONObject().put("id", id).put("voted", !on),
                 if (away) "/item?id=$id" else null) { voteOf(row, done).act?.invoke() }
@@ -171,7 +171,7 @@ class Actions(private val reader: Reader) {
     internal fun arm(permit: Permit): Boolean {
         val row = reader.rows?.singleOrNull { it.text("id") == permit.story }
         armed = permit.takeIf {
-            Effect.HIDE.on && !pending && !busy && permit.owner.isNotEmpty() && permit.owner == reader.account &&
+            Effect.HIDE.on && !held && !blocked && !busy && permit.owner.isNotEmpty() && permit.owner == reader.account &&
                 row != null && offersHide(row) && permitFor(row) == permit
         }
         return armed != null
@@ -193,10 +193,10 @@ class Actions(private val reader: Reader) {
         val permit = permitFor(row)
         when {
             reader.signedOut -> reader.needs = "hide stories"
-            pending -> reader.say(waiting)
+            held -> hold()
             // One that is not exactly the armed one ends the trial. The person can still hide it on the site.
             !on || !effect.on || permit != armed || !offersHide(row) -> { armed = null; there(effect, id) }
-            busy -> reader.say(waiting)
+            blocked || busy -> reader.say(waiting)
             else -> {
                 val wish = Wish("hide:$id", true, false, null, "Story hidden")
                 wishes[wish.key] = wish
@@ -230,15 +230,49 @@ class Actions(private val reader: Reader) {
     }
 
     /** Opens the page of the item [id], where the person makes the change themselves. */
-    private fun there(effect: Effect, id: String) = there(id, effect.there)
+    private fun there(effect: Effect, id: String) { reader.site("/item?id=$id", effect.there) }
 
-    /** An action that is on its way or unanswered needs the site's page as it is, so the page stays where it is till then. */
-    private fun there(id: String, hint: String) =
-        if (pending) reader.say(waiting) else reader.site("/item?id=$id", hint)
+    /**
+     * The site's page is needed as it is: a change is on its way there, or it is not known yet whether one still is.
+     * [Reader.site] asks this before it opens anything. Moving the page is no change. An action that has ended without
+     * a clear answer holds nothing back but another action, for its story may never be readable again.
+     */
+    internal val held get() = unsure || flying || queue.isNotEmpty() || busy && changing
+    private var changing by mutableStateOf(false)
+    /** The record of the last action was not read yet for this account, or could not be. */
+    private var unsure by mutableStateOf(false)
+    /** Reading that record failed. The person can ask for it again. */
+    internal val unlooked get() = unsure && !busy
+    /** The phone's record says that the page is still at it. The session gives every action at most this long. */
+    private var flying by mutableStateOf(false)
+    private var flight: Job? = null
 
-    /** A change was sent or is about to be, and how it ended is not known yet. Moving the page is not one. */
-    private val pending get() = blocked || queue.isNotEmpty() || busy && changing
-    private var changing = false
+    private fun fly() {
+        flight?.cancel()
+        flying = true
+        flight = reader.foreground()?.launch {
+            delay(FLIGHT)
+            flying = false
+        }
+        if (flight == null) flying = false
+    }
+
+    private fun land() {
+        flight?.cancel()
+        flight = null
+        flying = false
+    }
+
+    /** Says why the site was not opened. */
+    internal fun hold() = when {
+        unlooked -> reader.say("Your last action has to be checked first.", "Try again") { recover() }
+        unsure -> reader.say("Your last action is being checked. Try again in a moment.")
+        else -> reader.say("Another action isn’t finished yet. Try again in a moment.")
+    }
+
+    /** Whether words for [targets] have to wait: something is on its way, or one of these was sent before without an answer. */
+    internal fun stops(vararg targets: String) = held || unread || review?.target in targets
+
     private val waiting get() = if (blocked && !busy) "Check the last action first. It is waiting above."
         else "Another action isn’t finished yet. Nothing was sent."
 
@@ -320,6 +354,8 @@ class Actions(private val reader: Reader) {
         decision = null
         review = null
         unreadAt = null
+        unsure = false
+        land()
         message = ""
         busy = false
     }
@@ -399,10 +435,17 @@ class Actions(private val reader: Reader) {
         var pendingUndo: Decision? = null
         busy = true
         changing = show == null && choice != null
+        // Looking the last one up at the start. Until that has an answer, the page may still be at it.
+        if (choice == null && !acknowledge) unsure = true
         quiet = show != null || choice?.wish != null || (choice == null && !acknowledge)
         message = ""
         job = scope.launch {
             var scrolled = false
+            // Whether the record of the last action was read, and with it what became of that action.
+            var known = false
+            // The press was handed over, and nothing has said yet that the page is done with it.
+            var pressing = false
+            fun know() { known = true; unsure = false }
             val address = key(owner)
             // Save the decision before releasing the receipt. Recovery retries only the acknowledgement.
             suspend fun finish(operation: Submission, record: JSONObject, revision: String) {
@@ -429,6 +472,7 @@ class Actions(private val reader: Reader) {
                 ensureCurrent()
                 val old = stored?.value
                 val previous = old?.let(::submissionOf)
+                if (previous == null) know()
                 if (old != null && old.length() > 0 && previous == null) {
                     choice?.wish?.let { wishes.remove(it.key) }
                     if (acknowledge && unreadAt == stored.revision) {
@@ -455,6 +499,7 @@ class Actions(private val reader: Reader) {
                         reader.say("That wasn’t sent. An earlier action came first. Try again.")
                     }
                     if (old.optInt("version") != RECORD && previous.target != "scroll") {
+                        know()
                         // Whatever an earlier version decided about it, the person is asked again.
                         if (!acknowledge || previous != review) {
                             review = previous
@@ -466,11 +511,14 @@ class Actions(private val reader: Reader) {
                         return@launch
                     }
                     if (old.optBoolean("reviewed")) {
+                        know()
                         finish(previous, old, stored.revision)
                         return@launch
                     }
                     val receipt = client.lookup(previous)
                     ensureCurrent()
+                    know()
+                    if (receipt?.status == "dispatched" && previous.target != "scroll") fly() else land()
                     if (receipt == null) {
                         client.put("operations", address, JSONObject(), stored.revision, Json)
                         ensureCurrent()
@@ -556,7 +604,9 @@ class Actions(private val reader: Reader) {
                 }
                 if (show == null) { review = operation; sentIn = choice.permit?.page.orEmpty() }
                 val args = if (show != null) choice.args else JSONObject(choice.args.toString()).put("account", owner)
+                pressing = show == null
                 val result = client.perform(operation, args, Json).await()
+                pressing = pressing && result.status == "dispatched"
                 ensureCurrent()
                 if (show != null) {
                     scrolled = result.status == "confirmed"
@@ -599,14 +649,17 @@ class Actions(private val reader: Reader) {
             } catch (_: Unclosed) {
                 if (stamp == generation && show == null) message = "The answer is known, but this phone couldn’t store that. Nothing is sent again. Try again."
             } catch (_: Exception) {
+                if (stamp == generation && !known) unsure = true
                 if (stamp == generation && choice?.command == "prepareReply") failedReply = choice.target
                 if (stamp == generation) wishes.remove(choice?.wish?.key)
-                if (stamp == generation && show == null) message = "Couldn’t verify this action. Check Hacker News before trying again."
+                if (stamp == generation && !known) message = "This phone couldn’t look up your last action. Nothing is sent again."
+                else if (stamp == generation && show == null) message = "Couldn’t verify this action. Check Hacker News before trying again."
             } finally {
                 try {
                     if (stamp == generation && showUntil > 0) delay(showUntil - android.os.SystemClock.elapsedRealtime())
                 } finally {
                     if (stamp == generation) {
+                        if (pressing) fly()
                         busy = false
                         if (show != null && current() && reader.account == owner) show(scrolled)
                         if (reader.path == "/hidden?id=$owner" && pendingUndo != null) decision = pendingUndo
@@ -636,6 +689,9 @@ class Actions(private val reader: Reader) {
 
 /** The end of an action is known, but its record could not be closed. */
 private class Unclosed : Exception()
+
+/** How long the page may still be at an action, in milliseconds. The session ends every one after 15 seconds. */
+private const val FLIGHT = 16_000L
 
 /** The commands that scroll the site's page and change nothing on it. */
 private val movements = listOf("showComment", "showCommentForm", "showRest")
@@ -705,8 +761,12 @@ fun ActionStatus(reader: Reader) {
     val open = actions.review
     Notice(text.isNotEmpty(), if (open == null || actions.busy || text.isEmpty()) text else "${reader.account}: ${named(open)}. $text") {
         if (actions.busy) Unit
+        else if (actions.unlooked) {
+            Action("Try again", tone = Tone.PLAIN) { actions.recover() }
+            Action("Check website", tone = Tone.PLAIN) { reader.site(review = true) }
+        }
         else if (actions.unread) {
-            Action("Check website", tone = Tone.PLAIN) { reader.site() }
+            Action("Check website", tone = Tone.PLAIN) { reader.site(review = true) }
             Action("I’ve checked it", tone = Tone.PLAIN) { actions.acknowledge() }
         }
         else if (actions.review != null) {
@@ -720,7 +780,7 @@ fun ActionStatus(reader: Reader) {
             if (actions.review?.command != "prepareReply")
                 Action("Check website", tone = Tone.PLAIN) {
                     val id = target.substringAfter(':', "")
-                    reader.site(if (id.matches(Regex("[1-9][0-9]{0,19}"))) "/item?id=$id" else null)
+                    reader.site(if (id.matches(Regex("[1-9][0-9]{0,19}"))) "/item?id=$id" else null, review = true)
                 }
             if (actions.looked) Action("I’ve reviewed this", tone = Tone.PLAIN) { actions.acknowledge() }
             else Action("Open the story", tone = Tone.PLAIN) { reader.item(target.substringAfter(':')) }
