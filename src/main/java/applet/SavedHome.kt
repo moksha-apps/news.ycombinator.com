@@ -156,9 +156,14 @@ private fun HomeBones() = Loading {
 private fun CategoryOrder(reader: Reader, body: Modifier, end: Dp) {
     val library = reader.library
     var order by remember { mutableStateOf(library.folders.map { it.text("id") }) }
+    /** The order when the one in hand was picked up. */
+    var before by remember { mutableStateOf(order) }
+    var held by remember { mutableStateOf<String?>(null) }
+    val shift = remember { Animatable(0f) }
     LaunchedEffect(library.folders) {
         val known = library.folders.map { it.text("id") }
         order = order.filter { it in known } + (known - order.toSet())
+        if (held != null && held !in known) { held = null; shift.snapTo(0f) }
     }
     Bar("Reorder categories", back = { reader.back() }, close = true) {
         Action("Done", Modifier.padding(end = 8.dp), Tone.MAIN, small = true, enabled = !reader.shelf.busy) {
@@ -168,8 +173,6 @@ private fun CategoryOrder(reader: Reader, body: Modifier, end: Dp) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val folders = library.folders.associateBy { it.text("id") }
-    var held by remember { mutableStateOf<String?>(null) }
-    val shift = remember { Animatable(0f) }
     val near = with(LocalDensity.current) { 56.dp.toPx() }
     fun move(id: String, to: Int) {
         val from = order.indexOf(id)
@@ -219,9 +222,13 @@ private fun CategoryOrder(reader: Reader, body: Modifier, end: Dp) {
                 Entry(name, stories(library.count(id)), lead = {
                     // The grip reaches into the margin, so it is wide enough for a thumb without moving the name.
                     Box(Modifier.width(32.dp).wrapContentWidth(Alignment.End, true).size(48.dp).pointerInput(id) {
-                        detectDragGestures(onDragStart = { held = id; scope.launch { shift.snapTo(0f) } },
+                        detectDragGestures(onDragStart = { before = order; held = id; scope.launch { shift.snapTo(0f) } },
                             onDragEnd = { scope.launch { shift.animateTo(0f, Motion.quick()); held = null } },
-                            onDragCancel = { scope.launch { shift.animateTo(0f, Motion.quick()); held = null } }) { change, by ->
+                            // Nobody let go of it here, so it goes back to where it was.
+                            onDragCancel = {
+                                order = before.filter { it in order } + (order - before.toSet())
+                                scope.launch { shift.animateTo(0f, Motion.quick()); held = null }
+                            }) { change, by ->
                             change.consume()
                             scope.launch { shift.snapTo(shift.value + by.y); settle() }
                         }
