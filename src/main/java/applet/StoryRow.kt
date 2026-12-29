@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
@@ -67,9 +68,9 @@ internal fun Story(row: JSONObject, reader: Reader, kept: SavedLook? = null) {
     Column(Modifier.fillMaxWidth().background(page).drawBehind { if (glow.value > 0f) drawRect(marked, alpha = glow.value) }.held(if (kept == null) "Story options" else "Select") {
         if (kept == null) reader.storyMenu = row else kept.hold()
     }) {
-        Column(Modifier.padding(start = Gutter, end = 4.dp, top = 4.dp)) {
+        Column(Modifier.padding(start = Gutter, end = 4.dp)) {
             Row {
-                Column(Modifier.weight(1f).clickable(role = Role.Button) { if (!inert()) reader.item(id) }.padding(top = 9.dp, bottom = 2.dp)) {
+                Column(Modifier.weight(1f).clickable(role = Role.Button) { if (!inert()) reader.item(id) }.padding(top = 13.dp, bottom = 2.dp)) {
                     Title(row, reader)
                     if (reader.searching && row.text("excerpt").isNotBlank())
                         SearchMatch(row.text("excerpt"), reader.search.query, Modifier.padding(top = 4.dp), excerpt = true)
@@ -78,7 +79,11 @@ internal fun Story(row: JSONObject, reader: Reader, kept: SavedLook? = null) {
                         Label(kept.categories.joinToString(", "), 13f, color = accent, weight = FontWeight.Bold, lines = 1)
                     }
                 }
-                if (linked) IconAction("Website", "Open link", accent) { if (!inert()) reader.article(row) }
+                // The icon is taller than a title of one line. It takes no height, so the line below stands as near as in any row.
+                if (linked) Box(Modifier.layout { icon, room ->
+                    val placed = icon.measure(room.copy(minHeight = 0))
+                    layout(placed.width, 0) { placed.place(0, 0) }
+                }) { IconAction("Website", "Open link", accent) { if (!inert()) reader.article(row) } }
                 else Spacer(Modifier.width(44.dp))
             }
             if (kept != null && kept.note.isNotEmpty()) SavedNote(kept.note, Modifier.padding(top = 6.dp, bottom = 2.dp, end = Gutter - 4.dp))
@@ -206,25 +211,25 @@ private fun Discussion(total: Int?, fresh: Int, modifier: Modifier, open: () -> 
 internal fun StoryBones(index: Int) {
     val shade = fog
     val rail = line
-    val (title, facts) = with(LocalDensity.current) { 22.4.sp.toDp() to 19.6.sp.toDp() }
+    // As tall as a story with a title of two lines.
+    val text = with(LocalDensity.current) { 21.8.sp.toDp() }
     // One drawing for each row. As a dozen boxes they took as long to lay out as the stories they stand for.
-    Spacer(Modifier.fillMaxWidth().height(16.dp + title + 5.dp + facts + 18.dp + 14.dp + 14.dp).drawBehind {
+    Spacer(Modifier.fillMaxWidth().height(13.dp + text * 2 + 2.dp + 44.dp + 1.dp).drawBehind {
         val soft = CornerRadius(2.dp.toPx())
         val left = Gutter.toPx()
         val wide = size.width - left * 2
         fun bone(x: Float, y: Float, width: Float, height: Float) =
             drawRoundRect(shade, Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - x - width else x, y), Size(width, height), soft)
-        val top = 16.dp.toPx()
-        val text = wide - 18.dp.toPx()
-        val first = title.toPx()
-        val second = facts.toPx()
-        bone(left, top + first * .2f, text * floatArrayOf(.88f, .76f, .82f)[index % 3], first * .6f)
-        bone(left, top + first + 5.dp.toPx() + second * .2f, text * floatArrayOf(.46f, .58f, .34f)[index % 3], second * .6f)
-        bone(left + text, top, 18.dp.toPx(), 18.dp.toPx())
+        val top = 13.dp.toPx()
+        val long = wide - 40.dp.toPx()
+        val each = text.toPx()
+        bone(left, top + each * .2f, long * floatArrayOf(.88f, .76f, .82f)[index % 3], each * .6f)
+        bone(left, top + each * 1.2f, long * floatArrayOf(.46f, .58f, .34f)[index % 3], each * .6f)
+        bone(left + wide - 18.dp.toPx(), top, 18.dp.toPx(), 18.dp.toPx())
         val marks = intArrayOf(44, 44, 18, 18, 18)
         val gap = (wide - marks.sum().dp.toPx()) / (marks.size - 1)
         var x = left
-        for (width in marks) { bone(x, size.height - 28.dp.toPx(), width.dp.toPx(), 14.dp.toPx()); x += width.dp.toPx() + gap }
+        for (width in marks) { bone(x, size.height - 30.dp.toPx(), width.dp.toPx(), 14.dp.toPx()); x += width.dp.toPx() + gap }
         drawRect(rail, Offset(0f, size.height - 1f), Size(size.width, 1f))
     })
 }
