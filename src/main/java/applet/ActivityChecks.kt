@@ -78,15 +78,16 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
      * How often to look, in minutes. Zero means once, when the applet opens. An earlier version looked every six hours
      * unless told otherwise and never wrote that down, so checks without a stored time go on like that.
      */
-    fun minutes(owner: String): Int {
-        val usual = if (watching(owner)) EARLIER else HOUR
-        return store.amount(key(owner, "minutes"), usual).takeIf { it == 0 || it in HOUR..24 * HOUR } ?: usual
-    }
+    fun minutes(owner: String) = chosen(owner) ?: if (watching(owner)) EARLIER else HOUR
+    private fun chosen(owner: String) =
+        store.amount(key(owner, "minutes"), -1).takeIf { revision >= 0 && (it == 0 || it in HOUR..24 * HOUR) }
+    /** Checks are on, but nothing says how often this person wanted them. */
+    fun unsure(owner: String) = watching(owner) && chosen(owner) == null
     fun configure(owner: String, kind: String, on: Boolean) {
         if (owner != reader.account || owner.isBlank()) return
         store.edit().apply {
             // Someone who starts now gets the time that the page shows them.
-            if (on && !watching(owner) && !store.contains(key(owner, "minutes"))) putInt(key(owner, "minutes"), HOUR)
+            if (on && !watching(owner) && chosen(owner) == null) putInt(key(owner, "minutes"), HOUR)
             putBoolean(key(owner, kind), on)
             // What was just asked for is looked up now, not when the others are due.
             if (on) remove(key(owner, "last"))

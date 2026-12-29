@@ -100,7 +100,7 @@ private fun ColumnScope.Settings(reader: Reader, settings: Appearance, body: Mod
         }
         if (checks != null) item("replies") {
             Group("Replies") {
-                Entry("Tell me about replies", arrow = true, enabled = owner.isNotEmpty(), value = when {
+                Entry("Tell me about replies", if (checks.unsure(owner)) "You haven’t chosen how often yet" else "", arrow = true, enabled = owner.isNotEmpty(), value = when {
                     owner.isEmpty() || !checks.watching(owner) -> "Off"
                     else -> often(checks.minutes(owner))
                 }) { reader.open("@settings/replies") }
@@ -221,6 +221,8 @@ private fun ColumnScope.Telling(reader: Reader, body: Modifier, end: Dp) {
                     Entry(title, on = on, enabled = owner.isNotEmpty()) { checks.configure(owner, kind, !on) }
                 }
                 Heading("Check")
+                if (checks.unsure(owner)) Label("No time was ever chosen for these checks. They run ${often(checks.minutes(owner)).lowercase()} until you pick one.", 14f,
+                    Modifier.padding(start = Gutter, end = Gutter, bottom = 8.dp), height = 1.45f)
                 val watching = checks.watching(owner)
                 val chosen = checks.minutes(owner)
                 // A time that an earlier version offered stays in the list while it is the one in use.
