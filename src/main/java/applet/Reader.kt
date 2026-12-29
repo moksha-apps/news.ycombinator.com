@@ -336,8 +336,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private val pages = mutableListOf<Visit>()
     private var searchPosition by mutableStateOf(LazyListState())
 
-    var previousResults by mutableStateOf<List<JSONObject>>(emptyList())
-        private set
+    private var past by mutableStateOf<List<JSONObject>>(emptyList())
+    /** The search that was asked for and has not been answered, refused or given up. */
+    private var pending by mutableStateOf<Any?>(null)
+    /** Rows of the search before this one. They fill the page only while the new one is on its way. */
+    val previousResults get() = if (pending != null && failure.isEmpty()) past else emptyList()
 
     /** The person's usual type, order and dates. */
     var searchDefault = Search()
@@ -380,7 +383,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         pages.clear()
         later = "" to emptyList()
         laterPages = 0
-        previousResults = emptyList()
+        past = emptyList()
         search = searchDefault
         searchPosition = LazyListState()
         asker = searcher
@@ -426,10 +429,12 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             pages.clear()
         }
         storyMenu = null
-        previousResults = rows?.take(60)?.map(::previewRow) ?: previousResults
+        // Without words there is nothing on its way that old rows could stand in for.
+        past = if (next.idle) emptyList() else rows?.take(60)?.map(::previewRow) ?: past
         results = null
         searchPosition = LazyListState()
         search = next
+        past = emptyList()
         asker = searcher
         read(true)
     }
@@ -655,7 +660,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         profiles.clear()
         library.forgetIndex()
         recent.clear()
-        previousResults = emptyList()
+        past = emptyList()
     }
 
     internal fun previewCount() = library.cachedPages + profiles.size + recent.size + history.count { it.kept != null } +
@@ -993,7 +998,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         accountWatch = null
         asked = null
         active = null
-        previousResults = emptyList()
+        past = emptyList()
         revoke()
         signedOut = false
         rows = null
@@ -1067,7 +1072,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (change != null) move(change)
         leaving?.cancel()
         if (next != path) {
-            previousResults = emptyList()
+            past = emptyList()
             rememberPublicFeed()
         }
         returning = null
@@ -1372,6 +1377,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                             if (clean == true) active?.launch { if (path == key && !inWebsite) { formShown = false; read(true) } }
                             else failure = "Hacker News shows another page now"
                         }
+        val ticket = Any()
+        pending = ticket.takeIf { searching && !search.idle && searchProven && active != null }
                         observeRead("item_head", target) { detailRead = it }
                     } else if (key == "/submit" && failure.isEmpty()) {
                         observe("submit_form", key) { form = it }
@@ -1424,7 +1431,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                                 val meta = hits.firstOrNull()?.optJSONObject("meta") ?: return@observe
                                 if (!searchProven) return@observe
                                 results = meta
-                                previousResults = emptyList()
+                                past = emptyList()
+                                if (pending === ticket) pending = null
                                 val found = hits.mapNotNull { it.optJSONObject("story") ?: it.optJSONObject("comment") }
                                 rows = if (later.first == request.archiveKey) (found + later.second).distinctBy { it.text("id") } else found
                                 failure = ""
@@ -1459,6 +1467,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                                 failure = ""
                             }
                             return@coroutineScope
+                            if (!proven && pending === ticket) pending = null
+                            else if (proven && rows == null) pending = ticket
                         }
                         in barePages, "/lists", "/leaders", "/topcolors" -> {
                             observe("info_page", key) { info ->
@@ -1555,6 +1565,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         var depth = comments[target].optInt("depth")
         fold(id, false)
         for (index in target - 1 downTo 0) {
+            finally { if (pending === ticket) pending = null }
             if (depth == 0) break
             val row = comments[index]
             if (row.optInt("depth") < depth) {

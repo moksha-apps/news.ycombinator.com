@@ -111,7 +111,7 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path) = Colu
             if (first != leading[0] && scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset == 0) scroll.requestScrollToItem(0)
             leading[0] = first
         }
-        val stale = front && waiting && reader.searching && reader.previousResults.isNotEmpty()
+        val stale = front && waiting && reader.previousResults.isNotEmpty()
         val arrived = arrival(waiting && !stale)
         val grows = front && !reader.searching && reader.route !in listOf("/item", "/hidden", "/upvoted")
         if (grows) LaunchedEffect(scroll) {

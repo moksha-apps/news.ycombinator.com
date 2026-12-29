@@ -88,7 +88,7 @@ internal fun SearchTop(reader: Reader) {
                 Row { Spacer(Modifier.width(4.dp)); IconAction("Back") { reader.back() } }
             }
             // There is nothing to do with a search before the first answer.
-            val more = !home && !reader.typing && (reader.results != null || reader.failure.isNotEmpty() || reader.previousResults.isNotEmpty())
+            val more = !home && !reader.typing && (reader.results != null || reader.failure.isNotEmpty())
             Input(words, "Stories, comments, people", Modifier.weight(1f)
                 .padding(start = if (home) Gutter else 4.dp, end = if (more) 0.dp else Gutter)
                 .focusRequester(field).onFocusChanged { if (it.isFocused) reader.typing = true }, "Search",
