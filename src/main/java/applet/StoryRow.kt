@@ -17,7 +17,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
@@ -25,6 +24,7 @@ import androidx.compose.ui.unit.*
 import java.text.NumberFormat
 import java.util.Locale
 import org.json.JSONObject
+import androidx.compose.ui.layout.Layout
 
 // One story, the same way in every list.
 
@@ -69,8 +69,8 @@ internal fun Story(row: JSONObject, reader: Reader, kept: SavedLook? = null) {
         if (kept == null) reader.storyMenu = row else kept.hold()
     }) {
         Column(Modifier.padding(start = Gutter, end = 4.dp)) {
-            Row {
-                Column(Modifier.weight(1f).clickable(role = Role.Button) { if (!inert()) reader.item(id) }.padding(top = 13.dp, bottom = 2.dp)) {
+            TitleRow(if (linked) ({ if (!inert()) reader.article(row) }) else null) {
+                Column(Modifier.clickable(role = Role.Button) { if (!inert()) reader.item(id) }.padding(top = 13.dp, bottom = 2.dp)) {
                     Title(row, reader)
                     if (reader.searching && row.text("excerpt").isNotBlank())
                         SearchMatch(row.text("excerpt"), reader.search.query, Modifier.padding(top = 4.dp), excerpt = true)
@@ -79,17 +79,30 @@ internal fun Story(row: JSONObject, reader: Reader, kept: SavedLook? = null) {
                         Label(kept.categories.joinToString(", "), 13f, color = accent, weight = FontWeight.Bold, lines = 1)
                     }
                 }
-                // The icon is taller than a title of one line. It takes no height, so the line below stands as near as in any row.
-                if (linked) Box(Modifier.layout { icon, room ->
-                    val placed = icon.measure(room.copy(minHeight = 0))
-                    layout(placed.width, 0) { placed.place(0, 0) }
-                }) { IconAction("Website", "Open link", accent) { if (!inert()) reader.article(row) } }
-                else Spacer(Modifier.width(44.dp))
             }
             if (kept != null && kept.note.isNotEmpty()) SavedNote(kept.note, Modifier.padding(top = 6.dp, bottom = 2.dp, end = Gutter - 4.dp))
             Marks(row, reader, kept)
         }
         Divider()
+    }
+}
+
+/**
+ * A title and the button for its link. The button is as tall as the title and never taller than 44 dp. A line of text is
+ * lower than that, and a button that reached below it would take the taps meant for the options under it.
+ */
+@Composable
+private fun TitleRow(link: (() -> Unit)?, title: @Composable () -> Unit) = Layout({
+    title()
+    if (link != null) Box(Modifier.clickable(null, RoundPress, role = Role.Button, onClick = link)
+        .semantics { contentDescription = "Open link" }.padding(top = 11.dp), Alignment.TopCenter) { Symbol("Website", accent, 22) }
+}) { parts, room ->
+    val side = 44.dp.roundToPx()
+    val text = parts[0].measure(Constraints.fixedWidth((room.maxWidth - side).coerceAtLeast(0)))
+    val icon = parts.getOrNull(1)?.measure(Constraints.fixed(side, minOf(side, text.height)))
+    layout(room.maxWidth, text.height) {
+        text.placeRelative(0, 0)
+        icon?.placeRelative(room.maxWidth - side, 0)
     }
 }
 
@@ -107,26 +120,30 @@ private fun breadth(text: String): Float {
 
 /**
  * "example.com · 5h" in one piece, which moves to the next line as a whole. A name too long for a line of [room] pixels
- * is cut, never the age. Without a [room] nothing came near the edge, so nothing is measured.
+ * is cut, never the age, and where not even one letter fits beside the age, the age stands alone. Without a [room] nothing came near the edge, so nothing is measured.
  */
 @Composable
 private fun whole(name: String, age: String, room: Int?): String {
     val letter = with(LocalDensity.current) { 13.sp.toPx() }
     val measurer = rememberTextMeasurer(0)
     val short = if (room == null) name else remember(name, age, letter, room) {
-        fun width(text: String) = measurer.measure(text, TextStyle(fontSize = 13.sp, fontFamily = Rounded), softWrap = false, maxLines = 1).size.width
-        val left = room - width(" · $age")
-        if (width(name) <= left) name else {
-            var size = (name.length * left / width(name)).coerceIn(1, name.length)
+        fun cut(left: Int, width: (String) -> Int): String? {
+            if (width(name) <= left) return name
+            var size = (name.length.toLong() * left.coerceAtLeast(0) / width(name)).toInt().coerceIn(1, name.length)
             while (size > 1 && width(name.take(size) + "…") > left) size--
-            name.take(size) + "…"
+            return (name.take(size) + "…").takeIf { width(it) <= left }
         }
+        fun width(text: String) = measurer.measure(text, TextStyle(fontSize = 13.sp, fontFamily = Rounded), softWrap = false, maxLines = 1).size.width
+        cut(room - width(" · $age"), ::width) ?: ""
     }
     return listOf(short, age).filter { it.isNotBlank() }.joinToString(" · ").map {
         // Lines also break after these, unless a word joiner follows.
         when (it) { ' ' -> "\u00a0"; '-', '/', '?', '…' -> "$it\u2060"; else -> "$it" }
     }.joinToString("")
 }
+
+/** The least that a title gets of the page's width, in pixels. It is worked out once for the page. With 0 each row finds out itself. */
+internal val LocalRowRoom = compositionLocalOf { 0 }
 
 /** The width of a row is known only while it is laid out, and that costs time, so only a long name asks for it. */
 @Composable
@@ -135,8 +152,7 @@ private fun Title(row: JSONObject, reader: Reader) {
     val name = if (reader.searching) row.text("submitter")
         else row.text("domain").ifBlank { row.text("submitter").let { if (it.isBlank()) "" else "by $it" } }
     val age = if (reader.searching) row.text("age").removeSuffix(" ago") else compactAge(row.text("age"))
-    // Two thirds of the window is less than any row gets.
-    if ((breadth(name) + breadth(" · $age")) * letter < LocalWindowInfo.current.containerSize.width * 2 / 3) Title(row, reader, name, age, null)
+    if ((breadth(name) + breadth(" · $age")) * letter < LocalRowRoom.current) Title(row, reader, name, age, null)
     else BoxWithConstraints { Title(row, reader, name, age, constraints.maxWidth) }
 }
 

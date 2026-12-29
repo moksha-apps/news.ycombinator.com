@@ -159,8 +159,8 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: 
             // The next page is asked for while a few rows are still below the screen.
             snapshotFlow {
                 val seen = scroll.layoutInfo
-                // While the list is still being laid out its end is not the end.
-                seen.totalItemsCount >= (rows?.size ?: 0) && scroll.firstVisibleItemIndex > 0 && reader.more.isNotEmpty() && !reader.extending &&
+                // While the list is still being laid out its end is not the end. Its first line and its last are not rows.
+                reader.mayExtend && seen.totalItemsCount >= (rows?.size ?: 0) + 2 && scroll.firstVisibleItemIndex > 0 &&
                     (seen.visibleItemsInfo.lastOrNull()?.index ?: 0) >= seen.totalItemsCount - 6
             }.collect { if (it) reader.extend() }
         }

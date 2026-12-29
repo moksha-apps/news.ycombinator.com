@@ -18,6 +18,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.delay
+import androidx.compose.ui.platform.LocalWindowInfo
 
 // The frame every page sits in: insets, the four places at the foot, and what floats over a page.
 
@@ -30,11 +31,17 @@ fun News(reader: Reader, settings: Appearance) = CompositionLocalProvider(LocalP
     // Saved keeps the places in reach inside its lists. Choosing several stories takes the whole page.
     val saved = reader.path.substringBefore('/') == "@saved" && reader.shelf.ticked == null
     val root = (!reader.pushed || saved) && !reader.reading
-    Box(Modifier.fillMaxSize()) {
+    val window = LocalWindowInfo.current
+    val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+    // What stands beside a title: the margin, the button for the link and the edge of the row.
+    val rowRoom by remember(density, window) { derivedStateOf {
+        window.containerSize.width - sides.getLeft(density, LayoutDirection.Ltr) - sides.getRight(density, LayoutDirection.Ltr) - with(density) { (Gutter + 48.dp).roundToPx() }
+    } }
+    CompositionLocalProvider(LocalRowRoom provides rowRoom) { Box(Modifier.fillMaxSize()) {
         // The list behind the first page is not there yet for a screen reader.
         Places(reader, settings, if (reader.welcoming) Modifier.clearAndSetSemantics {} else Modifier, root, typing)
         FirstOpen(reader)
-    }
+    } }
     Overlays(reader)
     PageOptions(reader)
     Folds(reader)

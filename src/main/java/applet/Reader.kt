@@ -25,8 +25,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
 import org.json.JSONObject
+import kotlinx.coroutines.selects.select
 
 /** Words typed before anyone was verified, on a screen that is gone. Only the next proof can give them an owner. */
 private const val UNCLAIMED = "?"
@@ -270,8 +270,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     val listPage get() = Regex("[?&]p=(\\d+)").find(tail)?.groupValues?.get(1)?.toIntOrNull() ?: 1
     var extending by mutableStateOf(false)
         private set
+    /** The next page can be asked for now. A list that waits for this has to hear when it changes. */
+    internal val mayExtend get() = !extending && !refreshing && more.isNotEmpty() && previewAge == null && !actions.busy && !inWebsite && reads != null
     fun extend() {
-        if (extending || refreshing || more.isEmpty() || previewAge != null || actions.busy || inWebsite) return
+        if (!mayExtend) return
         if (formShown) return leaveForm { extend() }
         val shown = reads ?: return
         extending = true
@@ -1745,27 +1747,44 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (formShown) return leaveForm { wholeThread(story, comment) }
         item(story)
         landing = "/item?id=$story" to comment
+        landBy = android.os.SystemClock.elapsedRealtime() + 20_000
     }
-    /** Called as comments arrive. The comment may stand in a later part of the thread. It is over once the list shows it. */
+    /** After this the person is reading something else, whatever still arrives. */
+    private var landBy = 0L
+    /**
+     * Called as comments arrive, and new ones start it again. The comment may stand in a later part of the thread. It is
+     * over once the list shows it, once a finger moves the list, or when the time is up, also while a part is on its way.
+     */
     suspend fun land() {
-        val (page, comment) = landing ?: return
-        if (path != page) { landing = null; return }
-        if (rows == null) return
-        if (revealComment(comment)) {
-            // New rows start this again. A finger that moves the list wants something else.
-            val list = scroll
-            val end = merge(
-                snapshotFlow { list.layoutInfo.visibleItemsInfo.any { it.key == comment } }.filter { it },
-                list.interactionSource.interactions.filter { it is DragInteraction.Start }.map { true })
-            if (withTimeoutOrNull(2000) { end.first() } == null) {
-                val index = displayedRows(rows.orEmpty()).indexOfFirst { it.text("id") == comment }
-                if (index >= 0) list.requestScrollToItem(index + rowsStart)
-                end.first()
+        val target = landing ?: return
+        val (page, comment) = target
+        val left = landBy - android.os.SystemClock.elapsedRealtime()
+        val list = scroll
+        if (path != page || left <= 0 || list.isScrollInProgress) { landing = null; return }
+        val over = withTimeoutOrNull(left) {
+            coroutineScope {
+                val moved = async(start = CoroutineStart.UNDISPATCHED) { list.interactionSource.interactions.first { it is DragInteraction.Start } }
+                val search = launch {
+                    if (rows == null) awaitCancellation()
+                    if (revealComment(comment)) {
+                        val seen = snapshotFlow { list.layoutInfo.visibleItemsInfo.any { it.key == comment } }
+                        if (withTimeoutOrNull(2000) { seen.first { it } } == null) {
+                            val index = displayedRows(rows.orEmpty()).indexOfFirst { it.text("id") == comment }
+                            if (index >= 0) list.requestScrollToItem(index + rowsStart)
+                            withTimeoutOrNull(2000) { seen.first { it } }
+                        }
+                        return@launch
+                    }
+                    val all = detail?.optInt("parts")?.coerceIn(1, 12) ?: 1
+                    if (parts < all) loadNextPart() else if (partsLoaded >= minOf(parts, all)) return@launch
+                    awaitCancellation()
+                }
+                select { moved.onAwait { }; search.onJoin { } }
+                moved.cancel()
+                search.cancel()
             }
-            if (landing?.second == comment) landing = null
         }
-        else if (parts < (detail?.optInt("parts")?.coerceIn(1, 12) ?: 1)) loadNextPart()
-        else if (partsLoaded >= minOf(parts, detail?.optInt("parts")?.coerceIn(1, 12) ?: 1)) landing = null
+        if (over == null || landing === target) landing = null
     }
 
     /** Leaves the finished post for the new stories, where it stands first. Words written since are [kept] as a draft. */

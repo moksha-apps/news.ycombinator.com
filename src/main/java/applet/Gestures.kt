@@ -217,7 +217,13 @@ internal fun Resting(inert: () -> Boolean, content: @Composable () -> Unit) {
 @Composable
 internal fun Leaving(shown: Boolean, content: @Composable () -> Unit) = Resting({ !shown }, content)
 
-/** One long press for a whole row, wherever the finger lands. A control inside the row does not also act when it lifts. */
+/** Who has the finger that landed last. A press reaches the row before the control inside it, so the innermost one is left here. */
+private var holder: Any? = null
+
+/**
+ * One long press for a whole row, wherever the finger lands. A control inside the row does not also act when it lifts,
+ * and one with a long press of its own has the finger to itself.
+ */
 @Composable
 fun Modifier.held(label: String, action: () -> Unit): Modifier {
     val inert = LocalInert.current
@@ -229,6 +235,8 @@ fun Modifier.held(label: String, action: () -> Unit): Modifier {
             // A finger that landed on a picture, or stopped a moving list, holds nothing.
             if (down.isConsumed || inert()) return@awaitEachGesture
             val turn = inert.turns
+            val me = Any()
+            holder = me
             val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                 do {
                     val event = awaitPointerEvent(PointerEventPass.Final)
@@ -236,7 +244,7 @@ fun Modifier.held(label: String, action: () -> Unit): Modifier {
                     it.pressed && !(it.previousPressed && it.isConsumed) && (it.position - down.position).getDistance() < viewConfiguration.touchSlop })
             }
             // The page may have moved on during the press.
-            if (ended == null && !inert() && inert.turns == turn) {
+            if (ended == null && holder === me && !inert() && inert.turns == turn) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 act()
                 do {

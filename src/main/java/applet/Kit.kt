@@ -277,8 +277,7 @@ private var fieldGains = 0
 
 /**
  * A field that takes the keyboard by itself when its page opens. A request made before the field is on the page does
- * nothing, so it is asked with each frame until the field has the keyboard, and once it has kept it for a frame this is
- * over. What happens to the keyboard after that is the person's doing. It also ends when another window comes in front,
+ * nothing, so it is asked with each frame until the field has had the keyboard once, however short that was. What happens to the keyboard after that is the person's doing. It also ends when another window comes in front,
  * when another field gets the keyboard, and when [take] is told that nobody wants it any more.
  */
 internal class Caret(private val window: WindowInfo) {
@@ -290,9 +289,10 @@ internal class Caret(private val window: WindowInfo) {
     fun ask() { runCatching { requester.requestFocus() } }
     suspend fun take(wanted: () -> Boolean = { true }) {
         val others = fieldGains - gains
+        val before = gains
         var front = false
         repeat(90) {
-            if (on || !wanted() || fieldGains - gains != others || front && !window.isWindowFocused) return
+            if (on || gains != before || !wanted() || fieldGains - gains != others || front && !window.isWindowFocused) return
             if (window.isWindowFocused) { front = true; ask() }
             withFrameNanos { }
         }
