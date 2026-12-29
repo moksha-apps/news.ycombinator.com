@@ -55,6 +55,10 @@ internal fun nativeList(url: java.net.URI): String? {
     return "$path?$query"
 }
 
+/** Fixed texts of the site that the applet has no page for. */
+private val staticPages = listOf("/showhn.html", "/newswelcome.html", "/security.html", "/bookmarklet.html")
+
+/** Opens a link from a text. On Hacker News itself only pages known to be for reading open. */
 internal fun Reader.link(value: String, title: String = "", detail: String = "") {
     if (value.length > 2048) return
     val url = runCatching { java.net.URI(value) }.getOrNull() ?: return
@@ -67,9 +71,9 @@ internal fun Reader.link(value: String, title: String = "", detail: String = "")
             url.rawPath == "/item" && id.matches(Regex("[1-9][0-9]{0,19}")) -> item(id)
             url.rawPath == "/user" && id.matches(Regex("[A-Za-z0-9_-]{1,64}")) -> user(id)
             url.rawPath in listOf("/newsguidelines.html", "/newsfaq.html", "/formatdoc", "/lists", "/leaders", "/topcolors") -> open(url.rawPath)
-            url.rawPath in listOf("/vote", "/flag", "/hide", "/fave", "/logout", "/r", "/comment", "/submitlink") ->
-                notice = "Use the corresponding Hacker News action instead."
-            else -> site(url.rawPath.ifEmpty { "/" } + (url.rawQuery?.let { "?$it" } ?: ""))
+            url.rawPath in staticPages && url.rawQuery == null -> site(url.rawPath)
+            // Any other address can change something with the person's session, so a tap in a text never opens it.
+            else -> notice = "This link isn’t a page to read, so it was not opened."
         }
     } else visit(value, title, detail)
 }

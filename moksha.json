@@ -150,11 +150,6 @@
       "accountReader": "account",
       "evidenceReader": "toggleEvidence"
     },
-    "loadMore": {
-      "context": "primary",
-      "actionClass": "once",
-      "accountReader": "account"
-    },
     "showRest": {
       "context": "primary",
       "actionClass": "once",
@@ -166,11 +161,6 @@
       "accountReader": "account"
     },
     "showComment": {
-      "context": "primary",
-      "actionClass": "once",
-      "accountReader": "account"
-    },
-    "setField": {
       "context": "primary",
       "actionClass": "once",
       "accountReader": "account"
