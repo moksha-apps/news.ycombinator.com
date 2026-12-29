@@ -29,6 +29,8 @@ internal class Stage(context: Context) : FrameLayout(context) {
     /** The live page was told to drop what it said about the person, and has not drawn that yet. */
     private var behind = false
     private var pull = 0f
+    /** A gesture was let go, and the page it moved is on its way back to its place. */
+    private var settling = false
     private val calm = PathInterpolator(.2f, 0f, 0f, 1f)
     private val away = PathInterpolator(.3f, 0f, 1f, 1f)
     private val direction get() = if (layoutDirection == LAYOUT_DIRECTION_RTL) -1 else 1
@@ -39,8 +41,10 @@ internal class Stage(context: Context) : FrameLayout(context) {
     }
 
     fun turn(move: PageMove, showing: View) {
+        // Where a gesture has the page by now, or still has it on the way back. A turn that is over begins at rest.
+        val from = if (settling || running == null) live.translationX else 0f
+        val pulled = if (move == PageMove.BACK) pull else 0f
         finish()
-        val pulled = pull
         pull = 0f
         if (width == 0 || height == 0 || showing.width == 0 || showing.height == 0) return rest()
         // Drawn for the screen first, so nothing on it is still waiting to be drawn when the public one is written down.
@@ -59,7 +63,6 @@ internal class Stage(context: Context) : FrameLayout(context) {
         if (!ValueAnimator.areAnimatorsEnabled()) { live.translationX = 0f; return }
         leaving.picture = picture
         val side = when (move) { PageMove.FORWARD -> 1f; PageMove.BACK -> -1f; PageMove.SWAP -> 0f }
-        val from = live.translationX
         leaving.translationX = from
         leaving.alpha = 1f
         val start = if (pulled > 0) -travel * (1 - pulled) else travel * side
@@ -110,18 +113,19 @@ internal class Stage(context: Context) : FrameLayout(context) {
     /** The gesture was let go before it counted. */
     fun release() {
         if (pull == 0f) return
-        val from = pull
-        val animator = ValueAnimator.ofFloat(from, 0f).setDuration(Motion.QUICK.toLong())
+        val animator = ValueAnimator.ofFloat(pull, 0f).setDuration(Motion.QUICK.toLong())
         running = animator
+        settling = true
         animator.interpolator = calm
         animator.addUpdateListener {
             val t = it.animatedValue as Float
+            pull = t
             live.translationX = width * .22f * t * direction
             beneath.translationX = -travel * (1 - t)
         }
         animator.addListener(object : android.animation.AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: android.animation.Animator) {
-                if (running === animator) { pull = 0f; rest() }
+                if (running === animator) { settling = false; pull = 0f; rest() }
             }
         })
         animator.start()
@@ -149,6 +153,7 @@ internal class Stage(context: Context) : FrameLayout(context) {
     private fun finish() {
         val animator = running ?: return
         running = null
+        if (settling) { settling = false; pull = 0f }
         animator.cancel()
         rest()
     }
