@@ -256,7 +256,7 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         }
         Notice(asks, when (answers.sight) {
             Replying.Sight.LOOKING -> "Looking for it among your comments…"
-            Replying.Sight.UNKNOWN -> "We can’t tell if this was posted as $owner. Look at your comments before you send it again."
+            Replying.Sight.UNKNOWN -> "Did that send? We can’t tell if it was posted as $owner. Look at your comments before you send it again."
             Replying.Sight.ABSENT -> "It isn’t among the comments of $owner. Your reply is safe here."
         }, if (answers.sight == Replying.Sight.LOOKING) "Clock" else "Info") {
             if (answers.sight != Replying.Sight.LOOKING) {
@@ -280,7 +280,16 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
                     Modifier.padding(start = Gutter, end = Gutter, top = 10.dp, bottom = 24.dp), muted, height = 1.45f)
             }
         }
-        FormatBar(end, { looks = true }) { before, after -> type(formatDraft(current.value, before, after)); runCatching { focus.requestFocus() } }
+        FormatBar(end, { looks = true }, {
+            val link = context.copiedLink()
+            if (link == null) reader.say("Copy a link first, then paste it here.")
+            else {
+                val now = current.value
+                val from = now.selection.min
+                type(TextFieldValue(now.text.replaceRange(from, now.selection.max, link), TextRange(from + link.length)))
+                runCatching { focus.requestFocus() }
+            }
+        }) { before, after -> type(formatDraft(current.value, before, after)); runCatching { focus.requestFocus() } }
         Sheet(whole, { whole = null }) { said ->
             SheetTitle(listOf(said.text("author"), said.text("age")).filter { it.isNotEmpty() }.joinToString(", "))
             Column(Modifier.padding(horizontal = Gutter, vertical = 14.dp), Arrangement.spacedBy(14.dp)) {
@@ -303,12 +312,12 @@ private fun Quoted(comment: JSONObject, open: () -> Unit) =
     }
 
 @Composable
-private fun FormatBar(end: Dp, help: () -> Unit, put: (String, String) -> Unit) = Column(Modifier.fillMaxWidth().background(surface)) {
+private fun FormatBar(end: Dp, help: () -> Unit, paste: () -> Unit, put: (String, String) -> Unit) = Column(Modifier.fillMaxWidth().background(surface)) {
     Divider()
     Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp + end), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
         IconAction("Italic", "Italic") { put("*", "*") }
-        IconAction("Code", "Code") { put("\n\n  ", "") }
-        IconAction("Link", "Link") { put("https://", "") }
+        IconAction("Code", "Code block") { put("\n\n  ", "") }
+        IconAction("Link", "Paste link", action = paste)
         Spacer(Modifier.weight(1f))
         Action("How text looks", tone = Tone.PLAIN, small = true, action = help)
     }
@@ -442,6 +451,13 @@ internal fun Context.copyPrivately(text: String) {
     val clip = ClipData.newPlainText("Draft", text)
     clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
     getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+}
+
+/** The web address that was copied last, read only when someone asks to paste it. */
+private fun Context.copiedLink(): String? {
+    val clip = getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 } ?: return null
+    val text = clip.getItemAt(0).let { it.text?.toString() ?: it.uri?.toString() }.orEmpty().trim()
+    return text.takeIf { it.length <= 2000 && Regex("https?://[^\\s/]+\\S*", RegexOption.IGNORE_CASE).matches(it) }
 }
 
 internal fun formatDraft(value: TextFieldValue, prefix: String, suffix: String = ""): TextFieldValue {
