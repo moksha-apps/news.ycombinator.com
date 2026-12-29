@@ -17,6 +17,8 @@ internal val searchOrders = linkedMapOf("byPopularity" to "Popular first", "byDa
 internal val searchDates = linkedMapOf("all" to "All time", "last24h" to "Last 24 hours", "pastWeek" to "Past week",
     "pastMonth" to "Past month", "pastYear" to "Past year", "custom" to "Choose dates")
 internal val searchSizes = listOf(10, 20, 30, 50)
+/** The last second of the year 9999. No calendar here goes further. */
+private const val LAST_SECOND = 253402300799L
 
 data class Search(val query: String = "", val type: String = "story", val sort: String = "byPopularity",
                   val period: String = "all", val page: Int = 0, val prefix: Boolean = true,
@@ -59,9 +61,12 @@ data class Search(val query: String = "", val type: String = "story", val sort: 
         "&sort=$sort&type=$type" + if (period == "custom") "&dateStart=$start&dateEnd=$end" else ""
 }
 
+/** Its own days, if it has any, are days that a calendar can show. */
+internal val Search.dated get() = period != "custom" || start in 0 until end && end <= LAST_SECOND
+
 /** The chosen days of a search, first and last included. */
 internal fun Search.days(): ClosedRange<LocalDate>? {
-    if (period != "custom" || end <= start) return null
+    if (period != "custom" || !dated) return null
     fun day(seconds: Long) = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()).toLocalDate()
     return day(start)..day(end - 1)
 }
@@ -131,6 +136,11 @@ internal class SearchHistory private constructor(context: Context, val owner: St
             (spare.all[enabledKey] as? Boolean)?.let { put(enabledKey, it) }
         }
     }
+    /** What the person deleted and [store] still has. The other file remembers it, so a restart can't bring it back. */
+    private val gone = spare.names(GONE + owner).filter { it.startsWith(recentKey) }.toMutableSet().apply {
+        if (spare.moment(turnKey) <= store.moment(turnKey)) clear()
+        for (key in this) if (key !in owed) owed[key] = null
+    }
     /** Rows of a list that this version can’t read. They go back as they were with every change to it. */
     private val strays = mutableMapOf<String, List<Any>>()
     /** Something saved earlier can’t be read. It stays on the phone. */
@@ -174,13 +184,14 @@ internal class SearchHistory private constructor(context: Context, val owner: St
             // The other file stays the newer one while it has something that could not go here.
             if (owed.keys.none { it in held }) putLong(turnKey, turn)
         }.commit()
-        if (stored) owed.keys.retainAll(held)
-        val kept = listOf(savedKey, recentKey, enabledKey, turnKey)
+        if (stored) { owed.keys.retainAll(held); gone.clear() }
+        val kept = listOf(savedKey, recentKey, enabledKey, GONE + owner, turnKey)
         // Nothing the person deleted is left behind there.
         if (owed.isEmpty() && kept.any(spare::contains)) spare.edit().apply { kept.forEach(::remove) }.apply()
         failed = owed.isNotEmpty() && !spare.edit().apply {
             kept.forEach(::remove)
             for ((key, value) in owed) if (!key.contains(UNREAD)) set(key, value ?: "[]")
+            if (gone.isNotEmpty()) putStringSet(GONE + owner, gone.toSet())
             putLong(turnKey, turn)
         }.commit()
         return !failed
@@ -196,7 +207,8 @@ internal class SearchHistory private constructor(context: Context, val owner: St
         recent = emptyList()
         strays.remove(recentKey)
         held -= recentKey
-        for (key in store.all.keys) if (key.startsWith(recentKey + UNREAD)) owed[key] = null
+        gone += recentKey
+        for (key in store.all.keys) if (key.startsWith(recentKey + UNREAD)) { owed[key] = null; gone += key }
         put(recentKey, null)
         unread = strays.values.any { it.isNotEmpty() } || setAside(savedKey)
     }
@@ -284,7 +296,7 @@ internal class SearchHistory private constructor(context: Context, val owner: St
         return put(key, rows.toString())
     }
 
-    private fun setAside(key: String) = store.all.keys.any { it.startsWith(key + UNREAD) }
+    private fun setAside(key: String) = store.all.keys.any { it.startsWith(key + UNREAD) && it !in gone }
 
     /** Moves [value] out of the way, next to any earlier one. If that can’t be stored, it stays where it was. */
     private fun aside(key: String, value: Any): Boolean {
@@ -296,8 +308,8 @@ internal class SearchHistory private constructor(context: Context, val owner: St
     }
 
     private fun load(key: String): List<SavedSearch> {
-        // The next change writes over the list, so what can’t be read moves aside first.
-        store.all[key]?.takeIf { (it as? String)?.let(::listed) == null }?.let { if (!aside(key, it)) held += key }
+        // The next change writes over the list, so what can’t be read moves aside first, unless the person deleted it.
+        store.all[key]?.takeIf { key !in gone }?.takeIf { (it as? String)?.let(::listed) == null }?.let { if (!aside(key, it)) held += key }
         if (key in held || setAside(key)) unread = true
         val text = if (key in owed) owed[key] as? String else if (key in held) null else store.text(key)
         val rows = listed(text ?: "[]") ?: return emptyList()
@@ -309,8 +321,8 @@ internal class SearchHistory private constructor(context: Context, val owner: St
                 prefix = false, start = row.optLong("start"), end = row.optLong("end"),
                 size = row.optInt("size", 20).takeIf { it in searchSizes } ?: 20, body = row.optBoolean("body", true),
                 usernames = row.optBoolean("users", true), typo = row.optBoolean("typo", true))
-            if (search.type !in searchTypes || search.sort !in searchOrders || search.period !in searchDates) return@mapNotNull stray(index)
-            SavedSearch(search, row.text("name").ifBlank { search.title() }, row.optBoolean("tell"), row.optLong("seen"), row.optInt("fresh"))
+            if (search.type !in searchTypes || search.sort !in searchOrders || search.period !in searchDates || !search.dated) return@mapNotNull stray(index)
+            SavedSearch(search, row.text("name").ifBlank { search.title() }, row.optBoolean("tell"), row.optLong("seen").coerceIn(0, LAST_SECOND), row.optInt("fresh"))
         }.groupBy { it.row }.values.map { copies ->
             copies.first().copy(tell = copies.any { it.tell }, seen = copies.maxOf { it.seen }, fresh = copies.minOf { it.fresh })
         }.also {
@@ -321,6 +333,7 @@ internal class SearchHistory private constructor(context: Context, val owner: St
 
     companion object {
         private const val UNREAD = ":unread"
+        private const val GONE = "gone:"
         private fun listed(text: String) = runCatching { JSONArray(text) }.getOrNull()
         private val opened = mutableMapOf<String, SearchHistory>()
         /** One copy for each owner, so every page shows the same rows. */
