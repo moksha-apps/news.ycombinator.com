@@ -257,14 +257,6 @@ class Draft(private val address: String) {
         save()
     }
 
-    /** The person says that what an earlier version handed over was posted. The words and the question go together. */
-    fun posted() {
-        if (!unknown) return
-        value = canonical(JSONObject())
-        edits++
-        save()
-    }
-
     private fun hold(draft: JSONObject, open: JSONObject?) {
         draft.remove("reviewed")
         draft.remove("sent")

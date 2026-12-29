@@ -245,7 +245,13 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         }
         Notice(unknown, "This reply was opened on Hacker News earlier. We can’t tell if it was posted as $owner. Look at your comments first.", "Info") {
             Action("My comments", tone = Tone.PLAIN, small = true) { reader.open("/threads?id=$owner") }
-            Action("It was posted", tone = Tone.PLAIN, small = true) { if (reader.account == owner) { editor.posted(); tidy(); reader.back() } }
+            Action("It was posted", tone = Tone.PLAIN, small = true) {
+                if (reader.account == owner) {
+                    // Nothing says which words were posted then, so what stands here now is never thrown away.
+                    editor.resumeEditing()
+                    reader.say("Your words are still here. Discard them if you don’t need them.")
+                }
+            }
             Action("It wasn’t posted", tone = Tone.PLAIN, small = true) { answers.absent(editor) }
         }
         Notice(asks, when (answers.sight) {

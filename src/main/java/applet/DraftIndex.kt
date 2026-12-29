@@ -44,9 +44,9 @@ private fun slashed(link: String) = if (exactLink(link, "$link/")) "$link/" else
  */
 internal fun publishedAs(written: String, shown: JSONArray?): Boolean {
     val draft = previewDraft(written)
-    // The site shortens a long link in the text and keeps all of it in its address.
+    // Only the address says where a link goes. Its text can be shortened, or name another page.
     val wanted = listOf(spelled(draft) { it.text("href") }, spelled(draft) { slashed(it.text("href")) })
-    return listOf(spelled(shown) { it.text("text") }, spelled(shown) { it.text("href") }).any { it != null && it in wanted }
+    return spelled(shown) { it.text("href") }.let { it != null && it in wanted }
 }
 
 /** The one complete reply by [owner] with these words that was not there [before]. */
