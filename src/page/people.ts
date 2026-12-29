@@ -24,6 +24,7 @@ const publicOf = <T extends object>(row: T | null) =>
  * Reads about one person beside the page that is open: `["profile", name, visit]` is the
  * signed-in account's own profile, `["latest", name, visit]` anybody's newest comment and
  * `["item", id, visit, owner]` one story with its text or one comment, read as `owner`.
+ * `["points", name, visit]` is what anybody's profile says about their karma, and nothing else of it.
  * `["form", "", visit]` fetches nothing. It says whether the open page holds words that leaving would lose.
  */
 export const loadPerson: FeedLoad = async (key, signal, feed) => {
@@ -44,6 +45,13 @@ export const loadPerson: FeedLoad = async (key, signal, feed) => {
     // The answer must still belong to the account that asked, on both sides.
     if (!value || value.name !== name || account(page) !== name || account(document) !== name) throw Error("Check the current account");
     feed.publish([{ key: name, value }], { complete: true });
+  } else if (part === "points") {
+    const page = await pageOf("/user?id=" + name, signal);
+    const box = page.querySelector("#bigbox");
+    const person = box && profile.read(box);
+    if (signal.aborted) return;
+    if (!person || person.name !== name || !/^\d{1,9}$/.test(person.karma ?? "")) throw Error("Page unavailable");
+    feed.publish([{ key: name, value: { name, karma: person.karma } }], { complete: true });
   } else if (part === "item") {
     if (!validUserName(owner) || !mayBe(owner)) throw Error("Check the current account");
     const page = await pageOf("/item?id=" + name, signal);

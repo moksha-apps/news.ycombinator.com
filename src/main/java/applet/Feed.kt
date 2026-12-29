@@ -167,6 +167,7 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path) = Colu
                     if (reader.detail == null) reader.openingStory?.let { item(key = "opening") { Head(it, null, reader) } }
                     if (!reader.threadFilter.open && !reader.onBoard) reader.detail?.let { item(key = "detail") { Detail(it, reader) } }
                     if (reader.failure.isNotEmpty()) item(key = "failure") {
+        if (front && path == "/leaders") rows?.let { TopPoints(reader, it) }
                         Centred(rows == null && reader.detail == null) { if (reader.searching) SearchFailure(reader) else Failure(reader) }
                     }
                     val list = rows

@@ -39,6 +39,24 @@ internal class People(private val reader: Reader) {
         }
     }
 
+    /** Points of the first leaders by name, as their profiles showed them, and when the first of these was read. */
+    val top = mutableStateMapOf<String, Int>()
+    var topAt by mutableLongStateOf(0L)
+        private set
+    private var topRead = 0L
+
+    /** Reads the points of a few people one after another. The first one that fails ends it, for the site may be busy. */
+    suspend fun points(names: List<String>) {
+        if (top.isNotEmpty() && android.os.SystemClock.elapsedRealtime() - topRead > HALF_HOUR) { top.clear(); topAt = 0 }
+        for (name in names.take(LEADERS_WITHOUT_POINTS)) {
+            if (top.containsKey(name)) continue
+            val points = quietly(15_000) { ask("points", name).single().let { check(it.text("name") == name); it.text("karma").toInt() } } ?: return
+            if (top.isEmpty()) { topRead = android.os.SystemClock.elapsedRealtime(); topAt = System.currentTimeMillis() }
+            top[name] = points
+            delay(400)
+        }
+    }
+
     suspend fun latest(name: String): JSONObject? = ask("latest", name).firstOrNull()
 
     private suspend fun profile(owner: String): JSONObject {
@@ -68,4 +86,6 @@ internal class People(private val reader: Reader) {
             else session.publicRows("primary", "person_source", token, 2, 20_000)
         return checkNotNull(answer?.rows)
     }
+
+    private companion object { const val HALF_HOUR = 30 * 60_000L }
 }

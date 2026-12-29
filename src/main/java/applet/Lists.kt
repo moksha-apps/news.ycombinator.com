@@ -1,5 +1,6 @@
 package applet
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -11,15 +12,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.temporal.WeekFields
+import java.util.Date
 import java.util.Locale
 
 // Every list the site keeps, under names that say what they are.
@@ -79,15 +83,13 @@ internal fun DayBar(reader: Reader) {
         var picked by remember { mutableStateOf(from) }
         var month by remember { mutableStateOf(YearMonth.from(from)) }
         val first = YearMonth.from(firstDay)
-        val last = YearMonth.now()
         SheetTitle("Go to a day")
         Month(month, picked..picked, { month = it }) { picked = it }
         Column(Modifier.padding(horizontal = Gutter)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Action("Year before", Modifier.weight(1f), small = true, enabled = month > first) { month = month.minusYears(1).coerceAtLeast(first) }
-                Action("Year after", Modifier.weight(1f), small = true, enabled = month < last) { month = month.plusYears(1).coerceAtMost(last) }
-            }
                 Action("Month before", Modifier.weight(1f), small = true, enabled = month > first) { month = month.minusMonths(1) }
+                Action("Year before", Modifier.weight(1f), small = true, enabled = month > first) { month = month.minusYears(1).coerceAtLeast(first) }
+            }
             // The chosen day stays chosen while other months are on screen, so then the button says which one it is.
             Action(if (YearMonth.from(picked) == month) "Show this day" else "Show " + picked.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.UK)), Modifier.padding(top = 12.dp).fillMaxWidth(), Tone.MAIN) { choosing = false; show(picked) }
         }
@@ -136,6 +138,7 @@ internal fun infoRows(info: JSONObject): List<JSONObject>? {
         return List(people.length()) { index ->
             val person = people.getJSONObject(index)
             JSONObject().put("id", person.text("name")).put("rank", index + 1).put("karma", person.text("karma"))
+                .put("lastTop", index == minOf(LEADERS_WITHOUT_POINTS, people.length()) - 1)
         }.distinctBy { it.text("id") }
     }
     return info.optJSONArray("colors")?.let { codes ->
@@ -143,15 +146,30 @@ internal fun infoRows(info: JSONObject): List<JSONObject>? {
     }
 }
 
+/** The list says nothing about the points of the first ten. Their profiles do, and anyone may read those. */
+internal const val LEADERS_WITHOUT_POINTS = 10
+
+/** Reads the missing points while the list is on screen. */
 @Composable
-internal fun Leader(row: JSONObject, reader: Reader) {
-    val karma = row.text("karma").toIntOrNull()
+internal fun TopPoints(reader: Reader, rows: List<JSONObject>) {
+    val names = remember(rows) { rows.filter { it.optInt("rank") <= LEADERS_WITHOUT_POINTS && it.text("karma").isBlank() }.map { it.text("id") } }
+    LaunchedEffect(names) {
+        val work = reader.foreground()?.launch { reader.people.points(names) } ?: return@LaunchedEffect
+        try { work.join() } finally { work.cancel() }
+    }
+}
+
+@Composable
+internal fun Leader(row: JSONObject, reader: Reader) = Column {
+    val karma = row.text("karma").toIntOrNull() ?: reader.people.top[row.text("id")]
     Entry(row.text("id"), lead = {
         Label("${row.optInt("rank")}", Modifier.widthIn(min = 22.dp), color = muted, weight = FontWeight.Bold)
     }, trail = {
-        // The site keeps the points of the first ten to itself.
         if (karma != null) Label(grouped(karma), 14.5f, Modifier.padding(end = Gutter), weight = FontWeight.Bold)
     }) { reader.user(row.text("id")) }
+    if (row.optBoolean("lastTop") && reader.people.topAt > 0) Label("Points of the first $LEADERS_WITHOUT_POINTS come from their profiles, read at " +
+        DateFormat.getTimeFormat(LocalContext.current).format(Date(reader.people.topAt)) + ".", 13.5f,
+        Modifier.padding(horizontal = Gutter, vertical = 10.dp), muted, height = 1.4f)
 }
 
 @Composable
