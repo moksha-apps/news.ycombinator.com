@@ -19,10 +19,6 @@ internal fun directReplies(rows: List<JSONObject>, owner: String): List<Pair<JSO
 }
 
 /**
- * Looks for answers, comments and search results the site never announces. It runs only while the
- * applet is open, and only for what the person turned on.
- */
-/**
  * A saved search may be sent right now: its owner is verified, it is still saved, and it was told to look. With an
  * account the switch for saved searches has to be on as well. Asked again before every single request.
  */
@@ -45,6 +41,10 @@ internal fun Reader.lookFor(history: SearchHistory, entry: SavedSearch, on: Bool
     if (history.keep(entry.copy(tell = on), before, alone = all) && all) activityChecks?.configure(account, "saved", true)
 }
 
+/**
+ * Looks for answers, comments and search results the site never announces. It runs only while the
+ * applet is open, and only for what the person turned on.
+ */
 internal class ActivityChecks(private val reader: Reader, private val context: Context) {
     private val store = context.getSharedPreferences("activity-checks", Context.MODE_PRIVATE)
     private var work: Job? = null
@@ -66,6 +66,10 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
     private var answersAt = 0L
     /** Whose checks ran since the applet opened, for those that asked for one look each time. */
     private var opened = ""
+    /** Whose the answers and notices on screen are. */
+    private var holder = ""
+    /** Puts back what was found for one person, once the same one is proven again. */
+    private var kept: Pair<String, () -> Unit>? = null
     /** When the person last looked at their replies, in seconds. */
     var seen by mutableLongStateOf(0L)
         private set
@@ -121,7 +125,25 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
     }
 
     fun clear() { notices = emptyList() }
+    /** The account is gone for good, so nothing of it waits for it to come back. */
+    fun forget() {
+        kept = null
+        opened = ""
+    }
+    /**
+     * Nobody is proven any more. What was found leaves the screen. It comes back only for the same person, because
+     * a check that runs once for each opening would not run again.
+     */
     fun revoke() {
+        if (holder.isNotEmpty()) {
+            val (found, said, told) = Triple(answers, comments, notices)
+            val (whose, at, look, bad) = listOf(holder, answersAt, seen, failed)
+            kept = holder to {
+                answers = found; comments = said; notices = told
+                holder = whose as String; answersAt = at as Long; seen = look as Long; failed = bad as Boolean
+            }
+        }
+        holder = ""
         timer?.cancel()
         timer = null
         work?.cancel()
@@ -145,6 +167,7 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
 
     fun schedule(owner: String) {
         pause()
+        kept?.let { (whose, back) -> kept = null; if (whose == owner && owner == reader.account) back() else opened = "" }
         if (!watching(owner)) return
         timer = reader.foreground()?.launch {
             delay(4500)
@@ -181,6 +204,7 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
                 seen = System.currentTimeMillis() / 1000
                 store.edit().putLong(key(owner, "seen"), seen).apply()
             }
+            holder = owner
             comments = page.filter { it.text("author") == owner }
             answers = directReplies(page, owner)
             answersAt = android.os.SystemClock.elapsedRealtime()
@@ -200,7 +224,7 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
             opened = owner
         } catch (stopped: CancellationException) { throw stopped }
         catch (_: Exception) { }
-        if (reader.account == owner) notices = (found + notices).distinctBy { it.row }.take(30)
+        if (reader.account == owner) { holder = owner; notices = (found + notices).distinctBy { it.row }.take(30) }
     }
 
     private suspend fun onStories(owner: String): List<ActivityNotice> {
@@ -221,6 +245,12 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
 
     private suspend fun onSearches(owner: String): List<ActivityNotice> {
         val history = SearchHistory.of(context, "user:$owner")
+        // An earlier version kept one moment for all rows that look for the same thing.
+        for (entry in history.saved) {
+            val before = store.moment(key(owner, "seen:" + entry.search.archiveKey))
+            if (entry.told == 0L && before > 0) history.found(entry) { it.copy(told = before) }
+        }
+        if (!history.failed) store.edit().apply { for (entry in history.saved) remove(key(owner, "seen:" + entry.search.archiveKey)) }.apply()
         val watched = history.saved.filter { reader.mayLook(history, it) }
         if (watched.isNotEmpty()) reader.mountArchive()
         val found = mutableListOf<ActivityNotice>()
@@ -229,6 +259,7 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
             val search = entry.search
             // It can be deleted or silenced while an earlier one is still being looked up.
             if (!reader.mayLook(history, entry)) continue
+            val asked = System.currentTimeMillis() / 1000
             val hits = reader.archivePage(search.copy(sort = "byDate", page = 0), UUID.randomUUID().toString()) { reader.mayLook(history, entry) }
             if (hits == null && !reader.mayLook(history, entry)) continue
             hits ?: throw LibraryError("Couldn’t check a saved search")
@@ -247,12 +278,6 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
             delay(600)
         }
         return found
-        // An earlier version kept one moment for all rows that look for the same thing.
-        for (entry in history.saved) {
-            val before = store.moment(key(owner, "seen:" + entry.search.archiveKey))
-            if (entry.told == 0L && before > 0) history.found(entry) { it.copy(told = before) }
-        }
-        if (!history.failed) store.edit().apply { for (entry in history.saved) remove(key(owner, "seen:" + entry.search.archiveKey)) }.apply()
     }
 
     private fun run(owner: String, task: suspend () -> Unit) {
@@ -261,7 +286,6 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
             try { task() } finally {
                 if (work === coroutineContext.job) {
                     busy = false
-            val asked = System.currentTimeMillis() / 1000
                     work = null
                 }
             }

@@ -971,6 +971,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                             if (!validUser(name)) {
                                 revoke()
                                 if (signedOut) {
+                                    activityChecks?.forget()
                                     if (known.isNotEmpty() && !signingOut) lapsed = true
                                     known = ""
                                     meet("guest")
@@ -1312,8 +1313,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 // False means the person cancelled it, or the browser already explains the failure.
                 // A retry there can still bring the page up later, so the screen counts as left already.
                 strayed = target != null
-                if (target?.startsWith("/login") == true) signingIn = Long.MAX_VALUE
                 nameless = target?.substringBefore('?').let { it in barePages || it in staticPages }
+                if (target?.startsWith("/login") == true) signingIn = Long.MAX_VALUE
                 if (context == "primary") formShown = true
                 shown = session.showWebsite(context, target?.let(::signIn) ?: sheet("", detail))
                 if (!shown) signingIn = 0
