@@ -19,7 +19,8 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.zIndex
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -159,14 +160,18 @@ private fun CategoryOrder(reader: Reader, body: Modifier, end: Dp) {
     /** The order when the one in hand was picked up. */
     var before by remember { mutableStateOf(order) }
     var held by remember { mutableStateOf<String?>(null) }
-    val shift = remember { Animatable(0f) }
+    /** How far the one in hand is from its place in the list. */
+    var shift by remember { mutableFloatStateOf(0f) }
+    /** The one just let go of, on its way into its place. */
+    var landing by remember { mutableStateOf<String?>(null) }
+    var fall by remember { mutableStateOf<Job?>(null) }
     LaunchedEffect(library.folders) {
         val known = library.folders.map { it.text("id") }
         order = order.filter { it in known } + (known - order.toSet())
-        if (held != null && held !in known) { held = null; shift.snapTo(0f) }
+        if (held != null && held !in known) held = null
     }
     Bar("Reorder categories", back = { reader.back() }, close = true) {
-        Action("Done", Modifier.padding(end = 8.dp), Tone.MAIN, small = true, enabled = !reader.shelf.busy) {
+        Action("Done", Modifier.padding(end = 8.dp), Tone.MAIN, small = true, enabled = !reader.shelf.busy && held == null) {
             reader.shelf.act { library.arrange(order); reader.back() }
         }
     }
@@ -184,20 +189,48 @@ private fun CategoryOrder(reader: Reader, body: Modifier, end: Dp) {
         val mine = rows.find { it.key == held } ?: return
         // The list has not laid out the last trade yet.
         if (order.getOrNull(mine.index) != held) return
-        val middle = mine.offset + shift.value + mine.size / 2
+        val middle = mine.offset + shift + mine.size / 2
         val over = rows.find { it.key != held && it.index in order.indices && middle >= it.offset && middle < it.offset + it.size } ?: return
         val next = if (over.index > mine.index) over.offset + over.size - mine.size else over.offset
         // Hold the page still when the row at its top is one of the two.
         list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
         move(held!!, over.index)
-        val by = shift.value + mine.offset - next
-        scope.launch { shift.snapTo(by) }
+        shift += mine.offset - next
+    }
+    /** The hand is off it from here on, so nothing scrolls or trades places while it falls into its place. */
+    fun letGo(id: String) {
+        if (held != id) return
+        held = null
+        landing = id
+        fall = scope.launch {
+            animate(shift, 0f, animationSpec = Motion.quick()) { now, _ -> shift = now }
+            landing = null
+        }
+    }
+    fun pickUp(id: String) {
+        if (held != null) return
+        fall?.cancel()
+        landing = null
+        before = order
+        shift = 0f
+        held = id
+    }
+    /** Nobody let go of it here, so it goes back to where it was. */
+    fun putBack(id: String) {
+        if (held != id) return
+        order = before.filter { it in order } + (order - before.toSet())
+        val rows = list.layoutInfo.visibleItemsInfo
+        val now = rows.find { it.key == id }
+        val then = rows.find { it.index == order.indexOf(id) }
+        // The way back is measured from where it is on the screen.
+        shift = if (now == null || then == null) 0f else shift + now.offset - then.offset
+        letGo(id)
     }
     LaunchedEffect(held) {
         while (held != null) {
             withFrameNanos { }
             val mine = list.layoutInfo.visibleItemsInfo.find { it.key == held } ?: continue
-            val top = mine.offset + shift.value
+            val top = mine.offset + shift
             val speed = when {
                 top < near / 2 -> -near / 8
                 top + mine.size > list.layoutInfo.viewportEndOffset - near / 2 -> near / 8
@@ -205,7 +238,7 @@ private fun CategoryOrder(reader: Reader, body: Modifier, end: Dp) {
             }
             if (speed != 0f) {
                 val moved = list.scrollBy(speed)
-                if (moved != 0f) { shift.snapTo(shift.value + moved); settle() }
+                if (moved != 0f && held != null) { shift += moved; settle() }
             }
         }
     }
@@ -214,7 +247,7 @@ private fun CategoryOrder(reader: Reader, body: Modifier, end: Dp) {
             val folder = folders[id] ?: return@items
             val name = folder.text("name")
             val mine = held == id
-            Box((if (mine) Modifier.zIndex(1f).graphicsLayer { translationY = shift.value }.background(card)
+            Box((if (mine || landing == id) Modifier.zIndex(1f).graphicsLayer { translationY = shift }.background(card)
                 else Modifier.animateItem(Motion.quick(), Motion.quick(), Motion.quickOut())).semantics(mergeDescendants = true) {
                 customActions = listOf(CustomAccessibilityAction("Move up") { move(id, order.indexOf(id) - 1); true },
                     CustomAccessibilityAction("Move down") { move(id, order.indexOf(id) + 1); true })
@@ -222,15 +255,9 @@ private fun CategoryOrder(reader: Reader, body: Modifier, end: Dp) {
                 Entry(name, stories(library.count(id)), lead = {
                     // The grip reaches into the margin, so it is wide enough for a thumb without moving the name.
                     Box(Modifier.width(32.dp).wrapContentWidth(Alignment.End, true).size(48.dp).pointerInput(id) {
-                        detectDragGestures(onDragStart = { before = order; held = id; scope.launch { shift.snapTo(0f) } },
-                            onDragEnd = { scope.launch { shift.animateTo(0f, Motion.quick()); held = null } },
-                            // Nobody let go of it here, so it goes back to where it was.
-                            onDragCancel = {
-                                order = before.filter { it in order } + (order - before.toSet())
-                                scope.launch { shift.animateTo(0f, Motion.quick()); held = null }
-                            }) { change, by ->
+                        detectDragGestures(onDragStart = { pickUp(id) }, onDragEnd = { letGo(id) }, onDragCancel = { putBack(id) }) { change, by ->
                             change.consume()
-                            scope.launch { shift.snapTo(shift.value + by.y); settle() }
+                            if (held == id) { shift += by.y; settle() }
                         }
                     }.padding(start = 16.dp), Alignment.CenterStart) { Symbol("Drag", if (mine) accent else muted, 20) }
                     Tile(folder)
