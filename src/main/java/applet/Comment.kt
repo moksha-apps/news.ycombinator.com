@@ -2,6 +2,7 @@ package applet
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,13 +63,17 @@ fun Comment(row: JSONObject, reader: Reader, head: Boolean = false) {
         AnimatedVisibility(!closed, enter = expandVertically(Motion.quick()) + fadeIn(Motion.quick()),
             exit = shrinkVertically(Motion.quick()) + fadeOut(Motion.quickOut())) {
             Leaving(!closed) { Column(Modifier.fillMaxWidth().padding(start = inset, end = 14.dp)) {
-                val faded = row.optBoolean("faded") || row.text("killed").isNotEmpty() || reader.actions.has(CommentMark.DOWNVOTE, row)
-                val words by animateColorAsState(if (faded) muted else ink, Motion.quick(), label = "words")
+                val faded = row.optBoolean("faded") || row.text("killed").isNotEmpty()
+                val downvoted = reader.actions.has(CommentMark.DOWNVOTE, row)
+                val words = shade(if (faded || downvoted) muted else ink, reader.signedOut || reader.stands(row))
                 // Why the person gets to see it is said only when their own settings say so.
                 if (row.text("killed") == "dead") Label("This one was hidden by the site." +
                     if (row.text("author") == reader.account || reader.people.setting("showdead") != "yes") "" else " You see it because Show hidden posts is on.",
                     13.5f, Modifier.padding(bottom = 6.dp), muted, height = 1.45f)
-                Rich(row.optJSONArray("parts"), reader, Modifier.fillMaxWidth(), 15.5f, color = words)
+                val parts = row.optJSONArray("parts")
+                Personal(downvoted && !faded, Modifier.fillMaxWidth(), { Rich(parts, reader, Modifier, 15.5f, color = ink) }) {
+                    Rich(parts, reader, Modifier, 15.5f, color = words)
+                }
                 if (row.optBoolean("tooLong")) Action("Read the whole comment on Hacker News", Modifier.padding(top = 4.dp), Tone.PLAIN,
                     "Website", small = true) { reader.fullComment(id) }
                 Vouch(row, reader)
@@ -93,7 +98,7 @@ private fun Name(row: JSONObject, reader: Reader, modifier: Modifier, hidden: In
         }, weight = FontWeight.Bold, lines = 1)
         if (writer) Label("Author", 11f, Modifier.border(1.dp, accent, RoundedCornerShape(2.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
             accent, FontWeight.Bold)
-        else if (author.isNotEmpty() && author == reader.account) Label("You", 12f, color = accent, weight = FontWeight.Medium)
+        else if (author.isNotEmpty() && author == reader.account) Label("You", 12f, Modifier.unpictured(), color = accent, weight = FontWeight.Medium)
         if (fresh) Label("New account", 12f, color = palettes.current.newcomer)
         Label(compactAge(row.text("age")), 13f, color = muted, lines = 1)
         if (hidden > 0) Label("$hidden hidden", 13f, color = accent, weight = FontWeight.Bold)
@@ -118,8 +123,8 @@ private fun hidden(reader: Reader, id: String): Int = remember(reader.rows, id) 
 private fun Vouch(row: JSONObject, reader: Reader) {
     val vouched = reader.actions.has(CommentMark.VOUCH, row)
     if (!vouched && !row.optBoolean("canVouch")) return
-    if (vouched) Label("Vouched", 13f, Modifier.padding(top = 6.dp, bottom = 10.dp), up, FontWeight.Bold)
-    else Action(if (Effect.VOUCH.on) "Vouch for it" else "Vouch on Hacker News", Modifier.padding(top = 8.dp, bottom = 10.dp), small = true) { reader.actions.set(CommentMark.VOUCH, row, true) }
+    if (vouched) Label("Vouched", 13f, Modifier.padding(top = 6.dp, bottom = 10.dp).unpictured(), up, FontWeight.Bold)
+    else Action(if (Effect.VOUCH.on) "Vouch for it" else "Vouch on Hacker News", Modifier.padding(top = 8.dp, bottom = 10.dp).unpictured(), small = true) { reader.actions.set(CommentMark.VOUCH, row, true) }
 }
 
 @Composable
@@ -130,17 +135,17 @@ private fun Answers(row: JSONObject, reader: Reader) {
     val answer = reader.signedOut && reader.takesReplies || row.optBoolean("canReply")
     if (!offered && !answer) return Spacer(Modifier.height(10.dp))
     // The words line up with the text above. Their touch targets reach past them.
-    Row(Modifier.offset(x = (-10).dp)) {
-        if (offered) Small(if (!vote.known) vote.line else if (vote.on) "Upvoted" else "Upvote", "Vote", vote.on, vote.act != null, vote.spoken) { vote.act?.invoke() }
+    Row(Modifier.offset(x = (-10).dp).unpictured()) {
+        if (offered) Small(if (!vote.known) vote.line else if (vote.on) "Upvoted" else "Upvote", "Vote", vote.on, vote.act != null, vote.spoken, vote.known) { vote.act?.invoke() }
         if (answer) Small("Reply", "Reply") { reader.answer(id) }
     }
 }
 
 /** A small action under a comment. The touch target is taller than the text. */
 @Composable
-private fun Small(text: String, symbol: String, on: Boolean = false, enabled: Boolean = true, description: String = text, action: () -> Unit) {
-    val tint by animateColorAsState(if (on) up else muted, Motion.quick(), label = "tint")
-    val lift = animateFloatAsState(if (on) 1f else 0f, Motion.pop(), label = "lift")
+private fun Small(text: String, symbol: String, on: Boolean = false, enabled: Boolean = true, description: String = text, sure: Boolean = true, action: () -> Unit) {
+    val tint = shade(if (on) up else muted, sure)
+    val lift = animateFloatAsState(if (on) 1f else 0f, if (sure) Motion.pop() else snap(), label = "lift")
     Row(Modifier.heightIn(min = 44.dp).clip(Corner).clickable(enabled, role = Role.Button, onClick = action)
         .semantics { if (description != text) contentDescription = description }.padding(horizontal = 10.dp),
         Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {

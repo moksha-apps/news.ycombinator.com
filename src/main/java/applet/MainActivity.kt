@@ -102,6 +102,7 @@ open class MainActivity : ComponentActivity() {
         var results: View? = null
         reader.turn = { move -> root.turn(move, results?.takeIf { reader.searching && !reader.lent } ?: view) }
         root.turning = { reader.turning = it }
+        root.personal = { reader.account.isNotEmpty() }
         reader.forgetPages = root::forget
         reader.hidePages = root::conceal
         turned = root::forget

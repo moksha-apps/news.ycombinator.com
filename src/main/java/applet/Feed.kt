@@ -41,8 +41,6 @@ import org.json.JSONObject
 private val main = feeds.take(6)
 internal val mainLists = main.mapTo(HashSet()) { it.path }
 internal val Reader.onMainList get() = floor != null && !covered
-/** Whether a list is under another page, or on its way there or back. Its rows then stay as they were drawn. */
-private val LocalUnder = staticCompositionLocalOf { { false } }
 
 /**
  * Six lists side by side. The line under the tabs follows the finger, and each list keeps its place. They stay laid out
@@ -66,16 +64,13 @@ internal fun Feed(reader: Reader, modifier: Modifier) {
         if (it == current) reader.tab(reader.path) else reader.choose(main[it].path)
     }
     Status(reader, reader.covered)
-    val under = remember(reader) { { reader.covered || reader.turning } }
     // A list that a swipe brings into view only shows what is there, until it is the one in front.
     HorizontalPager(pager, modifier, beyondViewportPageCount = 1, key = { main[it].path }) { index ->
         val path = main[index].path
         val near by remember(index) { derivedStateOf { abs(pager.currentPage + pager.currentPageOffsetFraction - index) < 1f } }
         val ready = prepared(reader, pager, index, near) || near
         if (!reader.covered && path == reader.path && reader.siteNotice != null) Interruption(reader)
-        else if (ready) Resting({ path != reader.floor }) {
-            CompositionLocalProvider(LocalUnder provides under) { Listing(reader, 0.dp, path, near, true) { pager.isScrollInProgress } }
-        }
+        else if (ready) Resting({ path != reader.floor }) { Listing(reader, 0.dp, path, near, true) { pager.isScrollInProgress } }
         else Spacer(Modifier.fillMaxSize())
     }
 }
@@ -100,7 +95,10 @@ private fun prepared(reader: Reader, pager: PagerState, index: Int, near: Boolea
     return done
 }
 
-/** The rows a list showed last, for whom, and what was proven about them then. */
+/**
+ * The rows a list showed last, for whom, and what was proven about them then. A row may outlast its proof here, because
+ * what it says about the person is asked of the row and the proof together, each time either changes.
+ */
 private class Drawn(var rows: List<JSONObject>? = null, var owner: String = "", var proof: Any? = null)
 
 /** The line some lists start with. */
@@ -367,7 +365,7 @@ private fun LazyItemScope.Placed(row: JSONObject, reader: Reader, arrived: Anima
         compositingStrategy = CompositingStrategy.ModulateAlpha
     }) {
         // A main list has stories whatever page is over it.
-        if (tabbed) Story(row, reader, under = LocalUnder.current) else Record(row, reader)
+        if (tabbed) Story(row, reader) else Record(row, reader)
     }
 
 @Composable

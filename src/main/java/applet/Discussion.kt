@@ -199,7 +199,9 @@ fun PostReader(reader: Reader, settings: Appearance, end: Dp) {
             Action(count(story.text("comments")).ifEmpty { "0" }, tone = Tone.PLAIN, symbol = "Discussion",
                 description = story.text("comments").ifBlank { "Comments" }) { reader.closeArticle() }
             val vote = reader.actions.voteOf(story)
-            vote.act?.let { IconAction("Vote", vote.spoken, if (vote.on) up else if (vote.known) ink else muted, vote.on, action = it) }
+            vote.act?.let {
+                Box(Modifier.unpictured()) { IconAction("Vote", vote.spoken, if (vote.on) up else if (vote.known) ink else muted, vote.on, action = it) }
+            }
             IconAction("Text", "Text size, ${settings.size}") {
                 settings.size = when (settings.size) { "Small" -> "Default"; "Default" -> "Large"; else -> "Small" }
                 settings.persist()

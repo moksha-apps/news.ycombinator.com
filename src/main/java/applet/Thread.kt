@@ -188,9 +188,11 @@ fun Head(story: JSONObject, head: JSONObject?, reader: Reader) {
             itemVerticalAlignment = Alignment.CenterVertically) {
             val vote = reader.actions.voteOf(story)
             val points = vote.score?.let(::grouped).orEmpty()
-            Action(points.ifEmpty { "Vote" }, tone = if (vote.on) Tone.MAIN else Tone.SOFT, symbol = "Vote", small = true, sure = vote.known,
-                enabled = vote.act != null && !killed,
-                description = vote.spoken + if (points.isEmpty()) "" else ", " + plural(vote.score!!, "point")) { vote.act?.invoke() }
+            Personal(vote.on || vote.act == null, plain = { Action(points.ifEmpty { "Vote" }, symbol = "Vote", small = true, enabled = !killed) {} }) {
+                Action(points.ifEmpty { "Vote" }, tone = if (vote.on) Tone.MAIN else Tone.SOFT, symbol = "Vote", small = true, sure = vote.known,
+                    enabled = vote.act != null && !killed,
+                    description = vote.spoken + if (points.isEmpty()) "" else ", " + plural(vote.score!!, "point")) { vote.act?.invoke() }
+            }
             val saved = reader.library.has(story.text("id"))
             Action(if (saved) "Saved" else "Save", tone = if (saved) Tone.MAIN else Tone.SOFT, symbol = "Saved", small = true) { reader.keep(story) }
             Action("Reply", symbol = "Reply", small = true, enabled = head != null && !closed) { reader.answer(story.text("id")) }
@@ -225,21 +227,28 @@ private fun Poll(choices: JSONArray, reader: Reader) {
     Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
         for (index in 0 until choices.length()) {
             val option = choices.getJSONObject(index)
-            val name = option.text("text")
             val on = option.optBoolean("voted")
-            val tint by animateColorAsState(if (on) up else muted, Motion.quick(), label = "poll")
-            val rim by animateColorAsState(if (on) up else edge, Motion.quick(), label = "poll")
-            val fill = if (palettes.current.dark) card else androidx.compose.ui.graphics.Color.White
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corner).background(fill).border(1.dp, rim, Corner)
-                .clickable(poll.isNotEmpty(), role = Role.Button, onClickLabel = "Vote on Hacker News") { reader.actions.choose(poll) }
-                .semantics { if (option.has("voted")) selected = on }.padding(horizontal = 14.dp, vertical = 8.dp),
-                Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Symbol("Vote", tint, 18)
-                Label(name, 15f, Modifier.weight(1f), weight = FontWeight.Medium)
-                count(option.text("score")).toIntOrNull()?.let { Rolling(it, plural(it, "point"), 13.5f, tint, FontWeight.Normal) }
+            Personal(on, plain = { Choice(option, false, false) {} }) {
+                Choice(option, on, poll.isNotEmpty()) { reader.actions.choose(poll) }
             }
         }
         Label("Voting opens this poll on Hacker News.", 13f, color = muted)
+    }
+}
+
+@Composable
+private fun Choice(option: JSONObject, on: Boolean, enabled: Boolean, choose: () -> Unit) {
+    val sure = option.has("voted")
+    val tint = shade(if (on) up else muted, sure)
+    val rim = shade(if (on) up else edge, sure)
+    val fill = if (palettes.current.dark) card else androidx.compose.ui.graphics.Color.White
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corner).background(fill).border(1.dp, rim, Corner)
+        .clickable(enabled, role = Role.Button, onClickLabel = "Vote on Hacker News", onClick = choose)
+        .semantics { if (sure) selected = on }.padding(horizontal = 14.dp, vertical = 8.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Symbol("Vote", tint, 18)
+        Label(option.text("text"), 15f, Modifier.weight(1f), weight = FontWeight.Medium)
+        count(option.text("score")).toIntOrNull()?.let { Rolling(it, plural(it, "point"), 13.5f, tint, FontWeight.Normal) }
     }
 }
 

@@ -54,11 +54,10 @@ internal fun plural(number: Int, word: String) = grouped(number) + " " + word + 
 internal class SavedLook(val categories: List<String>, val note: String, val menu: () -> Unit, val choose: () -> Unit, val hold: () -> Unit)
 
 /**
- * The title opens the discussion, the icon beside it opens the link, and the line below acts on the story. While its
- * list is [under] another page, the row stays as it is.
+ * The title opens the discussion, the icon beside it opens the link, and the line below acts on the story.
  */
 @Composable
-internal fun Story(row: JSONObject, reader: Reader, kept: SavedLook? = null, under: () -> Boolean = still) {
+internal fun Story(row: JSONObject, reader: Reader, kept: SavedLook? = null) {
     val id = row.text("id")
     val linked = row.text("articleUrl").isNotBlank()
     if (reader.pointed == id) LaunchedEffect(id) {
@@ -84,7 +83,7 @@ internal fun Story(row: JSONObject, reader: Reader, kept: SavedLook? = null, und
                 }
             }
             if (kept != null && kept.note.isNotEmpty()) SavedNote(kept.note, Modifier.padding(top = 6.dp, bottom = 2.dp, end = Gutter - 4.dp))
-            Marks(row, reader, kept, under)
+            Marks(row, reader, kept)
         }
         Divider()
     }
@@ -176,17 +175,13 @@ private fun Title(row: JSONObject, reader: Reader, name: String, age: String, ro
     BasicText(text, style = TextStyle(if (read) quiet else ink, 16.sp, FontWeight.Bold, fontFamily = Rounded, lineHeight = 21.8.sp))
 }
 
-private val still = { false }
-
 /** Upvote, comments, save, share and the rest. The columns keep their places in every row. */
 @Composable
-private fun Marks(row: JSONObject, reader: Reader, kept: SavedLook?, under: () -> Boolean) {
+private fun Marks(row: JSONObject, reader: Reader, kept: SavedLook?) {
     val id = row.text("id")
     // Every page and every proof asks this again, and the answer is mostly the same. Then the row is not drawn again.
-    val vote by remember(row, reader, under) {
-        var last: Vote? = null
-        derivedStateOf(Vote.looks) { last?.takeIf { under() } ?: reader.actions.voteOf(row).also { last = it } }
-    }
+    // Nothing keeps an earlier answer, also not under another page: it is about the person, and goes with their proof.
+    val vote by remember(row, reader) { derivedStateOf(Vote.looks) { reader.actions.voteOf(row) } }
     val score = vote.score
     val comments = row.text("comments")
     val job = row.jobRow
@@ -199,11 +194,13 @@ private fun Marks(row: JSONObject, reader: Reader, kept: SavedLook?, under: () -
         } else {
             val points = score?.let { plural(it, "point") }
             // A bookmark made without a score has nothing to vote on.
-            if (score != null || vote.act != null) Mark("Vote", score?.let(::grouped) ?: "",
-                vote.spoken + if (points == null) "" else ", $points",
-                Modifier.weight(1f), vote.on, up, score, enabled = vote.act != null, sure = vote.known) {
-                // What was shown is what the finger answered.
-                if (!inert()) reader.actions.voteOf(row).takeIf { Vote.looks.equivalent(it, vote) }?.act?.invoke()
+            if (score != null || vote.act != null) Personal(vote.on || vote.act == null, Modifier.weight(1f),
+                { Mark("Vote", score?.let(::grouped) ?: "", "") {} }) {
+                Mark("Vote", score?.let(::grouped) ?: "", vote.spoken + if (points == null) "" else ", $points",
+                    on = vote.on, tint = up, count = score, enabled = vote.act != null, sure = vote.known) {
+                    // What was shown is what the finger answered.
+                    if (!inert()) reader.actions.voteOf(row).takeIf { Vote.looks.equivalent(it, vote) }?.act?.invoke()
+                }
             }
             else Spacer(Modifier.weight(1f))
             val rules = reader.preferences

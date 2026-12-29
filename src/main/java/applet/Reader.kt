@@ -64,12 +64,13 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private fun move(move: PageMove) {
         if (website != null) return
         // Search shows recent and saved searches.
-        if (path.startsWith("@") || route in listOf("/hidden", "/upvoted", "/submit")) picturedOwn = true
+        val own = account.isNotEmpty() && (listOwner == account || route == "/user" && android.net.Uri.parse(path).getQueryParameter("id") == account)
+        if (own || path.startsWith("@") || route in listOf("/hidden", "/upvoted", "/submit")) picturedOwn = true
         turn(move)
     }
     /** A picture kept for the back gesture shows a page that belongs to the account. */
     private var picturedOwn = false
-    /** Takes the picture of another page off the screen. It shows somebody's votes. */
+    /** Takes the pictures of other pages off the screen. The one of the page just left shows somebody's votes. */
     var hidePages: () -> Unit = {}
 
     /**

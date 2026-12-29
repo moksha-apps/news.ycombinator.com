@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -83,6 +84,44 @@ fun Rolling(value: Int, text: String, size: Float, color: Color, weight: FontWei
     }) { (_, words) -> Label(words, size, color = color, weight = weight, lines = 1) }
 }
 
+// ---- What is about the person ---------------------------------------------
+
+/**
+ * True while a page is written down for the back gesture. That picture outlives the proof of who is reading, so it shows
+ * what anyone may see. It is set and unset within one call and only read while drawing, so nothing is composed again.
+ */
+internal var picturing = false
+
+/** Something about the person that no kept picture shows. */
+internal fun Modifier.unpictured() = drawWithContent { if (!picturing) drawContent() }
+
+/** While it is [own], a kept picture shows [plain] in the place of [content], which gives it its size. */
+@Composable
+internal fun Personal(own: Boolean, modifier: Modifier = Modifier, plain: @Composable () -> Unit, content: @Composable () -> Unit) =
+    Box(modifier, propagateMinConstraints = true) {
+        // It lies beneath, so no finger and no screen reader finds it.
+        if (own) Box(Modifier.matchParentSize().clearAndSetSemantics {}.focusProperties { canFocus = false }
+            .drawWithContent { if (picturing) drawContent() }, propagateMinConstraints = true) { plain() }
+        Box(Modifier.drawWithContent { if (!own || !picturing) drawContent() }, propagateMinConstraints = true) { content() }
+    }
+
+/** A mark fades when someone sets it. Where its proof goes, or comes back, it is there or gone at once. */
+private class Certain(var before: Boolean)
+@Composable
+private fun atOnce(sure: Boolean): Boolean {
+    val last = remember { Certain(sure) }
+    val now = !sure || !last.before
+    SideEffect { last.before = sure }
+    return now
+}
+
+/** The colour of something that says what the person did. */
+@Composable
+internal fun shade(color: Color, sure: Boolean): Color {
+    val moving by animateColorAsState(color, if (atOnce(sure)) snap() else Motion.quick(), label = "shade")
+    return if (sure) moving else color
+}
+
 // ---- Buttons --------------------------------------------------------------
 
 enum class Tone { MAIN, SOFT, PLAIN, DANGER }
@@ -91,11 +130,11 @@ enum class Tone { MAIN, SOFT, PLAIN, DANGER }
 @Composable
 fun Action(text: String, modifier: Modifier = Modifier, tone: Tone = Tone.SOFT, symbol: String? = null,
            enabled: Boolean = true, description: String = text, small: Boolean = false, sure: Boolean = true, action: () -> Unit) {
-    val fill by animateColorAsState(when {
+    val fill = shade(when {
         !enabled && tone != Tone.PLAIN -> fog
         tone == Tone.MAIN -> accent
         else -> Color.Transparent
-    }, Motion.quick(), label = "fill")
+    }, sure)
     val tint = when {
         !enabled -> muted
         tone == Tone.MAIN -> onAccent
@@ -143,13 +182,14 @@ fun Mark(symbol: String, text: String, description: String, modifier: Modifier =
     // Every row has three of these and hardly any of them changes, so nothing is set up to move until one does.
     var color = rest
     var lift: Animatable<Float, *>? = null
+    val calm = atOnce(sure)
     if (moved[0]) {
         val before = if (first) tint else muted
         val shade = remember { Animatable(before) }
         val size = remember { Animatable(1f) }
-        LaunchedEffect(rest) { shade.animateTo(rest, Motion.quick()) }
-        LaunchedEffect(on) { if (on) { size.snapTo(.72f); size.animateTo(1f, Motion.pop()) } else size.snapTo(1f) }
-        color = shade.value
+        LaunchedEffect(rest) { if (calm) shade.snapTo(rest) else shade.animateTo(rest, Motion.quick()) }
+        LaunchedEffect(on) { if (on && !calm) { size.snapTo(.72f); size.animateTo(1f, Motion.pop()) } else size.snapTo(1f) }
+        if (!calm) color = shade.value
         lift = size
     }
     Row(modifier.heightIn(min = 44.dp)
@@ -159,7 +199,7 @@ fun Mark(symbol: String, text: String, description: String, modifier: Modifier =
         val faint = if (enabled) color else color.copy(alpha = .45f)
         Box(lift?.let { Modifier.graphicsLayer { scaleX = it.value; scaleY = it.value } } ?: Modifier) { Symbol(symbol, if (sure) faint else faint.copy(alpha = UNSURE), size, on) }
         val weight = if (on) FontWeight.Bold else FontWeight.Medium
-        if (count != null) Rolling(count, text, 13.5f, faint, weight)
+        if (count != null && sure) Rolling(count, text, 13.5f, faint, weight)
         else if (text.isNotEmpty()) Label(text, 13.5f, color = faint, weight = weight, lines = 1)
     }
 }

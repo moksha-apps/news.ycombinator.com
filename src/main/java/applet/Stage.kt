@@ -24,6 +24,10 @@ internal class Stage(context: Context) : FrameLayout(context) {
     private val leaving = Print(context)
     private val trail = ArrayDeque<Picture>()
     private var running: ValueAnimator? = null
+    /** Whether the page on screen may say something about the person who reads it. */
+    var personal: () -> Boolean = { true }
+    /** The live page was told to drop what it said about the person, and has not drawn that yet. */
+    private var behind = false
     private var pull = 0f
     private val calm = PathInterpolator(.2f, 0f, 0f, 1f)
     private val away = PathInterpolator(.3f, 0f, 1f, 1f)
@@ -39,10 +43,13 @@ internal class Stage(context: Context) : FrameLayout(context) {
         val pulled = pull
         pull = 0f
         if (width == 0 || height == 0 || showing.width == 0 || showing.height == 0) return rest()
-        val picture = picture(showing)
+        // Drawn for the screen first, so nothing on it is still waiting to be drawn when the public one is written down.
+        var picture = picture(showing)
+        val public = if (behind || move == PageMove.FORWARD && personal()) picture(showing, true) else picture
+        if (behind) picture = public
         when (move) {
             PageMove.FORWARD -> {
-                trail.addLast(picture)
+                trail.addLast(public)
                 if (trail.size > 6) trail.removeFirst()
             }
             PageMove.BACK -> trail.removeLastOrNull()
@@ -128,8 +135,13 @@ internal class Stage(context: Context) : FrameLayout(context) {
         rest()
     }
 
-    /** Takes every picture off the screen. The live page goes on moving, and the trail waits for the same account. */
+    /**
+     * Takes every picture off the screen. The live page goes on moving. The trail holds only what anyone may see, and
+     * waits for the same account.
+     */
     fun conceal() {
+        behind = true
+        postOnAnimation { postOnAnimation { behind = false } }
         leaving.picture = null
         beneath.picture = null
     }
@@ -151,8 +163,9 @@ internal class Stage(context: Context) : FrameLayout(context) {
     }
 
     /** Only the drawing steps are written down here. Nothing is painted until the page is shown. */
-    private fun picture(view: View) = Picture().apply {
-        view.draw(beginRecording(view.width, view.height))
+    private fun picture(view: View, public: Boolean = false) = Picture().apply {
+        picturing = public
+        try { view.draw(beginRecording(view.width, view.height)) } finally { picturing = false }
         endRecording()
     }
 
