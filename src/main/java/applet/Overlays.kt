@@ -20,6 +20,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -71,11 +72,12 @@ fun <T : Any> Passing(value: T?, text: String, close: () -> Unit, offer: String,
 
 /**
  * The window under a sheet or a question. It keeps the last value on screen until [open] has run back to zero, unless
- * the account is no longer verified. Then it is gone at once. It takes no answer before it is [ready]. Back always works.
+ * the account is no longer verified. Then it is gone at once. What it holds takes no answer before it is [ready]. The
+ * shade and Back close it at any time. [content] puts the modifier it is given on whatever can be pressed.
  */
 @Composable
 private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>, enter: AnimationSpec<Float>, close: () -> Unit,
-                           speed: () -> Float = { 0f }, ready: () -> Boolean, content: @Composable BoxScope.(T) -> Unit) {
+                           speed: () -> Float = { 0f }, ready: () -> Boolean, content: @Composable BoxScope.(T, Modifier) -> Unit) {
     var last by remember(LocalProof.current) { mutableStateOf(value) }
     LaunchedEffect(value) {
         if (value != null) {
@@ -99,16 +101,29 @@ private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>
         val leaving by rememberUpdatedState(value == null)
         val early by remember { derivedStateOf { !ready() } }
         // While it closes, a second tap, a key or a screen reader must not repeat the choice.
-        Box(Modifier.fillMaxSize().onPreviewKeyEvent { (leaving || early) && it.key != Key.Back }.pointerInput(Unit) {
-            awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { if (leaving || early) it.consume() } }
-        }.then(if (value == null || early) Modifier.clearAndSetSemantics { } else Modifier)) {
+        Box(Modifier.fillMaxSize().onPreviewKeyEvent { (leaving || early) && it.key != Key.Back && it.key != Key.Escape }.pointerInput(Unit) {
+            awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { if (leaving) it.consume() } }
+        }.then(if (value == null) Modifier.clearAndSetSemantics { } else Modifier)) {
             Spacer(Modifier.fillMaxSize().drawBehind { drawRect(scrim, alpha = open.value.coerceIn(0f, 1f)) }
                 .pointerInput(Unit) { detectTapGestures { dismiss() } }.clearAndSetSemantics { })
-            content(shown)
+            content(shown, Modifier.answersWhen { !early }.then(if (early) Modifier.clearAndSetSemantics { } else Modifier))
         }
     }
 }
 private val scrim = Color(0x7a22100c)
+
+/** A touch that lands before it is [ready] does nothing here, also when it is lifted after that. */
+private fun Modifier.answersWhen(ready: () -> Boolean) = pointerInput(Unit) {
+    awaitPointerEventScope {
+        var dead = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.all { it.changedToDownIgnoreConsumed() }) dead = false
+            if (!ready()) dead = true
+            if (dead) event.changes.forEach { it.consume() }
+        }
+    }
+}
 
 /**
  * How many rows of a sheet have their words by now. Those of a whole menu take several frames to set, and the sheet
@@ -132,7 +147,7 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
     val dismiss by rememberUpdatedState(close)
     // The rows take their final places while the sheet comes in. Until then a finger could meet another one than it saw.
     var steady by remember { mutableStateOf(false) }
-    Over(value, open, Motion.sheet(), close, { speed.also { speed = 0f } }, { steady }) { shown ->
+    Over(value, open, Motion.sheet(), close, { speed.also { speed = 0f } }, { steady }) { shown, panel ->
         val scope = rememberCoroutineScope()
         var height by remember { mutableIntStateOf(0) }
         val drag = remember {
@@ -181,11 +196,12 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
             .graphicsLayer { translationY = (1f - open.value) * size.height }
             // A lighter top edge keeps the sheet visible on a dark page.
             .clip(shape).background(edge).padding(top = 1.dp).clip(shape).background(card)
-            .pointerInput(Unit) { detectTapGestures { } }
+            .then(panel).pointerInput(Unit) { detectTapGestures { } }
             .pointerInput(Unit) {
                 // A list inside the sheet reports a fling of zero both when the finger lifts and when it loses the touch.
                 awaitEachGesture {
-                    awaitFirstDown(false, PointerEventPass.Initial)
+                    // One that came too early never held the sheet. Its end must not disturb the way in.
+                    if (awaitFirstDown(false, PointerEventPass.Initial).isConsumed) return@awaitEachGesture
                     drag.touched = true
                     drag.taken = false
                     var lifted = false
@@ -267,14 +283,14 @@ class Question(val title: String, val text: String, val yes: String, val no: Str
 @Composable
 fun Asking(value: Question?, close: () -> Unit) {
     val open = remember { Animatable(0f) }
-    Over(value, open, Motion.quick(), close, ready = { open.value >= .5f }) { question ->
+    Over(value, open, Motion.quick(), close, ready = { open.value >= .5f }) { question, panel ->
         Column(Modifier.align(Alignment.Center).systemBarsPadding().padding(24.dp).widthIn(max = 420.dp).fillMaxWidth()
             .graphicsLayer {
                 alpha = open.value
                 scaleX = .95f + .05f * open.value
                 scaleY = scaleX
             }.clip(RoundedCornerShape(4.dp)).background(card).border(1.dp, edge, RoundedCornerShape(4.dp))
-            .pointerInput(Unit) { detectTapGestures { } }.verticalScroll(rememberScrollState())
+            .then(panel).pointerInput(Unit) { detectTapGestures { } }.verticalScroll(rememberScrollState())
             .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 18.dp).semantics { paneTitle = question.title }) {
             Label(question.title, 19f, Modifier.semantics { heading() }, weight = FontWeight.Bold, height = 1.3f)
             if (question.text.isNotEmpty()) Label(question.text, 14.5f, Modifier.padding(top = 8.dp), height = 1.45f)
