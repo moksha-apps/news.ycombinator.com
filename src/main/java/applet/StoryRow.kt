@@ -113,7 +113,7 @@ private fun Marks(row: JSONObject, reader: Reader, kept: SavedLook?) {
     val vote = reader.actions.voteOf(row)
     val score = vote.score
     val comments = row.text("comments")
-    val job = kept == null && reader.actions.jobRow(row)
+    val job = row.jobRow
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
         if (job) Row(Modifier.weight(2.2f), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
             Symbol("Job", muted, 17)

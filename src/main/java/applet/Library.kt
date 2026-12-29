@@ -422,7 +422,8 @@ class Library {
         val snapshot = restore?.getJSONObject("snapshot") ?: previous?.getJSONObject("snapshot") ?: JSONObject()
             .put("kind", "hn.story").put("v", 1).put("itemId", id).put("discussionUrl", discussion)
             .put("articleUrl", story.opt("articleUrl") ?: JSONObject.NULL).put("submitter", story.opt("submitter") ?: JSONObject.NULL)
-            .put("publishedAt", story.optLong("publishedAt")).put("score", story.text("score")).put("comment", story.optBoolean("comment"))
+            .put("publishedAt", story.optLong("publishedAt")).put("score", story.text("score"))
+            .put("comment", story.optBoolean("comment")).put("job", story.jobRow)
             .put("title", story.getString("title")).put("comments", story.text("comments"))
             .put("text", story.optJSONArray("text")?.takeIf { it.toString().toByteArray().size <= TEXT_LIMIT })
             .put("truncated", (story.optJSONArray("text")?.toString()?.toByteArray()?.size ?: 0) > TEXT_LIMIT).put("capturedAtMs", System.currentTimeMillis())
@@ -466,6 +467,8 @@ fun JSONObject.story(): JSONObject {
     // Snapshots keep the link but not its domain.
     if (story.text("domain").isEmpty()) runCatching { java.net.URI(story.text("articleUrl")).host }.getOrNull()
         ?.let { story.put("domain", it.removePrefix("www.")) }
+    // An earlier version kept an unknown number of comments as an empty text. That says nothing about the story.
+    if (story.text("comments").isBlank()) story.remove("comments")
     return story
 }
 
