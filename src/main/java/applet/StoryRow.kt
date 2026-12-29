@@ -132,21 +132,21 @@ private fun whole(name: String, age: String, room: Int?): String {
 @Composable
 private fun Title(row: JSONObject, reader: Reader) {
     val letter = with(LocalDensity.current) { 13.sp.toPx() }
-    val longest = maxOf(breadth(row.text("domain")), breadth("by " + row.text("submitter"))) + breadth(" · " + row.text("age"))
-    // Half of the window is less than any row gets.
-    if (longest * letter < LocalWindowInfo.current.containerSize.width / 2) Title(row, reader, null)
-    else BoxWithConstraints { Title(row, reader, constraints.maxWidth) }
+    val name = if (reader.searching) row.text("submitter")
+        else row.text("domain").ifBlank { row.text("submitter").let { if (it.isBlank()) "" else "by $it" } }
+    val age = if (reader.searching) row.text("age").removeSuffix(" ago") else compactAge(row.text("age"))
+    // Two thirds of the window is less than any row gets.
+    if ((breadth(name) + breadth(" · $age")) * letter < LocalWindowInfo.current.containerSize.width * 2 / 3) Title(row, reader, name, age, null)
+    else BoxWithConstraints { Title(row, reader, name, age, constraints.maxWidth) }
 }
 
 @Composable
-private fun Title(row: JSONObject, reader: Reader, room: Int?) {
+private fun Title(row: JSONObject, reader: Reader, name: String, age: String, room: Int?) {
     val rules = reader.preferences
     val seen by remember(row, rules) { derivedStateOf { rules != null && rules.dim && rules.seen(row.text("id")) } }
     val read = !reader.searching && seen
-    val site = row.text("domain")
-    val age = row.text("age")
-    val facts = if (reader.searching) listOf(site, whole(row.text("submitter"), age.removeSuffix(" ago"), room)).filter { it.isNotBlank() }.joinToString("\u00a0· ")
-        else whole(site.ifBlank { row.text("submitter").let { if (it.isBlank()) "" else "by $it" } }, compactAge(age), room)
+    val whole = whole(name, age, room)
+    val facts = if (reader.searching) listOf(row.text("domain"), whole).filter { it.isNotBlank() }.joinToString("\u00a0· ") else whole
     val quiet = muted
     val found = palettes.current.found
     val text = buildAnnotatedString {

@@ -136,19 +136,28 @@ private const val UNSURE = .4f
 @Composable
 fun Mark(symbol: String, text: String, description: String, modifier: Modifier = Modifier, on: Boolean = false,
          tint: Color = accent, count: Int? = null, size: Int = 19, enabled: Boolean = true, sure: Boolean = true, action: () -> Unit) {
-    val color by animateColorAsState(if (on) tint else muted, Motion.quick(), label = "mark")
-    val lift = remember { Animatable(1f) }
-    var was by remember { mutableStateOf(on) }
-    LaunchedEffect(on) {
-        if (on && !was) { lift.snapTo(.72f); lift.animateTo(1f, Motion.pop()) }
-        was = on
+    val first = remember { on }
+    val moved = remember { booleanArrayOf(false) }
+    if (on != first) moved[0] = true
+    val rest = if (on) tint else muted
+    // Every row has three of these and hardly any of them changes, so nothing is set up to move until one does.
+    var color = rest
+    var lift: Animatable<Float, *>? = null
+    if (moved[0]) {
+        val before = if (first) tint else muted
+        val shade = remember { Animatable(before) }
+        val size = remember { Animatable(1f) }
+        LaunchedEffect(rest) { shade.animateTo(rest, Motion.quick()) }
+        LaunchedEffect(on) { if (on) { size.snapTo(.72f); size.animateTo(1f, Motion.pop()) } else size.snapTo(1f) }
+        color = shade.value
+        lift = size
     }
     Row(modifier.heightIn(min = 44.dp)
         .clickable(null, RoundPress, enabled, role = Role.Button, onClick = action)
         .semantics(mergeDescendants = true) { contentDescription = description; if (on) selected = true },
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         val faint = if (enabled) color else color.copy(alpha = .45f)
-        Box(Modifier.graphicsLayer { scaleX = lift.value; scaleY = lift.value }) { Symbol(symbol, if (sure) faint else faint.copy(alpha = UNSURE), size, on) }
+        Box(lift?.let { Modifier.graphicsLayer { scaleX = it.value; scaleY = it.value } } ?: Modifier) { Symbol(symbol, if (sure) faint else faint.copy(alpha = UNSURE), size, on) }
         val weight = if (on) FontWeight.Bold else FontWeight.Medium
         if (count != null) Rolling(count, text, 13.5f, faint, weight)
         else if (text.isNotEmpty()) Label(text, 13.5f, color = faint, weight = weight, lines = 1)
