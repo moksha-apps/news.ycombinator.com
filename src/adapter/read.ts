@@ -70,8 +70,15 @@ export const entityPage = (doc: Document) => hnPage(doc) || missingPage(doc);
 export const loginForm = (doc: Document) =>
   [...doc.querySelectorAll("form[method='post'] input[name='pw']")].some(pw => pw.closest("form")?.querySelector("input[name='acct']") != null);
 
-/** The signed-in account: HN's `#me` link in the top bar, or null when signed out. */
-export const account = (doc: Document) => clean(doc.querySelector("#me")?.textContent, 64) || null;
+/** The signed-in account: HN's `#me` link in the top bar. Null without one, and when more than one claims to be it. */
+export function account(within: ParentNode) {
+  const names = within.querySelectorAll("#me");
+  return names.length === 1 ? clean(names[0].textContent, 64) || null : null;
+}
+
+/** HN's top bar offers to sign in and names nobody. A bar that is missing or half there does not prove a sign-out. */
+export const offersLogin = (within: ParentNode) => !within.querySelector("#me") &&
+  within.querySelector(".pagetop a[href^='login'], .pagetop a[href^='/login']") !== null;
 
 /** HN's allowed formatting as text runs. Scripts, styles and form fields are skipped. */
 export function richText(node: Node | null, limit = 12_000): TextPart[] {

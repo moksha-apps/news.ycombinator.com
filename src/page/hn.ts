@@ -3,7 +3,7 @@ import { accountProfile } from "../adapter/account.ts";
 import { feedComments, more, stories } from "../adapter/feed.ts";
 import { sections } from "../adapter/info.ts";
 import { head, threadParts } from "../adapter/item.ts";
-import { account as mainAccount, entityPage, loginForm, moreLink } from "../adapter/read.ts";
+import { account as mainAccount, entityPage, loginForm, moreLink, offersLogin } from "../adapter/read.ts";
 import { FORM, form } from "../adapter/submit.ts";
 import { profile } from "../adapter/user.ts";
 import { FEEDS, THREAD_MAX, THREAD_PARTS, threadPartKey, type ItemValue, type PagingValue, type SessionValue } from "../shared/feeds.ts";
@@ -37,8 +37,7 @@ function sessionOf(doc: Document): SessionValue | null {
   if (!main || ((path === "/submit" || path === "/r") && !main.querySelector("#me"))) return null;
   const owner = accountProfile.read(main);
   if (owner) return owner;
-  // A partially rendered header or a missing account label does not prove logout.
-  return main.querySelector(".pagetop a[href^='login'], .pagetop a[href^='/login']") ? false : null;
+  return offersLogin(main) ? false : null;
 }
 
 // Only inspect standalone site notices. A story, comment or profile can quote this wording.

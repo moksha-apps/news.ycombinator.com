@@ -30,6 +30,22 @@ export function voteControl(doc: Document, id: string) {
   return offered;
 }
 
+/** The same link also takes back a downvote. Only this exact label says that there is an upvote. */
+export const takesBackUpvote = (link: Element) => link.textContent?.trim() === "unvote";
+
+/**
+ * What the applet accepts as an answer about a mark. For a vote the page has to show the label that the press
+ * requires as well, in the same row.
+ */
+export function shownEvidence(doc: Document, args: unknown) {
+  const [operation, id] = String((args as { target?: unknown } | null)?.target ?? "").split(":");
+  if (operation === "vote" || operation === "unvote") {
+    const vote = voteControl(doc, id);
+    if (!vote || vote.direction === "un" && !takesBackUpvote(vote.link)) return null;
+  }
+  return toggleEvidence(doc, args);
+}
+
 const marks: Record<string, [Mark, boolean]> = {
   favorite: ["favorite", false], unfavorite: ["favorite", true],
   downvote: ["downvote", false], undown: ["downvote", true],

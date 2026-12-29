@@ -52,6 +52,29 @@ function field(form: HTMLFormElement, name: Field) {
   return node;
 }
 
+/**
+ * Whether sending [form] sends these words and the site's own two tokens, and nothing else. Every control has to be
+ * the only one of its name, belong to this form and be enabled, since a disabled one is left out without a word.
+ */
+export function sendsOnly(form: HTMLFormElement, args: Record<string, unknown>) {
+  const controls = [...form.elements] as HTMLInputElement[];
+  const kinds = ["submit", "image", "button", "reset"];
+  const buttons = controls.filter(node => node.type === "submit" || node.type === "image");
+  if (buttons.length !== 1 || buttons[0].form !== form || buttons[0].matches(":disabled") || buttons[0].name) return false;
+  const named = controls.filter(node => node.name && !kinds.includes(node.type) && node.tagName !== "FIELDSET");
+  const tokens = ["fnid", "fnop"];
+  if (named.length !== fields.length + tokens.length || named.some(node => node.form !== form || node.matches(":disabled"))) return false;
+  const only = (name: string) => {
+    const nodes = named.filter(node => node.name === name);
+    return nodes.length === 1 ? nodes[0] : null;
+  };
+  return tokens.every(name => { const node = only(name); return node?.type === "hidden" && node.value !== ""; }) &&
+    fields.every(name => {
+      const node = only(name);
+      return !!node && ["text", "url", "textarea"].includes(node.type) && node.value === args[name];
+    });
+}
+
 export function preparePost(doc: Document, args: Record<string, string>): CommandSteps {
   const form = editor(doc);
   if (!form || !args.account || account(doc) !== args.account || fields.some(name => typeof args[name] !== "string") ||

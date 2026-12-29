@@ -35,9 +35,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun <T : Any> Passing(value: T?, text: String, close: () -> Unit, offer: String, modifier: Modifier = Modifier, act: (T) -> Unit) {
     val proof = LocalProof.current
-    var last by remember(proof) { mutableStateOf(value) }
     var words by remember(proof) { mutableStateOf(text to offer) }
-    if (value != null) { last = value; words = text to offer }
+    if (value != null) words = text to offer
     val context = LocalContext.current
     val leave by rememberUpdatedState(close)
     LaunchedEffect(value) {
@@ -54,7 +53,7 @@ fun <T : Any> Passing(value: T?, text: String, close: () -> Unit, offer: String,
             .semantics { liveRegion = LiveRegionMode.Polite }.padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Label(words.first, 14.5f, Modifier.weight(1f).padding(top = 12.dp, bottom = 12.dp, end = 10.dp), colors.onMessage)
             if (words.second.isNotEmpty()) Box(Modifier.heightIn(min = 44.dp).clip(Corner)
-                .clickable(role = Role.Button) { last?.let(act) }.padding(horizontal = 10.dp), Alignment.Center) {
+                .clickable(enabled = value != null, role = Role.Button) { value?.let(act) }.padding(horizontal = 10.dp), Alignment.Center) {
                 Label(words.second, 14.5f, color = colors.messageAction, weight = FontWeight.Bold)
             }
         }

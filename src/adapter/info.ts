@@ -1,6 +1,6 @@
 import { one } from "@nirvanacp/moksha/page";
 import type { InfoData, TextPart } from "../model.ts";
-import { account, clean, richText } from "./read.ts";
+import { account, clean, offersLogin, richText } from "./read.ts";
 
 const BREAK = "\n\n";
 const blank = (part: TextPart) => !part.href && part.text.trim() === "";
@@ -65,4 +65,4 @@ export const sections = one({ root: "html", read: sectionsOf });
 export const infoReady = (doc: Document) => doc.readyState !== "loading" && doc.body !== null;
 
 /** The guidelines and FAQ are static files without HN's top bar, so they say nothing about the account. */
-export const infoAccount = (doc: Document) => (doc.querySelector("#hnmain") ? account(doc) ?? false : null);
+export const infoAccount = (doc: Document) => (doc.querySelector("#hnmain") ? account(doc) ?? (offersLogin(doc) ? false : null) : null);

@@ -104,10 +104,10 @@ class Actions(private val reader: Reader) {
     /** An action left the site on another page than the one the list came from. */
     private var astray = false
 
-    /** The vote as the screen should show it. [Vote.act] is null where this row cannot take one. */
     /** What the site says the person did. It counts only while they are verified, also in a row kept by a menu. */
     private fun marked(row: JSONObject, field: String) = reader.searcher != null && row.optBoolean(field)
 
+    /** The vote as the screen should show it. [Vote.act] is null where this row cannot take one. */
     internal fun voteOf(row: JSONObject, done: String = "Upvoted"): Vote {
         val id = row.text("id")
         val wish = wishes["vote:$id"]
@@ -502,7 +502,14 @@ class Actions(private val reader: Reader) {
                 }
                 val wish = choice.wish
                 if (wish != null) {
-                    if (result.status == "confirmed") { if (wishes[wish.key] === wish) reader.say(wish.done, if (choice.undo == null) "" else "Undo") { if (reader.account == choice.owner) choice.undo?.invoke() else reader.say("Still checking your account. Try again in a moment.") } }
+                    if (result.status == "confirmed") { if (wishes[wish.key] === wish) reader.say(wish.done, if (choice.undo == null) "" else "Undo") {
+                        when {
+                            reader.account != choice.owner -> reader.say("Still checking your account. Try again in a moment.")
+                            // It takes back this one change. After another tap or another answer there is nothing left of it.
+                            wishes[wish.key] === wish -> choice.undo?.invoke()
+                            else -> reader.say("That has changed since. Nothing was undone.")
+                        }
+                    } }
                     else {
                         wishes.remove(wish.key)
                         queue.removeAll { it.wish?.key == wish.key }
@@ -565,7 +572,6 @@ class Actions(private val reader: Reader) {
 }
 
 internal class Vote(val on: Boolean, val score: Int?, val act: (() -> Unit)?)
-internal fun voteOn(row: JSONObject, reader: Reader) = reader.actions.voteOf(row).act
 
 @Composable
 fun ActionStatus(reader: Reader) {

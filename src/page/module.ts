@@ -1,6 +1,6 @@
 import { mark } from "../adapter/itemActions.ts";
-import { toggleEvidence, voteControl } from "./evidence.ts";
-import { preparePost, formEvidence } from "./forms.ts";
+import { shownEvidence, takesBackUpvote, voteControl } from "./evidence.ts";
+import { preparePost, formEvidence, sendsOnly } from "./forms.ts";
 import { moderate } from "../adapter/moderation.ts";
 import { definePageModule, value } from "@nirvanacp/moksha/page";
 import { ORIGIN } from "../model.ts";
@@ -46,7 +46,7 @@ export default definePageModule({
     "ready.submit": value(submitReady),
     "ready.search": value(searchReady),
     account: value(accountEvidence),
-    toggleEvidence: value(toggleEvidence),
+    toggleEvidence: value(shownEvidence),
     formEvidence: value(formEvidence),
     signedOut: value(doc => accountEvidence(doc) === false),
   },
@@ -77,8 +77,7 @@ export default definePageModule({
         guard: (target: Element | null) => {
           if (!same() || !link || target !== link || !link.isConnected || link.getAttribute("href") !== href) return false;
           const offered = voteControl(document, args.id);
-          // The same link takes back a downvote, and then it says so.
-          if (direction === "un" && link.textContent?.trim() !== "unvote") return false;
+          if (direction === "un" && !takesBackUpvote(link)) return false;
           return offered?.link === link && offered.direction === direction;
         },
       };
@@ -98,9 +97,7 @@ export default definePageModule({
       if (!form || !args?.title) throw new Error("No pending submission");
       const matches = () => typeof args.account === "string" && accountEvidence(document) === args.account && form.isConnected && document.location.origin === ORIGIN &&
         form.method === "post" && form.action === ORIGIN + "/r" && document.location.pathname === "/submit" &&
-        document.querySelectorAll("form[action='/r']").length === 1 &&
-        (["title", "url", "text"] as const).every(name =>
-          (form.elements.namedItem(name) as HTMLInputElement | null)?.value === args[name]);
+        document.querySelectorAll("form[action='/r']").length === 1 && sendsOnly(form, args);
       if (!matches()) throw new Error("The form changed");
       return { ...submit(document), guard: matches };
     },
