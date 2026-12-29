@@ -5,6 +5,7 @@ import { readBatch, feed, type PageRuntime } from "@nirvanacp/moksha/page";
 import { ORIGIN, SEARCH_ORIGIN } from "../model.ts";
 import { FEEDS, THREAD_MAX, pageKey } from "../shared/feeds.ts";
 import { publishHn } from "./hn.ts";
+import { fitScreen } from "./fixed.ts";
 import { startSearch } from "./search.ts";
 
 /**
@@ -58,6 +59,7 @@ export function start(page: PageRuntime) {
   };
 
   page.onDocument(doc => {
+    fitScreen(doc);
     read(doc);
     if (observer) return;
     const batch = readBatch(() => read(doc));

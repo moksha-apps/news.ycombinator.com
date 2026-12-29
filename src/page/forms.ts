@@ -2,6 +2,7 @@ import type { CommandSteps } from "@nirvanacp/moksha/page";
 import { ORIGIN, TITLE_LIMIT, itemIdOf, validItemId } from "../model.ts";
 import { account } from "../adapter/read.ts";
 import { FORM } from "../adapter/submit.ts";
+import { isFixedText } from "./fixed.ts";
 
 const fields = ["title", "url", "text"] as const;
 type Field = typeof fields[number];
@@ -15,7 +16,8 @@ export const remember = (node: Element, words: string) => { filled.set(node, wor
  * Null means the page cannot say, which the applet treats as changed.
  */
 export function formClean(doc: Document): boolean | null {
-  if (doc.location.origin !== ORIGIN || doc.readyState === "loading" || !doc.querySelector("#hnmain, form")) return null;
+  if (doc.location.origin !== ORIGIN || doc.readyState === "loading") return null;
+  if (!doc.querySelector("#hnmain, form")) return onlyText(doc) ? true : null;
   for (const form of doc.forms) {
     // The search box at the foot of every page belongs to another site. A half typed sign-in is not worth a question.
     if (!form.action.startsWith(ORIGIN + "/") || form.action === ORIGIN + "/login") continue;
@@ -35,6 +37,12 @@ export function formClean(doc: Document): boolean | null {
     }
   }
   return true;
+}
+
+/** Whether this is one of the site's fixed texts, read to its end, with nothing on it that takes words. */
+function onlyText(doc: Document) {
+  return isFixedText(doc) && doc.readyState === "complete" && !!doc.body && doc.designMode !== "on" &&
+    !doc.querySelector("form, input, textarea, select, iframe, [contenteditable]:not([contenteditable='false' i])");
 }
 
 function editor(doc: Document) {

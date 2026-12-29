@@ -1,0 +1,18 @@
+import { ORIGIN } from "../model.ts";
+
+/** The texts Hacker News keeps as plain files. They have no top bar, no form and no viewport tag. */
+const PATHS = ["/newsguidelines.html", "/newsfaq.html", "/formatdoc", "/newswelcome.html", "/showhn.html", "/security.html", "/bookmarklet.html"];
+
+export const isFixedText = (doc: Document) => doc.location.origin === ORIGIN && PATHS.includes(doc.location.pathname);
+
+/** Without a viewport tag these pages are wider than the phone and run off its right edge. */
+export function fitScreen(doc: Document) {
+  if (!isFixedText(doc) || !doc.head || doc.querySelector("meta[name=viewport i]")) return;
+  const meta = doc.createElement("meta");
+  meta.name = "viewport";
+  meta.content = "width=device-width, initial-scale=1";
+  const style = doc.createElement("style");
+  // A table with a width in pixels would still be too wide.
+  style.textContent = "table, td, pre, img { max-width: calc(100vw - 16px) !important } pre { white-space: pre-wrap } body { overflow-wrap: anywhere }";
+  doc.head.append(meta, style);
+}
