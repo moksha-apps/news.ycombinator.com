@@ -90,8 +90,9 @@ class Actions(private val reader: Reader) {
     var message by mutableStateOf("")
     var review by mutableStateOf<Submission?>(null)
     /** A record is there that can't be read. It may be of something that was sent, so it is kept and stops the next action. */
-    var unread by mutableStateOf(false)
-        private set
+    val unread get() = unreadAt != null
+    /** Which writing of that record the person was told about. Only that one is theirs to put aside. */
+    private var unreadAt by mutableStateOf<String?>(null)
     /** An earlier action has to be looked at first. */
     val blocked get() = review != null || unread
     /** What the person last chose, shown before the site answers and taken back if it does not agree. */
@@ -226,7 +227,7 @@ class Actions(private val reader: Reader) {
         job?.cancel()
         decision = null
         review = null
-        unread = false
+        unreadAt = null
         message = ""
         busy = false
     }
@@ -328,20 +329,20 @@ class Actions(private val reader: Reader) {
                 val previous = old?.let(::submissionOf)
                 if (old != null && old.length() > 0 && previous == null) {
                     choice?.wish?.let { wishes.remove(it.key) }
-                    if (acknowledge && unread) {
+                    if (acknowledge && unreadAt == stored.revision) {
                         // The person has looked. The record moves aside as it is, for no later one to replace.
                         client.put("operations", key("$owner:unread:" + UUID.randomUUID()), old, null, Json)
                         ensureCurrent()
                         client.put("operations", address, JSONObject(), stored.revision, Json)
                         ensureCurrent()
-                        unread = false
+                        unreadAt = null
                         return@launch
                     }
-                    unread = true
+                    unreadAt = stored.revision
                     message = "$owner: the record of your last action can’t be read. It may have been sent. Check it on Hacker News first."
                     return@launch
                 }
-                unread = false
+                unreadAt = null
                 if (old != null && previous != null) {
                     // What was chosen now waits for the record that is in the way, so it does not look done.
                     choice?.wish?.let {

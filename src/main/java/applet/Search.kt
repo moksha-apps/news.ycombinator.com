@@ -1,6 +1,7 @@
 package applet
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Bundle
 import androidx.compose.runtime.*
@@ -115,6 +116,11 @@ internal class SearchHistory private constructor(context: Context, val owner: St
     /** Something saved earlier can’t be read. It stays on the phone. */
     var unread by mutableStateOf(false)
         private set
+    /** The phone did not store the last change, so it may be gone once the applet closes. */
+    var failed by mutableStateOf(false)
+        private set
+    /** Lists that can’t be read and could not be moved aside. Nothing is written over them. */
+    private val held = mutableSetOf<String>()
     var saved by mutableStateOf(load(savedKey))
         private set
     var enabled by mutableStateOf(store.getBoolean(enabledKey, false))
@@ -128,13 +134,29 @@ internal class SearchHistory private constructor(context: Context, val owner: St
     fun setRetention(on: Boolean) {
         enabled = on
         if (!on) clear()
-        store.edit().putBoolean(enabledKey, on).apply()
+        put { putBoolean(enabledKey, on) }
+    }
+
+    /** Every change goes through here, so one that the phone does not store is told. */
+    private fun put(change: SharedPreferences.Editor.() -> Unit): Boolean {
+        val stored = store.edit().apply(change).commit()
+        failed = !stored || held.isNotEmpty()
+        return stored
+    }
+
+    /** Stores what is shown once more. */
+    fun retry() {
+        for (key in held.toList()) store.getString(key, null)?.let { if (aside(key, it)) held -= key }
+        put { putBoolean(enabledKey, enabled) }
+        if (enabled) writeRecent()
+        writeSaved()
     }
 
     fun clear() {
         recent = emptyList()
         strays.remove(recentKey)
-        store.edit().remove(recentKey).remove("$recentKey:unread").apply()
+        held -= recentKey
+        put { remove(recentKey).remove("$recentKey:unread") }
         unread = strays.values.any { it.isNotEmpty() } || store.contains("$savedKey:unread")
     }
 
@@ -171,7 +193,8 @@ internal class SearchHistory private constructor(context: Context, val owner: St
     private fun writeRecent() = write(recentKey, recent.map { SavedSearch(it, "") })
     private fun writeSaved() = write(savedKey, saved)
 
-    private fun write(key: String, searches: List<SavedSearch>) {
+    private fun write(key: String, searches: List<SavedSearch>): Boolean {
+        if (key in held) { failed = true; return false }
         val rows = JSONArray()
         for (entry in searches) {
             val s = entry.search
@@ -181,19 +204,26 @@ internal class SearchHistory private constructor(context: Context, val owner: St
                 .put("name", entry.name).put("tell", entry.tell).put("seen", entry.seen).put("fresh", entry.fresh))
         }
         strays[key].orEmpty().forEach { rows.put(it) }
-        store.edit().putString(key, rows.toString()).apply()
+        return put { putString(key, rows.toString()) }
+    }
+
+    /** Moves [text] out of the way, next to any earlier one. If that can’t be stored, it stays where it was. */
+    private fun aside(key: String, text: String): Boolean {
+        val place = "$key:unread"
+        val earlier = store.getString(place, null)
+        if (store.edit().putString(place, earlier?.let { it + "\n" }.orEmpty() + text).remove(key).commit()) return true
+        store.edit().putString(key, text).putString(place, earlier).commit()
+        return false
     }
 
     private fun load(key: String): List<SavedSearch> {
         val text = store.getString(key, null) ?: "[]"
         val rows = runCatching { JSONArray(text) }.getOrNull()
         if (rows == null) {
-            // The next change writes over the list, so what can’t be read moves aside first, next to any earlier one.
-            val aside = "$key:unread"
-            val earlier = store.getString(aside, null)?.let { it + "\n" }.orEmpty()
-            store.edit().putString(aside, earlier + text).remove(key).commit()
+            // The next change writes over the list, so what can’t be read moves aside first.
+            if (!aside(key, text)) { held += key; failed = true }
         }
-        if (store.contains("$key:unread")) unread = true
+        if (rows == null || store.contains("$key:unread")) unread = true
         if (rows == null) return emptyList()
         val odd = mutableListOf<Any>()
         fun <T> stray(index: Int): T? { odd += rows.get(index); return null }

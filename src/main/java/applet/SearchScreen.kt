@@ -160,6 +160,7 @@ internal fun SearchHome(reader: Reader, end: Dp) {
                     Chip(searchTypes.getValue(kind), role = Role.Button) { reader.submit(plain.copy(type = kind, query = ""), null) }
             }
         }
+        if (history?.failed == true) item("failed") { NotStored(history, reader) }
         if (history?.unread == true) item("unread") {
             Notice(true, "Some of your saved or recent searches can’t be read by this version. They are kept on this phone.", "Warning")
         }
@@ -206,10 +207,16 @@ internal fun SearchHome(reader: Reader, end: Dp) {
         Entry("Delete", symbol = "Delete", tint = danger) {
             menu = null
             change { remove(entry) }
-            reader.say("Search deleted", "Undo") { change { if (find(entry.search) == null) keep(entry) } }
+            if (history?.failed != true) reader.say("Search deleted", "Undo") { change { if (find(entry.search) == null) keep(entry) } }
         }
     }
 }
+
+@Composable
+private fun NotStored(history: SearchHistory, reader: Reader) =
+    Notice(history.failed, "This phone couldn’t save your searches. The last changes may be gone when you close the applet.", "Warning") {
+        Action("Try again", tone = Tone.PLAIN, small = true) { if (history.current(reader)) history.retry() }
+    }
 
 /** "Stories, newest first, past week" under a saved search with nothing new. */
 private fun Search.brief() = listOf(searchTypes.getValue(type), searchOrders.getValue(sort).lowercase(),
@@ -448,7 +455,7 @@ private fun SaveSearch(reader: Reader, edit: SearchEdit, history: SearchHistory?
         val entry = edit.entry.copy(search = next, name = edit.name.trim(), tell = edit.tell)
         if (was != null) return@Action reader.lookFor(history, entry, edit.tell, was)
         reader.lookFor(history, entry.copy(seen = System.currentTimeMillis() / 1000), edit.tell, history.find(next))
-        reader.say("Search saved", "View") { reader.searchFor(reader.searchDefault) }
+        if (!history.failed) reader.say("Search saved", "View") { reader.searchFor(reader.searchDefault) }
     }
 }
 
