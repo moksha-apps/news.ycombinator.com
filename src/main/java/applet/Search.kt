@@ -174,15 +174,19 @@ internal class SearchHistory private constructor(context: Context, val owner: St
 
     fun find(search: Search) = saved.firstOrNull { it.search.archiveKey == search.copy(page = 0).archiveKey }
 
-    /** Adds a search, or puts the changed one where the old one was. Each search is there once, whatever its name. */
-    fun keep(entry: SavedSearch, before: SavedSearch? = null) {
+    /**
+     * Adds a search, or puts the changed one where the old one was. Each search is there once, whatever its name. With
+     * [alone] no other one tells about new results any more. Returns whether the phone stored it.
+     */
+    fun keep(entry: SavedSearch, before: SavedSearch? = null, alone: Boolean = false): Boolean {
         val clean = entry.copy(search = entry.search.copy(page = 0, prefix = false))
         val old = before?.search?.archiveKey
         // The one to change was deleted meanwhile, so there is nothing to change.
-        if (old != null && saved.none { it.search.archiveKey == old }) return
+        if (old != null && saved.none { it.search.archiveKey == old }) return false
         val rest = saved.filter { it.search.archiveKey == old || it.search.archiveKey != clean.search.archiveKey }
         saved = if (old == null) listOf(clean) + rest else rest.map { if (it.search.archiveKey == old) clean else it }
-        writeSaved()
+        if (alone) saved = saved.map { if (it.search.archiveKey == clean.search.archiveKey) it else it.copy(tell = false) }
+        return writeSaved()
     }
 
     fun remove(entry: SavedSearch) {

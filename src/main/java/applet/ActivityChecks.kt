@@ -32,11 +32,17 @@ internal fun Reader.mayLook(history: SearchHistory, entry: SavedSearch) = histor
 internal fun Reader.looksFor(history: SearchHistory, entry: SavedSearch) = history.find(entry.search)?.tell == true &&
     (history.owner == "guest" || activityChecks?.enabled(history.owner.removePrefix("user:"), "saved") == true)
 
-/** The person said yes to [entry], which also needs the switch that covers all of them. */
+/** The switch that covers all saved searches of an account is off, so a yes to one of them turns it on. */
+internal fun Reader.turnsOnAll() = account.isNotEmpty() && activityChecks?.enabled(account, "saved") == false
+
+/**
+ * The person said yes or no to [entry]. A yes also needs the switch that covers all of them. When that was off, the
+ * others stay quiet, whatever was chosen for them before.
+ */
 internal fun Reader.lookFor(history: SearchHistory, entry: SavedSearch, on: Boolean, before: SavedSearch? = entry) {
     if (!history.current(this)) return
-    history.keep(entry.copy(tell = on), before)
-    if (on && account.isNotEmpty() && activityChecks?.enabled(account, "saved") == false) activityChecks?.configure(account, "saved", true)
+    val all = on && turnsOnAll()
+    if (history.keep(entry.copy(tell = on), before, alone = all) && all) activityChecks?.configure(account, "saved", true)
 }
 
 internal class ActivityChecks(private val reader: Reader, private val context: Context) {

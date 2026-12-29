@@ -201,16 +201,23 @@ internal fun SearchHome(reader: Reader, end: Dp) {
         val telling = history != null && reader.looksFor(history, entry)
         SheetTitle(entry.name)
         Entry("Rename or change", symbol = "Edit") { menu = null; reader.desk.edit = SearchEdit(entry.copy(tell = telling), entry) }
-        Entry(if (telling) "Stop telling me" else "Tell me about new results", symbol = if (telling) "Quiet" else "Alerts") {
-            menu = null; change { reader.lookFor(this, entry, !telling) }
+        val all = !telling && reader.turnsOnAll()
+        Entry(if (telling) "Stop telling me" else "Tell me about new results", if (all) TURNS_ON_ALL else "", symbol = if (telling) "Quiet" else "Alerts") {
+            menu = null
+            change {
+                reader.lookFor(this, entry, !telling)
+                if (all && reader.looksFor(this, entry)) reader.say("Alerts for saved searches are on. Only this search uses them.")
+            }
         }
         Entry("Delete", symbol = "Delete", tint = danger) {
             menu = null
             change { remove(entry) }
-            if (history?.failed != true) reader.say("Search deleted", "Undo") { change { if (find(entry.search) == null) keep(entry) } }
+            if (history?.failed != true) reader.say("Search deleted", "Undo") { change { if (find(entry.search) == null) keep(entry.copy(tell = telling)) } }
         }
     }
 }
+
+private const val TURNS_ON_ALL = "This also turns on the Saved searches switch in Settings. Your other searches stay quiet."
 
 @Composable
 private fun NotStored(history: SearchHistory, reader: Reader) =
@@ -448,7 +455,7 @@ private fun SaveSearch(reader: Reader, edit: SearchEdit, history: SearchHistory?
             Input(edit.query, "Words", Modifier.fillMaxWidth(), keyboard = exact) { edit.query = fitting(edit.query, it, 200) }
         }
     }
-    Entry("Tell me about new results", "Checked while the applet is open", on = edit.tell) { edit.tell = !edit.tell }
+    Entry("Tell me about new results", if (reader.turnsOnAll()) TURNS_ON_ALL else "Checked while the applet is open", on = edit.tell) { edit.tell = !edit.tell }
     Action("Save", Modifier.padding(start = Gutter, end = Gutter, top = 12.dp).fillMaxWidth(), Tone.MAIN, enabled = edit.name.isNotBlank() && taken == null) {
         reader.desk.edit = null
         if (history == null || !history.current(reader)) return@Action
