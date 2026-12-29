@@ -95,7 +95,7 @@ private fun Finder(reader: Reader) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 4.dp, end = Gutter), verticalAlignment = Alignment.CenterVertically) {
             IconAction("Back", "Close search") { filter.closeSearch(); reader.pointed = "" }
             Input(filter.term, "Search this thread", Modifier.weight(1f).padding(start = 4.dp).focusRequester(focus), "Search",
-                submit = { step(1) }) { filter.term = it.take(150) }
+                submit = { step(1) }) { filter.term = fitting(filter.term, it, 150) }
         }
         Divider()
         Reveal(asking && matches.isNotEmpty()) {

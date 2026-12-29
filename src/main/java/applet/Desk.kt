@@ -38,6 +38,8 @@ internal class Desk {
 
     // Saved stories belong to the phone, not to an account, so these stay when somebody else signs in.
     var shelf by mutableStateOf<ShelfSheet?>(null)
+    /** Why the last change of that sheet did not happen. It stays with the sheet when the screen is turned. */
+    var problem by mutableStateOf("")
     var words by mutableStateOf("")
     var recent by mutableStateOf(emptyList<String>())
 }

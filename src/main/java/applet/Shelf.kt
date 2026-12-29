@@ -68,7 +68,7 @@ internal class Shelf(private val reader: Reader) {
     var busy by mutableStateOf(false)
         private set
     /** Why the last change did not happen, for the sheet that asked for it. */
-    var problem by mutableStateOf("")
+    var problem by reader.desk::problem
     /** The stories ticked in a list, or null when nobody is choosing. */
     var ticked by mutableStateOf<Map<String, JSONObject>?>(null)
 
@@ -99,6 +99,7 @@ internal class Shelf(private val reader: Reader) {
         val scope = reader.foreground() ?: return
         busy = true
         problem = ""
+        val from = sheet
         scope.launch {
             try {
                 change()
@@ -106,7 +107,8 @@ internal class Shelf(private val reader: Reader) {
                 throw stopped
             } catch (error: Exception) {
                 val reason = (error as? LibraryError)?.message ?: "Couldn’t reach your saved stories. Try again."
-                if (sheet == null) reader.say(reason) else problem = reason
+                // Another sheet may be open by now, and the reason is not about that one.
+                if (from == null || sheet !== from) reader.say(reason) else problem = reason
             } finally { busy = false }
         }
     }
@@ -128,7 +130,9 @@ internal class Shelf(private val reader: Reader) {
     }
 
     fun save(form: ShelfSheet.Save) = act {
-        try { library.save(reader.whole(form.story), form.record, form.note.trim(), form.chosen) }
+        val note = form.note
+        val chosen = form.chosen
+        try { library.save(reader.whole(form.story), form.record, note.trim(), chosen) }
         catch (error: LibraryError) {
             if (error.status != 409) throw error
             // Someone saved it in the meantime. Only a tap after reading this may replace that.
@@ -138,18 +142,28 @@ internal class Shelf(private val reader: Reader) {
                 "This story was saved in the meantime" + now.savedNote().let { if (it.isBlank()) "." else ", with the note “${it.brief().trimEnd('.')}”." } +
                     " Save again to replace its note and categories.")
         }
-        show(null)
-        val names = library.names(form.chosen)
+        // Whatever was changed while this was being stored is not in it yet, so the sheet stays for that.
+        form.record = library.find(form.story.getString("id"))
+        if (sheet === form) {
+            if (form.note != note || form.chosen != chosen) throw LibraryError("Saved as it was when you tapped. Save again to keep what you changed since.")
+            show(null)
+        }
+        val names = library.names(chosen)
         reader.say(if (names.isEmpty()) "Saved" else "Saved to " + names.joined(), if (names.isEmpty()) "Add to category" else "Change") { choose(form.story) }
     }
 
     fun sort(form: ShelfSheet.Sorting) {
         if (form.add.isEmpty() && form.detach.isEmpty()) return show(null)
         act {
-            form.ids.chunked(100).forEach { library.bulk(it.toSet(), form.add, form.detach) }
-            show(null)
+            val add = form.add
+            val detach = form.detach
+            form.ids.chunked(100).forEach { library.bulk(it.toSet(), add, detach) }
+            if (sheet === form) {
+                if (form.add != add || form.detach != detach) throw LibraryError("Sorted as it was when you tapped. Tap Done again for what you changed since.")
+                show(null)
+            }
             val one = form.records.singleOrNull()
-            val now = library.names((one?.folderIds().orEmpty() + form.add) - form.detach)
+            val now = library.names((one?.folderIds().orEmpty() + add) - detach)
             reader.say(when {
                 one == null -> stories(form.ids.size) + " sorted"
                 now.isEmpty() -> "In no category. Still in saved."
@@ -170,6 +184,7 @@ internal class Shelf(private val reader: Reader) {
         }
         // Categories may have changed since the person saw it, and they stay as they are now.
         suspend fun put(seen: JSONObject) = library.save(seen.story(), seen, text, seen.folderIds(), savedAt = seen.getLong("savedAtMs"))
+        val typed = form.text
         act {
             val seen = form.seen ?: record
             try { put(seen) } catch (error: LibraryError) {
@@ -181,7 +196,12 @@ internal class Shelf(private val reader: Reader) {
                     else "The note changed in the meantime. It now says “${now.savedNote().brief().trimEnd('.')}”.") + " Save again to replace it.")
                 put(now)
             }
-            show(null)
+            form.seen = library.find(record.getString("itemId"))
+            if (sheet === form) {
+                if (form.text != typed) throw LibraryError((if (text.isEmpty()) "The note was deleted" else "The note was saved") +
+                    " as it was when you tapped. Save again to keep what you wrote since.")
+                show(null)
+            }
             reader.say(if (text.isEmpty()) "Note deleted" else "Note saved")
         }
     }
@@ -283,7 +303,9 @@ internal class Shelf(private val reader: Reader) {
 
     fun name(form: ShelfSheet.Naming) = act {
         val before = form.folder
-        val id = try { library.folder(form.base, form.name, form.hue.stored) } catch (error: LibraryError) {
+        val name = form.name
+        val hue = form.hue
+        val id = try { library.folder(form.base, name, hue.stored) } catch (error: LibraryError) {
             if (error.status != 409 || before == null) throw error
             library.load()
             val now = library.folders.find { it.text("id") == before.text("id") }
@@ -293,8 +315,14 @@ internal class Shelf(private val reader: Reader) {
             form.other = now
             return@act
         }
-        if (sheet == form) show(form.back)
+        val same = form.name == name && form.hue == hue
+        if (sheet === form && same) show(form.back)
         form.then(id)
+        if (sheet !== form || same) return@act
+        // It exists now, so what was typed since changes it and makes no second one.
+        form.base = library.folders.find { it.text("id") == id }
+        form.other = null
+        throw LibraryError("Saved as it was when you tapped. Save again to keep what you changed since.")
     }
 
     fun tick(record: JSONObject) {

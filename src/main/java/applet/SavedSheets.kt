@@ -87,7 +87,7 @@ private fun SaveSheet(reader: Reader, form: ShelfSheet.Save) {
     val library = reader.library
     val words = form.words.trim()
     SheetTitle("Save to categories")
-    Input(form.words, "Find or make a category", Modifier.padding(start = Gutter, end = Gutter, top = 12.dp, bottom = 4.dp).fillMaxWidth(), "Search") { form.words = it.take(80) }
+    Input(form.words, "Find or make a category", Modifier.padding(start = Gutter, end = Gutter, top = 12.dp, bottom = 4.dp).fillMaxWidth(), "Search") { form.words = fitting(form.words, it, 80) }
     for (folder in library.folders.filter { it.text("name").contains(words, true) }) {
         val id = folder.text("id")
         val on = id in form.chosen
@@ -171,7 +171,9 @@ private fun NamingSheet(reader: Reader, form: ShelfSheet.Naming) {
     val shelf = reader.shelf
     val mine = form.folder?.text("id")
     val clean = form.name.trim().replace(Regex("\\s+"), " ")
-    val taken = reader.library.folders.any { it.text("id") != mine && it.text("name").equals(clean, true) }
+    // A category this form has already made is its own, even when saving went on to ask for another try.
+    val own = form.base?.text("id") ?: mine
+    val taken = reader.library.folders.any { it.text("id") != own && it.text("name").equals(clean, true) }
     val other = form.other
     if (other != null) {
         val renamed = !other.text("name").equals(clean)
@@ -189,7 +191,7 @@ private fun NamingSheet(reader: Reader, form: ShelfSheet.Naming) {
     LaunchedEffect(form) { if (mine == null) runCatching { field.requestFocus() } }
     Column(Modifier.padding(horizontal = Gutter)) {
         Field("Name", Modifier.padding(top = 12.dp), error = if (taken) "You already have “$clean”. Pick another name." else shelf.problem) {
-            Input(form.name, "For example, Weekend reading", Modifier.fillMaxWidth().focusRequester(field), error = taken) { form.name = it.take(80); shelf.problem = "" }
+            Input(form.name, "For example, Weekend reading", Modifier.fillMaxWidth().focusRequester(field), error = taken) { form.name = fitting(form.name, it, 80); shelf.problem = "" }
         }
         Field("Colour", Modifier.padding(top = 18.dp, bottom = 18.dp)) { Swatches(form.hue) { form.hue = it } }
         Action(if (mine == null) "Make category" else "Save", Modifier.fillMaxWidth(), Tone.MAIN, enabled = clean.isNotEmpty() && !taken && !shelf.busy) { shelf.name(form) }
@@ -240,9 +242,9 @@ private fun NoteSheet(reader: Reader, form: ShelfSheet.Noting) {
     LaunchedEffect(form) { runCatching { field.requestFocus() } }
     SheetTitle("Note")
     Column(Modifier.padding(horizontal = Gutter)) {
-        Field("Only you can see this", Modifier.padding(top = 12.dp, bottom = 18.dp), "${grouped(length)}/${grouped(NOTE_LIMIT)}",
+        Field("Kept on this phone", Modifier.padding(top = 12.dp, bottom = 18.dp), "${grouped(length)}/${grouped(NOTE_LIMIT)}",
             error = if (over) "Cut ${grouped(length - NOTE_LIMIT)} to save this note." else shelf.problem) {
-            Area(form.text, "Write a note", Modifier.fillMaxWidth().focusRequester(field), error = over) { form.text = it.take(NOTE_LIMIT * 4) }
+            Area(form.text, "Write a note", Modifier.fillMaxWidth().focusRequester(field), error = over) { form.text = fitting(form.text, it, NOTE_LIMIT * 4) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (form.had) Action("Delete note", Modifier.weight(1f), Tone.DANGER, enabled = !shelf.busy) { shelf.write(form, "") }

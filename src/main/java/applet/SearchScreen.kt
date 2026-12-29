@@ -88,7 +88,7 @@ internal fun SearchTop(reader: Reader) {
             Input(words, "Stories, comments, people", Modifier.weight(1f)
                 .padding(start = if (home) Gutter else 4.dp, end = if (results) 0.dp else Gutter)
                 .focusRequester(field).onFocusChanged { if (it.isFocused) reader.typing = true }, "Search",
-                submit = { reader.submit(reader.search.copy(query = words), history) }) { words = it.take(200) }
+                submit = { reader.submit(reader.search.copy(query = words), history) }) { words = fitting(words, it, 200) }
             if (results) IconAction("More", "This search") { sheet = "This search" }
         }
         if (!home) Divider()
@@ -411,10 +411,10 @@ private fun MoreFilters(desk: Desk, request: Search, apply: (Search) -> Unit) {
         }
         val name = fields.name.trim()
         Field("By this person", error = if (name.isEmpty() || validUser(name)) "" else "That isn’t a Hacker News username.") {
-            Input(fields.name, "Username", Modifier.fillMaxWidth(), keyboard = exact) { fields.name = it.take(64) }
+            Input(fields.name, "Username", Modifier.fillMaxWidth(), keyboard = exact) { fields.name = fitting(fields.name, it, 64) }
         }
-        Field("From this site") { Input(fields.site, "example.com", Modifier.fillMaxWidth(), keyboard = exact) { fields.site = it.take(200) } }
-        Field("Inside this story") { Input(fields.story, "Story number or link", Modifier.fillMaxWidth(), keyboard = exact) { fields.story = it.take(128) } }
+        Field("From this site") { Input(fields.site, "example.com", Modifier.fillMaxWidth(), keyboard = exact) { fields.site = fitting(fields.site, it, 200) } }
+        Field("Inside this story") { Input(fields.story, "Story number or link", Modifier.fillMaxWidth(), keyboard = exact) { fields.story = fitting(fields.story, it, 128) } }
         val query = fields.build()
         Reveal(query == null) { Wrong("Check the site and the story, and keep it short.") }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -436,9 +436,9 @@ private fun SaveSearch(reader: Reader, edit: SearchEdit, history: SearchHistory?
     val taken = if (was == null) null else history?.find(next)?.takeIf { it.search.archiveKey != was.search.archiveKey }?.name
     SheetTitle(if (was == null) "Save this search" else "Change this search")
     Column(Modifier.padding(start = Gutter, end = Gutter, top = 14.dp, bottom = 6.dp), Arrangement.spacedBy(14.dp)) {
-        Field("Name") { Input(edit.name, "Name", Modifier.fillMaxWidth()) { edit.name = it.take(80) } }
+        Field("Name") { Input(edit.name, "Name", Modifier.fillMaxWidth()) { edit.name = fitting(edit.name, it, 80) } }
         if (was != null) Field("Looks for", error = if (taken == null) "" else "“$taken” already looks for this.") {
-            Input(edit.query, "Words", Modifier.fillMaxWidth(), keyboard = exact) { edit.query = it.take(200) }
+            Input(edit.query, "Words", Modifier.fillMaxWidth(), keyboard = exact) { edit.query = fitting(edit.query, it, 200) }
         }
     }
     Entry("Tell me about new results", "Checked while the applet is open", on = edit.tell) { edit.tell = !edit.tell }

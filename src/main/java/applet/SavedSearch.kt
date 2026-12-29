@@ -32,7 +32,7 @@ internal fun SavedSearch(reader: Reader, place: String, body: Modifier, end: Dp)
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = Gutter, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconAction("Back") { reader.back() }
             Input(shelf.words, "Search text, people and notes", Modifier.weight(1f).padding(start = 4.dp).focusRequester(field), "Search",
-                submit = { shelf.looked(); focus.clearFocus() }) { shelf.words = it.take(200) }
+                submit = { shelf.looked(); focus.clearFocus() }) { shelf.words = fitting(shelf.words, it, 200) }
         }
         Divider()
     }

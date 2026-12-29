@@ -418,6 +418,16 @@ internal fun formatDraft(value: TextFieldValue, prefix: String, suffix: String =
     return TextFieldValue(next, TextRange(start + prefix.length, end + prefix.length))
 }
 
+/** [after] within [limit]. Only what was put in is cut, so the words that stood behind it in [before] stay. */
+internal fun fitting(before: String, after: String, limit: Int): String {
+    if (after.length <= limit || after.length <= before.length) return after
+    val head = before.commonPrefixWith(after)
+    val tail = before.drop(head.length).commonSuffixWith(after.drop(head.length))
+    var end = limit - tail.length
+    if (end > 0 && after[end - 1].isHighSurrogate()) end--
+    return if (end <= head.length) before else after.take(end) + tail
+}
+
 internal fun limitPaste(current: TextFieldValue, next: TextFieldValue): TextFieldValue {
     if (next.text.length <= 10000) return next
     val before = current.text.take(current.selection.min)

@@ -208,7 +208,7 @@ private fun ColumnScope.Muted(reader: Reader, body: Modifier, end: Dp) {
         fun add() { if (text.isNotBlank()) { rules.mute(kind, text); adding = null } }
         SheetTitle(title)
         Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp), Arrangement.spacedBy(12.dp)) {
-            Field(name) { Input(text, name, Modifier.fillMaxWidth(), submit = ::add) { text = it.take(253) } }
+            Field(name) { Input(text, name, Modifier.fillMaxWidth(), submit = ::add) { text = fitting(text, it, 253) } }
             Action("Mute", Modifier.fillMaxWidth(), Tone.MAIN, enabled = text.isNotBlank(), action = ::add)
         }
     }

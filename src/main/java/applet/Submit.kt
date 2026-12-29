@@ -104,7 +104,7 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
             Field("Link", help = if (url.isEmpty()) "Leave empty to ask a question" else "", error = if (broken) "Use a full link that starts with https://" else "") {
                 Input(url, "https://", Modifier.fillMaxWidth(), error = broken,
                     keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false)) {
-                    editor.edit("url", it.take(2048))
+                    editor.edit("url", fitting(url, it, 2048))
                 }
             }
         }
@@ -113,7 +113,7 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
             Field("Title", Modifier.padding(top = 14.dp), count = if (title.isEmpty()) "" else "${title.trim().length}/$TITLE_LIMIT",
                 help = if (offered) "Filled in from the page. Change it if it shouts." else "",
                 error = if (over > 0) "$TITLE_LIMIT characters at most. Cut $over." else "", over = over > 0) {
-                Input(title, "", Modifier.fillMaxWidth(), error = over > 0) { editor.edit("title", it.replace('\n', ' ').take(500)) }
+                Input(title, "", Modifier.fillMaxWidth(), error = over > 0) { editor.edit("title", fitting(title, it.replace('\n', ' '), 500)) }
             }
             Reveal(words != null) {
                 if (words != null) Action("Use “$words”", tone = Tone.PLAIN, small = true) { editor.edit("title", words) }
@@ -121,7 +121,7 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
         }
         item("text") {
             Field("Text", Modifier.padding(top = 14.dp)) {
-                Area(text, "Optional", Modifier.fillMaxWidth(), least = 130.dp) { editor.edit("text", it.take(10000)) }
+                Area(text, "Optional", Modifier.fillMaxWidth(), least = 130.dp) { editor.edit("text", fitting(text, it, 10000)) }
             }
             Reveal(there) {
                 Label("You send it on Hacker News’s own page. The link and title are filled in there" +
