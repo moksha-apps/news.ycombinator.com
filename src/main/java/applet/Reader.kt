@@ -236,6 +236,14 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
     /** Whose lists these are, also while the next page still has to prove it. Empty for a reader without an account. */
     internal fun listsOf() = if (signedOut) "" else known
+    /** [peek] has something for [path] that is still recent enough. */
+    internal fun keeps(path: String): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        return lists[path]?.let { it.owner == known && now - it.saved in 0L..KEPT } == true ||
+            account.isEmpty() && recent[path]?.let { now - it.saved in 0L..RECENT } == true
+    }
+    /** Changes with every proof, and with the loss of one. */
+    internal val standing: Any get() = generation to seen
     /** Drops the pictures of earlier pages that a back gesture would show. */
     var forgetPages: () -> Unit = {}
 

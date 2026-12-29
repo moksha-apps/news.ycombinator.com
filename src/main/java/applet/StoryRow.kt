@@ -11,6 +11,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -183,19 +186,29 @@ private fun Discussion(total: Int?, fresh: Int, modifier: Modifier, open: () -> 
 /** The shape of a [Story] before it has loaded. */
 @Composable
 internal fun StoryBones(index: Int) {
-    Column(Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 16.dp, bottom = 14.dp)) {
-        Row(Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) {
-                Bone(floatArrayOf(.88f, .76f, .82f)[index % 3], size = 16)
-                Bone(floatArrayOf(.46f, .58f, .34f)[index % 3], Modifier.padding(top = 5.dp), 14)
-            }
-            BoneShape(18.dp, 18.dp)
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 18.dp), Arrangement.SpaceBetween) {
-            for (width in intArrayOf(44, 44, 18, 18, 18)) BoneShape(width.dp, 14.dp)
-        }
-    }
-    Divider()
+    val shade = fog
+    val rail = line
+    val (title, facts) = with(LocalDensity.current) { 22.4.sp.toDp() to 19.6.sp.toDp() }
+    // One drawing for each row. As a dozen boxes they took as long to lay out as the stories they stand for.
+    Spacer(Modifier.fillMaxWidth().height(16.dp + title + 5.dp + facts + 18.dp + 14.dp + 14.dp).drawBehind {
+        val soft = CornerRadius(2.dp.toPx())
+        val left = Gutter.toPx()
+        val wide = size.width - left * 2
+        fun bone(x: Float, y: Float, width: Float, height: Float) =
+            drawRoundRect(shade, Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - x - width else x, y), Size(width, height), soft)
+        val top = 16.dp.toPx()
+        val text = wide - 18.dp.toPx()
+        val first = title.toPx()
+        val second = facts.toPx()
+        bone(left, top + first * .2f, text * floatArrayOf(.88f, .76f, .82f)[index % 3], first * .6f)
+        bone(left, top + first + 5.dp.toPx() + second * .2f, text * floatArrayOf(.46f, .58f, .34f)[index % 3], second * .6f)
+        bone(left + text, top, 18.dp.toPx(), 18.dp.toPx())
+        val marks = intArrayOf(44, 44, 18, 18, 18)
+        val gap = (wide - marks.sum().dp.toPx()) / (marks.size - 1)
+        var x = left
+        for (width in marks) { bone(x, size.height - 28.dp.toPx(), width.dp.toPx(), 14.dp.toPx()); x += width.dp.toPx() + gap }
+        drawRect(rail, Offset(0f, size.height - 1f), Size(size.width, 1f))
+    })
 }
 
 // The discussion page still arranges its own line of facts.

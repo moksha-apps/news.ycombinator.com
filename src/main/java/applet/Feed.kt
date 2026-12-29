@@ -27,8 +27,9 @@ import androidx.compose.ui.unit.*
 import java.util.Date
 import kotlin.math.abs
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 // The six main lists, and the one list every other page of rows uses.
@@ -58,7 +59,7 @@ internal fun Feed(reader: Reader, modifier: Modifier) {
     HorizontalPager(pager, modifier, beyondViewportPageCount = 1, key = { main[it].path }) { index ->
         val path = main[index].path
         val near by remember(index) { derivedStateOf { abs(pager.currentPage + pager.currentPageOffsetFraction - index) < 1f } }
-        val ready = near || prepared(reader, pager, index, near)
+        val ready = prepared(reader, pager, index, near) || near
         if (path == reader.path && reader.siteNotice != null) Interruption(reader)
         else if (ready) Beside({ path != reader.path }, { pager.isScrollInProgress }) { Listing(reader, 0.dp, path, near) { pager.isScrollInProgress } }
         else Spacer(Modifier.fillMaxSize())
@@ -67,22 +68,26 @@ internal fun Feed(reader: Reader, modifier: Modifier) {
 
 /**
  * Laying out a whole list takes longer than a frame, so the lists on both sides are laid out one after the other while
- * nothing moves. One that was never read has nothing to lay out. Once there, a list stays while it is beside.
+ * nothing moves, sideways or up and down. One that was never read has nothing to lay out. Once there, a list stays
+ * while it is beside, also after a swipe that turned back.
  */
 @Composable
 private fun prepared(reader: Reader, pager: PagerState, index: Int, near: Boolean): Boolean {
     var done by remember { mutableStateOf(near) }
     LaunchedEffect(near) {
         if (near) done = true
-        if (!done) snapshotFlow { !pager.isScrollInProgress && reader.rows != null && reader.peek(main[index].path) != null }.collectLatest {
-            if (it) { delay(if (index < pager.currentPage) 300 else 600); done = true }
+        val rests = snapshotFlow { !pager.isScrollInProgress && !reader.scroll.isScrollInProgress && reader.rows != null && reader.keeps(main[index].path) }
+        while (!done) {
+            rests.first { it }
+            // It has to stay so for a moment.
+            done = withTimeoutOrNull(if (index < pager.currentPage) 300 else 600) { rests.first { !it } } == null
         }
     }
     return done
 }
 
-/** The rows a list showed last, and for whom. */
-private class Drawn(var rows: List<JSONObject>? = null, var owner: String = "")
+/** The rows a list showed last, for whom, and what was proven about them then. */
+private class Drawn(var rows: List<JSONObject>? = null, var owner: String = "", var proof: Any? = null)
 
 /**
  * A list that a swipe brings into view only shows what is there. Until it is the one in front it takes no taps and has
@@ -140,12 +145,15 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: 
         val scroll = if (front) reader.scroll else reader.placeIn(path)
         val drawn = remember { Drawn() }
         // New copies of the same rows would all be drawn again in the middle of a swipe. They wait until it ends, unless
-        // someone else is reading now.
-        val rows by remember(reader) { derivedStateOf {
-            if (moving() && drawn.rows != null && drawn.owner == reader.listsOf()) drawn.rows
-            else if (path == reader.path) reader.rows?.let(reader::displayedRows) else reader.peek(path)
+        // the account or its proof changes, whatever the finger does. A list that comes into view is asked again whether
+        // it is still recent enough, because time alone draws nothing again.
+        val rows by remember(reader, near) { derivedStateOf {
+            val ahead = path == reader.path
+            if (moving() && drawn.rows != null && drawn.owner == reader.listsOf() && drawn.proof == reader.standing)
+                drawn.rows.takeIf { ahead || reader.keeps(path) }
+            else if (ahead) reader.rows?.let(reader::displayedRows) else reader.peek(path)
         } }
-        SideEffect { drawn.rows = rows; drawn.owner = reader.listsOf() }
+        SideEffect { drawn.rows = rows; drawn.owner = reader.listsOf(); drawn.proof = reader.standing }
         val waiting = rows == null
         // A list follows the row at its top by key. At the very top, new stories should show instead.
         val first = rows?.firstOrNull()?.text("id")
@@ -156,6 +164,7 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: 
         }
         val stale = front && waiting && reader.previousResults.isNotEmpty()
         val arrived = arrival(waiting && !stale)
+        val room = roomFor(waiting && !stale, rows?.size ?: 0, scroll)
         val grows = front && !reader.searching && reader.route !in listOf("/item", "/hidden", "/upvoted")
         if (front && path == "/leaders") rows?.let { TopPoints(reader, it) }
         if (grows) LaunchedEffect(scroll) {
@@ -166,6 +175,8 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: 
                     (seen.visibleItemsInfo.lastOrNull()?.index ?: 0) >= seen.totalItemsCount - 6
             }.collect { if (it) reader.extend() }
         }
+        // Rows that are still fading in are not there to be tapped.
+        val faint = remember(arrived) { { arrived.value < .5f } }
         Box(Modifier.weight(1f).fillMaxWidth().background(page)) {
             Pull(front && reader.refreshing, Modifier.fillMaxSize(), { reader.refresh() }) {
                 LazyColumn(Modifier.fillMaxSize().still(inert = faint), if (waiting) rememberLazyListState() else scroll,
@@ -175,8 +186,6 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: 
                             ListTop(path, reader)
                             Notice(reader.signedOut, if (reader.lapsed) "Hacker News signed you out." else "Reading without an account.",
                                 if (reader.lapsed) "Lock" else "Me") {
-        // Rows that are still fading in are not there to be tapped.
-        val faint = remember(arrived) { { arrived.value < .5f } }
                                 Action("Sign in", tone = Tone.PLAIN) { reader.signIn() }
                             }
                         }
@@ -185,7 +194,7 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: 
                         val list = rows
                         // Out of sight there is nothing to animate.
                         if (list == null) { if (near) item(key = "loading") { Loading { repeat(9) { StoryBones(it) } } } }
-                        else items(list, key = { it.getString("id") }, contentType = { it.has("parts") }) { Placed(it, reader, arrived) }
+                        else items(list.take(room), key = { it.getString("id") }, contentType = { it.has("parts") }) { Placed(it, reader, arrived) }
                         return@LazyColumn
                     }
                     if (reader.searching && reader.typing) item(key = "suggestions") { Suggestions(reader) }
@@ -203,7 +212,8 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: 
                         // Under a story's head it takes what the head leaves, on its own page the whole of it.
                         Middle(if (reader.detail == null || reader.threadStory == null || reader.onBoard) .72f else .46f) { Nothing(reader) }
                     }
-                    else items(list, key = { it.getString("id") }, contentType = { it.has("parts") }) { Placed(it, reader, arrived) }
+                    else items(list.take(room), key = { it.getString("id") }, contentType = { it.has("parts") }) { Placed(it, reader, arrived) }
+                    if (list != null && room < list.size) return@LazyColumn
                     if (reader.searching && list != null) item(key = "pages") { if (list.isNotEmpty()) MoreResults(reader) }
                     if (reader.route == "/item") item(key = "rest") { ThreadFooter(reader) }
                     if (reader.more.isNotEmpty() && !grows) item(key = "more") {
@@ -217,6 +227,25 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: 
         }
     }
 }
+
+/**
+ * How many rows of a list that just arrived are laid out by now. A screen full of new rows takes far longer than one
+ * frame, and until it is done nothing else on the screen moves. So a few come with each frame, from the top, while they
+ * fade in. A list that opens further down needs all of them to find its place.
+ */
+@Composable
+private fun roomFor(waiting: Boolean, size: Int, scroll: LazyListState): Int {
+    var room by remember { mutableIntStateOf(if (waiting && scroll.firstVisibleItemIndex == 0) FIRST_ROWS else Int.MAX_VALUE) }
+    LaunchedEffect(waiting) {
+        if (waiting) return@LaunchedEffect
+        while (room < SCREEN_ROWS) { withFrameNanos { }; room += 2 }
+        room = Int.MAX_VALUE
+    }
+    return minOf(room, size)
+}
+private const val FIRST_ROWS = 3
+/** More rows than fit on a phone. */
+private const val SCREEN_ROWS = 14
 
 /** A message that has the page to itself sits in the middle of it. */
 @Composable
