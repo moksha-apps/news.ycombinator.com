@@ -176,13 +176,15 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: 
             else roomFor(reader.route == "/item" && !reader.onBoard, waiting && !stale, rows?.size ?: 0, scroll, 1, 1, reader.lands)
         val grows = front && if (tabbed) true else !reader.searching && reader.route !in listOf("/item", "/hidden", "/upvoted")
         if (front && path == "/leaders") rows?.let { TopPoints(reader, it) }
+        // The next page is asked for while a few rows are still below the screen. The rows themselves say which are the
+        // last ones, for what else stands in the list differs from one to the next and as it is laid out.
+        val last by rememberUpdatedState(remember(rows, room) {
+            rows?.takeIf { room >= it.size }?.takeLast(5)?.mapTo(HashSet<Any>()) { it.text("id") }.orEmpty()
+        })
         if (grows) LaunchedEffect(scroll) {
-            // The next page is asked for while a few rows are still below the screen.
             snapshotFlow {
-                val seen = scroll.layoutInfo
-                // While the list is still being laid out its end is not the end. Its first line and its last are not rows.
-                !(tabbed && reader.covered) && reader.mayExtend && seen.totalItemsCount >= (rows?.size ?: 0) + 2 && scroll.firstVisibleItemIndex > 0 &&
-                    (seen.visibleItemsInfo.lastOrNull()?.index ?: 0) >= seen.totalItemsCount - 6
+                !(tabbed && reader.covered) && reader.mayExtend && scroll.firstVisibleItemIndex > 0 &&
+                    scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.key.let { last.isNotEmpty() && (it == "end" || it in last) }
             }.collect { if (it) reader.extend() }
         }
         // Rows that are still fading in are not there to be tapped.
