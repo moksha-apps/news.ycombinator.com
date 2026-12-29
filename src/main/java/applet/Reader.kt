@@ -827,13 +827,16 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         if (formShown) foreground.launch { if (people.formClean() == true && !inWebsite) formShown = false }
                         observeAccount(foreground)
                         val elsewhere = strayed
+                        val bare = nameless
                         strayed = false
+                        nameless = false
                         mended = false
                         if (path == "@post") posting.returned()
                         if (path.startsWith("@reply:")) { answers.returned(); read(false) }
                         else if (path == "/submit" || route in listOf("/hidden", "/upvoted")) read(false)
                         // The website left the page this screen shows. Load it again behind the rows on screen.
                         else if (elsewhere && !path.startsWith("@")) refresh()
+                        if (bare || !posting.waiting) regain(foreground, if (bare) 0 else 2500)
                     }
                 }
             }
@@ -884,6 +887,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         surface(searching && !lent)
     }
     private var strayed = false
+    /** The page opened there is one that never says who is signed in. */
+    private var nameless = false
     /** Only the page asked for last may open, whichever browser it is in. */
     private var leaving: Job? = null
     private var asked: String? = null
@@ -914,6 +919,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (path != source || inWebsite) return
         leaveForm {
             read(true)
+            if (!posting.waiting) active?.let { regain(it, 2500) }
             if (clean == true) say("Hacker News was opened again. Words you had not sent there may be gone.")
         }
     }
@@ -1023,7 +1029,46 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     fun retryAccount() {
         val scope = active ?: return
-        if (!inWebsite && accountUnavailable) observeAccount(scope)
+        if (inWebsite || !accountUnavailable) return
+        val own = loadsNothing && !posting.waiting
+        // The page may have to be replaced to find out, and then a form on it goes first.
+        if (own && formShown) return leaveForm { retryAccount() }
+        observeAccount(scope)
+        if (own) regain(scope, 2500)
+    }
+
+    /** A screen of the applet's own, which never brings the site to another page by itself. */
+    private val loadsNothing get() = path.startsWith("@") && !path.startsWith("@reply:")
+    private var regaining: Job? = null
+
+    /**
+     * The guidelines and a few other pages name nobody. When the site is left on one of them, a screen that opens no
+     * page would wait forever for the account. So if nobody is proven after [wait], and nothing is written on that page,
+     * a page that names the reader takes its place. Otherwise the screen says that it doesn't know, with a way to retry.
+     */
+    private fun regain(scope: CoroutineScope, wait: Long) {
+        regaining?.cancel()
+        regaining = scope.launch {
+            suspend fun proven(limit: Long) =
+                withTimeoutOrNull(limit) { snapshotFlow { account.isNotEmpty() || signedOut }.first { it } } == true
+            if (wait > 0 && proven(wait)) return@launch
+            actions.idle()
+            val clean = !formShown || people.formClean() == true
+            // Any other screen loads a page of its own.
+            if (!loadsNothing || inWebsite || account.isNotEmpty() || signedOut) return@launch
+            if (clean) {
+                formShown = false
+                // A late word from the page that goes away must not count for the next one.
+                revoke()
+                signedOut = false
+                val loaded = try { session.loadPath("primary", "/") }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (error: Exception) { recordFailure(error); false }
+                if (loaded && !proven(2500) && loadsNothing && !inWebsite && !verifyingAccount) observeAccount(scope)
+                if (loaded && proven(8000) || !loadsNothing || inWebsite) return@launch
+            }
+            accountUnavailable = true
+        }
     }
 
     fun close() {
@@ -1268,6 +1313,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 // A retry there can still bring the page up later, so the screen counts as left already.
                 strayed = target != null
                 if (target?.startsWith("/login") == true) signingIn = Long.MAX_VALUE
+                nameless = target?.substringBefore('?').let { it in barePages || it in staticPages }
                 if (context == "primary") formShown = true
                 shown = session.showWebsite(context, target?.let(::signIn) ?: sheet("", detail))
                 if (!shown) signingIn = 0
