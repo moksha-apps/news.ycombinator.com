@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 // The person's own place: who they are, who answered them, their lists and their drafts.
@@ -217,6 +218,7 @@ internal fun ageOf(seconds: Long): String {
 private fun ColumnScope.Drafts(reader: Reader, body: Modifier, end: Dp) {
     val context = LocalContext.current
     val owner = if (reader.signedOut && reader.account.isEmpty()) GUEST_AUTHOR else reader.account
+    val account = reader.account
     val index = remember(owner) { DraftIndex(context, reader.actions.draftKey(owner, "index")) }
     var names by remember(owner) { mutableStateOf(if (owner.isEmpty()) emptyList() else index.entries().sortedDescending()) }
     Bar("Drafts", detail = if (names.isEmpty()) "" else "Kept on this phone", back = { reader.back() })
@@ -248,15 +250,22 @@ private fun ColumnScope.Drafts(reader: Reader, body: Modifier, end: Dp) {
                     }
                     if (draft.words) IconAction("Delete", "Delete this draft", muted, enabled = draft.ready && !draft.conflict) {
                         val before = draft.value
-                        draft.discard()
-                        reader.tidy(draft, index, name)
-                        reader.say("Draft deleted", "Undo") {
-                            // Words written since then are not swept away.
-                            if (draft.words) reader.say("You have started a new one, so the old one stays deleted.")
-                            else {
-                                draft.restore(before)
-                                index.update(name, true)
-                                names = (names + name).distinct().sortedDescending()
+                        fun back() {
+                            index.update(name, true)
+                            names = (names + name).distinct().sortedDescending()
+                        }
+                        reader.foreground()?.launch {
+                            val done = draft.discarded()
+                            val same = reader.account == account
+                            if (!done) {
+                                back()
+                                return@launch if (same) reader.say("Couldn’t delete it. This phone didn’t store the change.") else Unit
+                            }
+                            reader.tidy(draft, index, name)
+                            if (same) reader.say("Draft deleted", "Undo") {
+                                // Words written since then are not swept away.
+                                if (draft.words) reader.say("You have started a new one, so the old one stays deleted.")
+                                else { draft.restore(before); back() }
                             }
                         }
                     }

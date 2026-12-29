@@ -45,11 +45,11 @@ internal fun ColumnScope.SubmitPage(reader: Reader, end: Dp) {
             else -> WritingBones(true)
         }
     }
-    Writing(reader, owner, "post") { editor, forget, tidy -> PostForm(reader, editor, guest, owner, end, forget, tidy) }
+    Writing(reader, owner, "post") { editor, tidy -> PostForm(reader, editor, guest, owner, end, tidy) }
 }
 
 @Composable
-private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, owner: String, end: Dp, forget: () -> Unit, tidy: () -> Unit) {
+private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, owner: String, end: Dp, tidy: () -> Unit) {
     val posting = reader.posting
     val title = editor.value.text("title")
     val url = editor.value.text("url")
@@ -63,7 +63,7 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
         if (guest) reader.needs = "submit" else posting.submit(editor, anyway, context::copyPrivately, tidy)
     }
     LaunchedEffect(editor, posting.stage, editor.sent != null) { if (!guest) posting.resume(editor, context::copyPrivately, tidy) }
-    KeepDraft(reader, listOf(title, url, text).any { it.isNotBlank() } && !posting.busy, "Keep this for later?", "It goes in You › Drafts.", forget)
+    KeepDraft(reader, editor, listOf(title, url, text).any { it.isNotBlank() } && !posting.busy, "Keep this for later?", "It goes in You › Drafts.", tidy)
     Bar("Submit", back = { reader.back() }, close = true) {
         Action(when (posting.stage) {
             Posting.Stage.CHECKING, Posting.Stage.LOOKING -> "Checking…"

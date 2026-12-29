@@ -215,7 +215,7 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
             else -> WritingBones(false)
         }
     }
-    Writing(reader, owner, "reply:$parent") { editor, forget, tidy ->
+    Writing(reader, owner, "reply:$parent") { editor, tidy ->
         val answers = reader.answers
         val text = editor.value.text("text")
         val sent = editor.sent
@@ -223,7 +223,7 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         val unknown = editor.unknown
         LaunchedEffect(sent?.text("id"), answers.handing) { if (sent != null && !answers.handing) answers.look(editor, parent, tidy) }
         LaunchedEffect(comment != null) { if (comment != null) editor.address(comment.text("author")) }
-        KeepDraft(reader, text.isNotBlank(), "Keep this reply?", "You can finish it later from You › Drafts.", forget)
+        KeepDraft(reader, editor, text.isNotBlank(), "Keep this reply?", "You can finish it later from You › Drafts.", tidy)
         val current = rememberTyped(text)
         fun type(next: TextFieldValue) {
             val limited = limitPaste(current.value, next)
@@ -335,12 +335,12 @@ private fun TextLooks(text: String?, reader: Reader, close: () -> Unit) = Sheet(
  */
 @Composable
 internal fun ColumnScope.Writing(reader: Reader, owner: String, target: String,
-                                 page: @Composable ColumnScope.(Draft, () -> Unit, () -> Unit) -> Unit) =
+                                 page: @Composable ColumnScope.(Draft, () -> Unit) -> Unit) =
     key(owner, target) { Loaded(reader, owner, target, page) }
 
 @Composable
 private fun ColumnScope.Loaded(reader: Reader, owner: String, target: String,
-                               page: @Composable ColumnScope.(Draft, () -> Unit, () -> Unit) -> Unit) {
+                               page: @Composable ColumnScope.(Draft, () -> Unit) -> Unit) {
     val context = LocalContext.current
     val address = reader.actions.draftKey(owner, target)
     val editor = remember(address) { reader.draft(address) }
@@ -373,7 +373,7 @@ private fun ColumnScope.Loaded(reader: Reader, owner: String, target: String,
         return
     }
     fun tidy() = reader.tidy(editor, index, target)
-    page(editor, { editor.discard(); tidy() }, ::tidy)
+    page(editor, ::tidy)
     if (editor.failure.isNotEmpty()) Note(editor.failure, symbol = "Warning") {
         Action("Try again", tone = Tone.PLAIN, small = true) { editor.save() }
     }
@@ -389,13 +389,27 @@ internal fun Reader.tidy(editor: Draft, index: DraftIndex, target: String) {
 
 /** Closing the page with words on it asks what should become of them. They are kept unless the answer is no. */
 @Composable
-internal fun KeepDraft(reader: Reader, written: Boolean, title: String, text: String, forget: () -> Unit) {
+internal fun KeepDraft(reader: Reader, editor: Draft, written: Boolean, title: String, text: String, tidy: () -> Unit) {
     SideEffect {
-        // A form left open on the site has its say first. The page and its question stay until then.
-        fun leave(then: () -> Unit = {}) = reader.leaveForm { reader.unsaved = null; reader.back(); then() }
+        val owner = reader.account
+        val here = reader.path
+        fun current() = reader.account == owner && reader.path == here
+        fun leave() { reader.unsaved = null; reader.back() }
+        // The page stays until the phone has stored what was chosen, and a form left open on the site has its say too.
         reader.unsaved = if (!written) null else Question(title, text, "Keep draft", "", other = "Throw away", loses = true,
-            owner = reader.account,
-            otherwise = { forget(); leave() }) { leave { reader.say("Draft kept", "View") { reader.open("@drafts") } } }
+            owner = owner,
+            otherwise = { reader.leaveForm { reader.foreground()?.launch {
+                if (!current()) return@launch
+                val done = editor.discarded()
+                tidy()
+                if (!current()) return@launch
+                if (done) leave() else reader.say("Couldn’t throw it away. This phone didn’t store the change.")
+            } } }) { reader.foreground()?.launch {
+                val done = editor.confirmed()
+                if (!current()) return@launch
+                if (!done) reader.say("Couldn’t keep the draft. Copy it before you leave.")
+                else reader.leaveForm { leave(); reader.say("Draft kept", "View") { reader.open("@drafts") } }
+            } }
     }
     DisposableEffect(Unit) { onDispose { reader.unsaved = null } }
 }
