@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.*
@@ -35,16 +36,35 @@ import kotlinx.coroutines.launch
 /** Placeholders belong in the app's first frame, and stay until its first content replaces them. */
 internal var startingUp = true
 
-/** Placeholders fade in after a moment, so a fast answer never flashes them, then breathe slowly. */
+/**
+ * Placeholders fade in after a moment, so a fast answer never flashes them, then breathe slowly. Until then they are not
+ * even laid out, unless they have to keep their place from the start, [now].
+ */
 @Composable
-fun Loading(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun Loading(modifier: Modifier = Modifier, now: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val shown = remember { Animatable(if (startingUp) 1f else 0f) }
-    LaunchedEffect(Unit) { delay(120); shown.animateTo(1f, Motion.quick()) }
-    val pulse = rememberInfiniteTransition(label = "loading")
-        .animateFloat(1f, .5f, Motion.breathe(), label = "loading")
+    var there by remember { mutableStateOf(now || startingUp) }
+    val pulse = remember { mutableFloatStateOf(1f) }
+    LaunchedEffect(Unit) {
+        delay(120)
+        there = true
+        shown.animateTo(1f, Motion.quick())
+        // A slow breath needs few steps. Asking for every frame would keep the whole screen drawing.
+        if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) return@LaunchedEffect
+        var time = 0
+        while (true) {
+            delay(BREATH_STEP.toLong())
+            time = (time + BREATH_STEP) % Motion.BREATH
+            pulse.floatValue = .75f + .25f * kotlin.math.cos(time * 2 * Math.PI / Motion.BREATH).toFloat()
+        }
+    }
     Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading" }
-        .graphicsLayer { alpha = shown.value * pulse.value }, content = content)
+        .graphicsLayer {
+            alpha = shown.value * pulse.floatValue
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        }) { if (there) content() }
 }
+private const val BREATH_STEP = 40
 
 /** A dimmed bar as tall as one line of text of [size], so content replaces it without moving anything. */
 @Composable
@@ -72,9 +92,13 @@ fun Working(active: Boolean, modifier: Modifier = Modifier, rail: Boolean = true
         if (active || shown.value > 0f) {
             val x = rememberInfiniteTransition(label = "working")
                 .animateFloat(-.4f, 1f, Motion.loop(), label = "working")
-            Spacer(Modifier.fillMaxSize().clipToBounds().semantics { if (active) contentDescription = "Refreshing" }.drawBehind {
-                drawRect(color, Offset(size.width * x.value, 0f), Size(size.width * .4f, size.height), alpha = shown.value)
-            })
+            Box(Modifier.fillMaxSize().clipToBounds().semantics { if (active) contentDescription = "Refreshing" }) {
+                // Drawn once, then only moved.
+                Spacer(Modifier.fillMaxSize().graphicsLayer {
+                    translationX = size.width * x.value
+                    alpha = shown.value
+                }.drawBehind { drawRect(color, size = Size(size.width * .4f, size.height)) })
+            }
         }
     }
 }

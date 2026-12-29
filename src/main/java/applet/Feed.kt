@@ -253,7 +253,7 @@ private fun Past(content: @Composable () -> Unit) =
 @Composable
 private fun ListEnd(reader: Reader) {
     if (reader.more.isNotEmpty() || reader.extending) {
-        if (reader.failure.isEmpty()) Loading { StoryBones(0); StoryBones(1) }
+        if (reader.failure.isEmpty()) Loading(now = true) { StoryBones(0); StoryBones(1) }
         return
     }
     val index = main.indexOfFirst { it.path == reader.path }

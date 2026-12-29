@@ -116,7 +116,8 @@ internal object Motion {
     fun <T> settle(): SpringSpec<T> = spring(Spring.DampingRatioNoBouncy, 520f)
     /** The small lift when a vote or save lands. */
     fun <T> pop(): SpringSpec<T> = spring(.5f, 900f)
-    fun <T> breathe(): InfiniteRepeatableSpec<T> = infiniteRepeatable(tween(850, easing = FastOutSlowInEasing), RepeatMode.Reverse)
+    /** One slow breath of the placeholders, out and in, in milliseconds. */
+    const val BREATH = 1700
     fun <T> loop(): InfiniteRepeatableSpec<T> = infiniteRepeatable(tween(1000, easing = LinearEasing))
 }
 
