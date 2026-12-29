@@ -64,6 +64,8 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
     var failed by mutableStateOf(false)
         private set
     private var answersAt = 0L
+    /** Whose checks ran since the applet opened, for those that asked for one look each time. */
+    private var opened = ""
     /** When the person last looked at their replies, in seconds. */
     var seen by mutableLongStateOf(0L)
         private set
@@ -72,14 +74,24 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
     private fun key(owner: String, kind: String) = reader.actions.draftKey(owner, "checks:$kind")
     fun enabled(owner: String, kind: String) = revision >= 0 && store.flag(key(owner, kind))
     fun watching(owner: String) = owner.isNotBlank() && kinds.any { enabled(owner, it) }
-    /** How often to look, in minutes. Zero means once, when the applet opens. */
+    /**
+     * How often to look, in minutes. Zero means once, when the applet opens. An earlier version looked every six hours
+     * unless told otherwise and never wrote that down, so checks without a stored time go on like that.
+     */
     fun minutes(owner: String): Int {
-        val stored = if (revision < 0) 60 else store.amount(key(owner, "minutes"), 60)
-        return if (stored == 0) 0 else if (stored <= 60) 60 else 240
+        val usual = if (watching(owner)) EARLIER else HOUR
+        return store.amount(key(owner, "minutes"), usual).takeIf { it == 0 || it in HOUR..24 * HOUR } ?: usual
     }
     fun configure(owner: String, kind: String, on: Boolean) {
         if (owner != reader.account || owner.isBlank()) return
-        store.edit().putBoolean(key(owner, kind), on).apply()
+        store.edit().apply {
+            // Someone who starts now gets the time that the page shows them.
+            if (on && !watching(owner) && !store.contains(key(owner, "minutes"))) putInt(key(owner, "minutes"), HOUR)
+            putBoolean(key(owner, kind), on)
+            // What was just asked for is looked up now, not when the others are due.
+            if (on) remove(key(owner, "last"))
+        }.apply()
+        if (on) opened = ""
         revision++
         schedule(owner)
     }
@@ -135,12 +147,11 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
         if (!watching(owner)) return
         timer = reader.foreground()?.launch {
             delay(4500)
-            if (minutes(owner) == 0) return@launch lookAround(owner)
+            if (minutes(owner) == 0) return@launch if (opened != owner) lookAround(owner) else Unit
             while (isActive && owner == reader.account) {
                 val interval = minutes(owner) * 60_000L
                 val elapsed = System.currentTimeMillis() - store.moment(key(owner, "last"))
-                // What an earlier start found is gone with it, so the first look of a start always happens.
-                if (answers == null || elapsed !in 0 until interval) {
+                if (elapsed !in 0 until interval) {
                     lookAround(owner)
                     delay(interval)
                 } else delay(interval - elapsed)
@@ -161,7 +172,9 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
         try {
             val page = site.page(owner, "threads", "/threads?id=$owner").items
             check(reader.account == owner)
+            // An earlier version kept the moment of its last look under another name.
             if (seen == 0L) seen = store.moment(key(owner, "seen"))
+            if (seen == 0L) seen = store.moment(key(owner, "threadsSince"))
             // The first look sets the mark. Nothing before it counts as new.
             if (seen == 0L) {
                 seen = System.currentTimeMillis() / 1000
@@ -183,6 +196,7 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
             if (enabled(owner, "saved")) found += onSearches(owner)
             check(reader.account == owner)
             store.edit().putLong(key(owner, "last"), System.currentTimeMillis()).apply()
+            opened = owner
         } catch (stopped: CancellationException) { throw stopped }
         catch (_: Exception) { }
         if (reader.account == owner) notices = (found + notices).distinctBy { it.name }.take(30)
@@ -247,5 +261,9 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
         job.start()
     }
 
-    companion object { val kinds = listOf("threads", "submitted", "saved") }
+    companion object {
+        val kinds = listOf("threads", "submitted", "saved")
+        private const val HOUR = 60
+        private const val EARLIER = 6 * HOUR
+    }
 }

@@ -124,7 +124,7 @@ private fun ColumnScope.Settings(reader: Reader, settings: Appearance, body: Mod
 private fun startName(path: String) = if (path == "@saved") "Saved" else feeds.firstOrNull { it.path == path }?.label ?: "Top"
 private fun sizeName(size: String) = if (size == "Default") "Medium" else size
 private fun themeName(name: String) = name.removeSuffix(" theme")
-private fun often(minutes: Int) = when (minutes) { 0 -> "When I open it"; 240 -> "Every 4 hours"; else -> "Every hour" }
+private fun often(minutes: Int) = when (minutes) { 0 -> "When I open it"; 60 -> "Every hour"; else -> "Every ${minutes / 60} hours" }
 
 @Composable
 internal fun ColumnScope.ChoicePage(shown: Choice, reader: Reader, settings: Appearance, close: () -> Unit) {
@@ -222,8 +222,10 @@ private fun ColumnScope.Telling(reader: Reader, body: Modifier, end: Dp) {
                 }
                 Heading("Check")
                 val watching = checks.watching(owner)
-                for ((minutes, title) in listOf(60 to "Every hour", 240 to "Every 4 hours", 0 to "Only when I open the applet"))
-                    Entry(title, chosen = checks.minutes(owner) == minutes, enabled = watching) { checks.frequency(owner, minutes) }
+                val chosen = checks.minutes(owner)
+                // A time that an earlier version offered stays in the list while it is the one in use.
+                for (minutes in (setOf(60, 240) + chosen - 0).sorted() + 0)
+                    Entry(if (minutes == 0) "Only when I open the applet" else often(minutes), chosen = chosen == minutes, enabled = watching) { checks.frequency(owner, minutes) }
                 Label("Checking runs on this phone while the applet is open. Nothing goes to a server of ours.", 13.5f,
                     Modifier.padding(horizontal = Gutter, vertical = 14.dp), muted, height = 1.45f)
             }
