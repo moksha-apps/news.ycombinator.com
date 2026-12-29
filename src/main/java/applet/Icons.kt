@@ -3,7 +3,6 @@ package applet
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
@@ -90,13 +89,17 @@ private val shapes = mapOf(
     "Key" to "M4.5 15a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0M10.5 12.5 19 4M15 8l3 3",
 )
 
+/** The outlines read so far. A list shows the same few icons in every row. */
+private val paths = java.util.concurrent.ConcurrentHashMap<String, Path>()
+private val outline = Stroke(1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
 @Composable
 fun Symbol(name: String, color: Color, size: Int = 20, filled: Boolean = false) {
-    val path = remember(name) { PathParser().parsePathString(shapes.getValue(name)).toPath() }
+    val path = paths.getOrPut(name) { PathParser().parsePathString(shapes.getValue(name)).toPath() }
     Canvas(Modifier.size(size.dp)) {
         scale(this.size.width / 24f, Offset.Zero) {
             if (filled) drawPath(path, color)
-            drawPath(path, color, style = Stroke(1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(path, color, style = outline)
         }
     }
 }

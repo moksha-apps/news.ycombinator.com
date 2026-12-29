@@ -122,12 +122,19 @@ internal object Motion {
 
 /** A tint on touch and an outline on keyboard focus. Clip the target before making it clickable. */
 private object Press : IndicationNodeFactory {
-    override fun create(interactionSource: InteractionSource): DelegatableNode = PressNode(interactionSource)
+    override fun create(interactionSource: InteractionSource): DelegatableNode = PressNode(interactionSource, false)
     override fun equals(other: Any?) = other === this
     override fun hashCode() = 1
 }
 
-private class PressNode(private val source: InteractionSource) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
+/** The same with the corners of a control, for one that has nothing else to clip. A list has several in every row. */
+internal object RoundPress : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = PressNode(interactionSource, true)
+    override fun equals(other: Any?) = other === this
+    override fun hashCode() = 2
+}
+
+private class PressNode(private val source: InteractionSource, private val round: Boolean) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
     private val level = Animatable(0f)
     private var focused by mutableStateOf(false)
     override fun onAttach() {
@@ -148,7 +155,8 @@ private class PressNode(private val source: InteractionSource) : Modifier.Node()
     }
     override fun ContentDrawScope.draw() {
         drawContent()
-        if (level.value > 0f) drawRect(currentValueOf(palettes).ink, alpha = .08f * level.value)
+        if (level.value > 0f) drawRoundRect(currentValueOf(palettes).ink, cornerRadius = if (round) CornerRadius(3.dp.toPx()) else CornerRadius.Zero,
+            alpha = .08f * level.value)
         if (focused) {
             val width = 2.dp.toPx()
             drawRoundRect(currentValueOf(palettes).accent, Offset(width / 2, width / 2),

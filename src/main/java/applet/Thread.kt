@@ -56,7 +56,7 @@ internal fun ThreadBar(reader: Reader) {
             if (story?.isJob == true) IconAction("Share", "Share") { reader.sharing = story }
             else if (comment != null && isJobPost(comment)) {
                 val post = jobAsStory(comment)
-                val saved = post.text("id") in reader.library.ids
+                val saved = reader.library.has(post.text("id"))
                 IconAction("Share", "Share") { reader.sharing = post }
                 IconAction("Saved", if (saved) "Saved, change categories" else "Save", if (saved) accent else ink, filled = saved) { reader.keep(post) }
                 IconAction("More", "Comment options") { reader.commentMenu = comment }
@@ -193,7 +193,7 @@ fun Head(story: JSONObject, head: JSONObject?, reader: Reader) {
             Action(points.ifEmpty { "Vote" }, tone = if (vote.on) Tone.MAIN else Tone.SOFT, symbol = "Vote", small = true, sure = vote.known,
                 enabled = vote.act != null && !killed,
                 description = vote.spoken + if (points.isEmpty()) "" else ", " + plural(vote.score!!, "point")) { vote.act?.invoke() }
-            val saved = story.text("id") in reader.library.ids
+            val saved = reader.library.has(story.text("id"))
             Action(if (saved) "Saved" else "Save", tone = if (saved) Tone.MAIN else Tone.SOFT, symbol = "Saved", small = true) { reader.keep(story) }
             Action("Reply", symbol = "Reply", small = true, enabled = head != null && !closed) { reader.answer(story.text("id")) }
             IconAction("Share") { reader.sharing = story }
@@ -254,7 +254,7 @@ private fun Job(story: JSONObject, head: JSONObject, reader: Reader) {
         Spacer(Modifier.height(14.dp))
         if (story.text("articleUrl").isNotEmpty())
             Action("Open the job page", Modifier.fillMaxWidth().padding(bottom = 8.dp), Tone.MAIN, "Website") { reader.article(story) }
-        val saved = story.text("id") in reader.library.ids
+        val saved = reader.library.has(story.text("id"))
         Action(if (saved) "Saved" else "Save", Modifier.fillMaxWidth(), symbol = "Saved") { reader.keep(story) }
         Label("Job posts don’t take votes or comments.", 13.5f, Modifier.padding(top = 14.dp), muted)
     }
@@ -330,7 +330,7 @@ internal fun NothingSaid(reader: Reader) {
         head?.optJSONObject("story") == null && head?.optJSONObject("comment") == null ->
             Empty(Art.STILL, "There’s nothing here", "This item was deleted, or the link has a wrong number.") {
                 val id = reader.path.substringAfter("id=").substringBefore('&')
-                if (id in reader.library.ids) Action("Read your saved copy") { reader.open("@saved-copy/$id") }
+                if (reader.library.has(id)) Action("Read your saved copy") { reader.open("@saved-copy/$id") }
                 Action("Back to stories", tone = Tone.MAIN) { reader.tab(reader.home) }
             }
         head.optJSONObject("story")?.isJob == true -> Unit

@@ -112,6 +112,8 @@ internal class SavedIds {
     private var values by mutableStateOf(mutableStateSetOf<String>(), referentialEqualityPolicy())
     val snapshot: Set<String> get() = values.toSet()
 
+    /** Asks about one story without copying the rest. */
+    operator fun contains(id: String) = id in values
     fun replace(items: Set<String>) {
         values = mutableStateSetOf<String>().apply { addAll(items) }
     }
@@ -130,6 +132,7 @@ class Library {
         private set
     private val savedIds = SavedIds()
     val ids: Set<String> get() = savedIds.snapshot
+    fun has(id: String) = id in savedIds
     /** The rows of [ask], or null until the first of them are read. */
     var entries by mutableStateOf<List<JSONObject>?>(null)
         private set
@@ -464,11 +467,11 @@ fun JSONObject.story(): JSONObject {
     require(snapshot.text("kind") == "hn.story" && snapshot.optInt("v") == 1 && snapshot.text("itemId") == text("itemId"))
     val story = JSONObject(snapshot.toString()).put("id", getString("itemId"))
     story.remove("longNote")
+    // An earlier version kept an unknown number of comments as an empty text. That says nothing about the story.
+    if (story.text("comments").isBlank()) story.remove("comments")
     // Snapshots keep the link but not its domain.
     if (story.text("domain").isEmpty()) runCatching { java.net.URI(story.text("articleUrl")).host }.getOrNull()
         ?.let { story.put("domain", it.removePrefix("www.")) }
-    // An earlier version kept an unknown number of comments as an empty text. That says nothing about the story.
-    if (story.text("comments").isBlank()) story.remove("comments")
     return story
 }
 

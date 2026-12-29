@@ -65,11 +65,19 @@ fun Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = palettes
 /** A number that rolls up when it grows and down when it shrinks. */
 @Composable
 fun Rolling(value: Int, text: String, size: Float, color: Color, weight: FontWeight = FontWeight.Medium) {
-    AnimatedContent(value to text, transitionSpec = {
+    val first = remember { value to text }
+    val moved = remember { booleanArrayOf(false) }
+    val target = value to text
+    if (target != first) moved[0] = true
+    // Every row has a count and hardly any of them changes, so nothing is set up to move until one does.
+    if (!moved[0]) return Label(text, size, color = color, weight = weight, lines = 1)
+    val state = remember { MutableTransitionState(first) }
+    state.targetState = target
+    rememberTransition(state, "count").AnimatedContent(transitionSpec = {
         val way = if (targetState.first >= initialState.first) 1 else -1
         (slideInVertically(Motion.quick()) { it * way / 2 } + fadeIn(Motion.quick())) togetherWith
             (slideOutVertically(Motion.quickOut()) { -it * way / 2 } + fadeOut(Motion.quickOut())) using SizeTransform(false)
-    }, label = "count") { (_, words) -> Label(words, size, color = color, weight = weight, lines = 1) }
+    }) { (_, words) -> Label(words, size, color = color, weight = weight, lines = 1) }
 }
 
 // ---- Buttons --------------------------------------------------------------
@@ -112,7 +120,7 @@ fun Action(text: String, modifier: Modifier = Modifier, tone: Tone = Tone.SOFT, 
 @Composable
 fun IconAction(symbol: String, description: String = symbol, color: Color = ink, filled: Boolean = false,
                enabled: Boolean = true, action: () -> Unit) {
-    Box(Modifier.size(44.dp).clip(Corner).clickable(enabled = enabled, role = Role.Button, onClick = action)
+    Box(Modifier.size(44.dp).clickable(null, RoundPress, enabled, role = Role.Button, onClick = action)
         .semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
         Symbol(symbol, if (enabled) color else color.copy(alpha = .4f), 22, filled)
     }
@@ -132,8 +140,8 @@ fun Mark(symbol: String, text: String, description: String, modifier: Modifier =
         if (on && !was) { lift.snapTo(.72f); lift.animateTo(1f, Motion.pop()) }
         was = on
     }
-    Row(modifier.heightIn(min = 44.dp).clip(Corner)
-        .clickable(enabled = enabled, role = Role.Button, onClick = action)
+    Row(modifier.heightIn(min = 44.dp)
+        .clickable(null, RoundPress, enabled, role = Role.Button, onClick = action)
         .semantics(mergeDescendants = true) { contentDescription = description; if (on) selected = true },
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         val faint = if (enabled) color else color.copy(alpha = .45f)

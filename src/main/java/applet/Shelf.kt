@@ -115,10 +115,10 @@ internal class Shelf(private val reader: Reader) {
 
     /** The bookmark under a story. One tap saves it, and a saved one opens its categories. */
     fun keep(story: JSONObject) {
-        if (reader.preferences?.prompt == true || story.text("id") in library.ids) return choose(story)
+        if (reader.preferences?.prompt == true || library.has(story.text("id"))) return choose(story)
         act {
             library.load()
-            if (story.text("id") !in library.ids) library.save(reader.whole(story), null, "", reader.defaultFolders())
+            if (!library.has(story.text("id"))) library.save(reader.whole(story), null, "", reader.defaultFolders())
             reader.say("Saved", "Add to category") { choose(story) }
         }
     }

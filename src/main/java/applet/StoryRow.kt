@@ -35,7 +35,8 @@ fun compactAge(age: String): String {
 
 /** The number a site text starts with, as digits. */
 internal fun count(text: String) = text.substringBefore(' ').substringBefore('\u00a0').replace(",", "").toIntOrNull()?.toString() ?: ""
-internal fun grouped(number: Int): String = NumberFormat.getIntegerInstance(Locale.US).format(number)
+/** Most counts are short, and making a formatter is slow. */
+internal fun grouped(number: Int): String = if (number in 0..999) number.toString() else NumberFormat.getIntegerInstance(Locale.US).format(number)
 internal fun facts(story: JSONObject): String {
     val comments = story.text("comments").replace('\u00a0', ' ')
     return listOf(story.text("score"), comments.takeIf { it.firstOrNull()?.isDigit() == true }.orEmpty())
@@ -57,7 +58,7 @@ internal fun Story(row: JSONObject, reader: Reader, kept: SavedLook? = null) {
     }
     val glow = animateFloatAsState(if (reader.pointed == id) 1f else 0f, Motion.page(), label = "pointed")
     val marked = palettes.current.marked
-    Column(Modifier.fillMaxWidth().background(page).drawBehind { drawRect(marked, alpha = glow.value) }.held(if (kept == null) "Story options" else "Select") {
+    Column(Modifier.fillMaxWidth().background(page).drawBehind { if (glow.value > 0f) drawRect(marked, alpha = glow.value) }.held(if (kept == null) "Story options" else "Select") {
         if (kept == null) reader.storyMenu = row else kept.hold()
     }) {
         Column(Modifier.padding(start = Gutter, end = 4.dp, top = 4.dp)) {
@@ -89,7 +90,8 @@ internal fun SavedNote(text: String, modifier: Modifier = Modifier) =
 @Composable
 private fun Title(row: JSONObject, reader: Reader) {
     val rules = reader.preferences
-    val read = !reader.searching && rules != null && rules.dim && rules.seen(row.text("id"))
+    val seen by remember(row, rules) { derivedStateOf { rules != null && rules.dim && rules.seen(row.text("id")) } }
+    val read = !reader.searching && seen
     val site = row.text("domain")
     val age = row.text("age")
     // A fact is never split. A line may end after the dot between two of them.
@@ -125,11 +127,13 @@ private fun Marks(row: JSONObject, reader: Reader, kept: SavedLook?) {
                 vote.spoken + if (points == null) "" else ", $points",
                 Modifier.weight(1f), vote.on, up, score, enabled = vote.act != null, sure = vote.known) { vote.act?.invoke() }
             else Spacer(Modifier.weight(1f))
-            val fresh = reader.preferences?.newCount(row) ?: 0
+            val rules = reader.preferences
+            val fresh by remember(row, rules) { derivedStateOf { rules?.newCount(row) ?: 0 } }
             val total = count(comments).toIntOrNull() ?: 0
             Discussion(total.takeIf { comments.isNotBlank() }, fresh, Modifier.weight(1.2f)) { reader.item(id) }
         }
-        val saved = kept != null || id in reader.library.ids
+        // Saving another story leaves this row as it is.
+        val saved = kept != null || remember(id, reader) { derivedStateOf { reader.library.has(id) } }.value
         Mark("Saved", "", if (saved) "Saved, change categories" else "Save",
             Modifier.weight(.8f).held("Choose categories") { kept?.choose?.invoke() ?: reader.save(row) }, saved) { kept?.choose?.invoke() ?: reader.keep(row) }
         Mark("Share", "", "Share", Modifier.weight(.8f)) { reader.sharing = row }
@@ -139,7 +143,7 @@ private fun Marks(row: JSONObject, reader: Reader, kept: SavedLook?) {
 
 @Composable
 private fun Discussion(total: Int?, fresh: Int, modifier: Modifier, open: () -> Unit) {
-    Row(modifier.heightIn(min = 44.dp).clip(Corner).clickable(role = Role.Button, onClick = open)
+    Row(modifier.heightIn(min = 44.dp).clickable(null, RoundPress, role = Role.Button, onClick = open)
         .clearAndSetSemantics {
             contentDescription = (if (total == null) "Comments" else plural(total, "comment")) + if (fresh > 0) ", $fresh new" else ""
             role = Role.Button

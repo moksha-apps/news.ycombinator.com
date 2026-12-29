@@ -165,7 +165,7 @@ internal class SiteLists(private val reader: Reader, private val store: SharedPr
                             ensureActive()
                             check(reader.account == owner)
                             val id = story.text("id")
-                            if (id in library.ids) { here++; if (left.remove(id)) keepLeft() }
+                            if (library.has(id)) { here++; if (left.remove(id)) keepLeft() }
                             else try {
                                 val into = folder?.takeIf { it.all { id -> library.folders.any { known -> known.text("id") == id } } } ?: arrivals(destination(owner, source)).also { folder = it }
                                 library.save(story, null, "", into, refreshAfter = false)

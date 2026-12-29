@@ -66,7 +66,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         private val plain by lazy { raw.map(::publicRow) }
         val shown get() = if (by != null && by == proof) raw else plain
         /** The same rows, as an earlier part of a list that grew. */
-        fun earlier() = Read(raw.map { JSONObject(it.toString()).put("earlier", true) }, by, from)
+        fun earlier() = Read(raw.map { JSONObject().apply { for (key in it.keys()) put(key, it.get(key)) }.put("earlier", true) }, by, from)
         fun without(ids: Set<String>) = Read(raw.filter { it.text("id") !in ids }, by, from)
         /** The document these rows were read in. Empty when they do not say. */
         val page get() = pageOf(from.firstOrNull().orEmpty())
@@ -270,7 +270,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     var surface: suspend (Boolean) -> Unit = {}
     /** Puts search, or the main layer, in front at once. */
     var raise: (Boolean) -> Unit = {}
-    val searching get() = path == "@search"
+    /** Every row asks this. It answers from memory, so another list does not draw the rows of this one again. */
+    val searching by derivedStateOf { path == "@search" }
     var search by mutableStateOf(Search())
     var results by mutableStateOf<JSONObject?>(null)
     var account by mutableStateOf("")
@@ -676,9 +677,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private fun restorable(key: String) = when (key.substringBefore('?')) {
         "/hidden", "/upvoted" -> "@me"
         "/submit" -> "@post"
-        else -> key
         // An earlier version had a page of its own for this text of the site.
         "/showhn.html" -> "/show"
+        else -> key
     }
 
     fun snapshot() = Bundle().apply {

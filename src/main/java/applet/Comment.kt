@@ -178,7 +178,7 @@ internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.co
         }
         if (reader.route != "/item" && row.optBoolean("canReply")) Entry("Reply", symbol = "Reply") { close(); reader.answer(id) }
     }
-    if (body.isNotEmpty()) Entry(if (id in reader.library.ids) "Saved, change categories" else "Save", symbol = "Saved") {
+    if (body.isNotEmpty()) Entry(if (reader.library.has(id)) "Saved, change categories" else "Save", symbol = "Saved") {
         close()
         reader.keep(JSONObject().put("id", id).put("submitter", author).put("publishedAt", row.optLong("publishedAt"))
             .put("title", body.take(1400)).put("comment", true))

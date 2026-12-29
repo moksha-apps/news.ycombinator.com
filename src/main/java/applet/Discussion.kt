@@ -178,7 +178,7 @@ fun PostReader(reader: Reader, settings: Appearance, end: Dp) {
         return
     }
     val id = story.text("id")
-    val saved = id in reader.library.ids
+    val saved = reader.library.has(id)
     Column(Modifier.fillMaxSize().background(card)) {
         Column(Modifier.weight(1f).verticalScroll(reader.articleScroll).padding(20.dp)) {
             // The source reads as a small uppercase eyebrow above the headline, as in print.

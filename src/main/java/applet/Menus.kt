@@ -56,7 +56,7 @@ private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMe
     if (editable) Entry("Edit title", timeToEdit(left), symbol = "Edit") { close(); reader.site("/edit?id=$id") }
     val vote = actions.voteOf(row)
     if (!local && !inThread && vote.act != null) Entry(vote.line, vote.note, symbol = "Vote") { close(); vote.act.invoke() }
-    Entry(if (id in reader.library.ids) "Saved, change categories" else "Save", symbol = "Saved") { close(); reader.keep(row) }
+    Entry(if (reader.library.has(id)) "Saved, change categories" else "Save", symbol = "Saved") { close(); reader.keep(row) }
     if (!local) {
         val favorite = actions.favoriteOf(row)
         Entry(if (favorite) "Remove from favorites" else "Favorite on Hacker News", listOf(if (inThread) "Public" else "Anyone can see your favorites", (if (favorite) Effect.UNFAVORITE else Effect.FAVORITE).note).filter { it.isNotEmpty() }.joinToString(". "), symbol = "Favorite") {
