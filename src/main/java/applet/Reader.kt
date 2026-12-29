@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.*
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.AndroidUiDispatcher
@@ -22,6 +23,9 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import org.json.JSONObject
 
 /** Words typed before anyone was verified, on a screen that is gone. Only the next proof can give them an owner. */
@@ -1722,12 +1726,24 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         item(story)
         landing = "/item?id=$story" to comment
     }
-    /** Called as comments arrive. The comment may stand in a later part of the thread. */
-    fun land() {
+    /** Called as comments arrive. The comment may stand in a later part of the thread. It is over once the list shows it. */
+    suspend fun land() {
         val (page, comment) = landing ?: return
         if (path != page) { landing = null; return }
         if (rows == null) return
-        if (revealComment(comment)) landing = null
+        if (revealComment(comment)) {
+            // New rows start this again. A finger that moves the list wants something else.
+            val list = scroll
+            val end = merge(
+                snapshotFlow { list.layoutInfo.visibleItemsInfo.any { it.key == comment } }.filter { it },
+                list.interactionSource.interactions.filter { it is DragInteraction.Start }.map { true })
+            if (withTimeoutOrNull(2000) { end.first() } == null) {
+                val index = displayedRows(rows.orEmpty()).indexOfFirst { it.text("id") == comment }
+                if (index >= 0) list.requestScrollToItem(index + rowsStart)
+                end.first()
+            }
+            if (landing?.second == comment) landing = null
+        }
         else if (parts < (detail?.optInt("parts")?.coerceIn(1, 12) ?: 1)) loadNextPart()
         else if (partsLoaded >= minOf(parts, detail?.optInt("parts")?.coerceIn(1, 12) ?: 1)) landing = null
     }

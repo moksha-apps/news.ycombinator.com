@@ -152,14 +152,15 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: 
         }
         val stale = front && waiting && reader.previousResults.isNotEmpty()
         val arrived = arrival(waiting && !stale)
-        val room = roomFor(waiting && !stale, rows?.size ?: 0, scroll)
+        val room = roomFor(!front || reader.onMainList, waiting && !stale, rows?.size ?: 0, scroll)
         val grows = front && !reader.searching && reader.route !in listOf("/item", "/hidden", "/upvoted")
         if (front && path == "/leaders") rows?.let { TopPoints(reader, it) }
         if (grows) LaunchedEffect(scroll) {
             // The next page is asked for while a few rows are still below the screen.
             snapshotFlow {
                 val seen = scroll.layoutInfo
-                scroll.firstVisibleItemIndex > 0 && reader.more.isNotEmpty() && !reader.extending &&
+                // While the list is still being laid out its end is not the end.
+                seen.totalItemsCount >= (rows?.size ?: 0) && scroll.firstVisibleItemIndex > 0 && reader.more.isNotEmpty() && !reader.extending &&
                     (seen.visibleItemsInfo.lastOrNull()?.index ?: 0) >= seen.totalItemsCount - 6
             }.collect { if (it) reader.extend() }
         }
@@ -219,11 +220,12 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: 
 /**
  * How many rows of a list that just arrived are laid out by now. A screen full of new rows takes far longer than one
  * frame, and until it is done nothing else on the screen moves. So a few come with each frame, from the top, while they
- * fade in. A list that opens further down needs all of them to find its place.
+ * fade in. Only the main lists do this. A thread can open at a comment far down, and a list that opens further down
+ * needs all of its rows to find its place.
  */
 @Composable
-private fun roomFor(waiting: Boolean, size: Int, scroll: LazyListState): Int {
-    var room by remember { mutableIntStateOf(if (waiting && scroll.firstVisibleItemIndex == 0) FIRST_ROWS else Int.MAX_VALUE) }
+private fun roomFor(staged: Boolean, waiting: Boolean, size: Int, scroll: LazyListState): Int {
+    var room by remember { mutableIntStateOf(if (staged && waiting && scroll.firstVisibleItemIndex == 0) FIRST_ROWS else Int.MAX_VALUE) }
     LaunchedEffect(waiting) {
         if (waiting) return@LaunchedEffect
         while (room < SCREEN_ROWS) { withFrameNanos { }; room += 2 }
