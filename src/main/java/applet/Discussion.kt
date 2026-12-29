@@ -56,9 +56,9 @@ internal fun nativeList(url: java.net.URI): String? {
 }
 
 /** Fixed texts of the site that the applet reads itself. They have no top bar, so they never say who is signed in. */
-internal val barePages = listOf("/newsguidelines.html", "/newsfaq.html", "/formatdoc", "/showhn.html")
+internal val barePages = listOf("/newsguidelines.html", "/newsfaq.html", "/formatdoc")
 /** Fixed texts of the site that the applet has no page for. */
-private val staticPages = listOf("/newswelcome.html", "/security.html", "/bookmarklet.html")
+private val staticPages = listOf("/newswelcome.html", "/showhn.html", "/security.html", "/bookmarklet.html")
 
 /** Opens a link from a text. On Hacker News itself only pages known to be for reading open. */
 internal fun Reader.link(value: String, title: String = "", detail: String = "") {

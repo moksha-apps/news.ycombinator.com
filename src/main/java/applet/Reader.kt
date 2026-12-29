@@ -677,6 +677,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         "/hidden", "/upvoted" -> "@me"
         "/submit" -> "@post"
         else -> key
+        // An earlier version had a page of its own for this text of the site.
+        "/showhn.html" -> "/show"
     }
 
     fun snapshot() = Bundle().apply {
@@ -715,12 +717,12 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     fun restore(state: Bundle) {
-        path = state.getString("path", "/")
+        path = restorable(state.getString("path", "/"))
         home = state.getString("home", "/")
         history.clear()
         val offsets = state.getIntArray("articles")
         state.getStringArrayList("history").orEmpty().forEachIndexed { index, route ->
-            history.add(Destination(route, offsets?.getOrNull(index) ?: -1))
+            history.add(Destination(restorable(route), offsets?.getOrNull(index) ?: -1))
         }
         resumeArticle(state.getInt("readerOffset", -1))
         pages.clear()

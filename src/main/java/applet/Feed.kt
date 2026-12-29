@@ -74,7 +74,7 @@ internal fun Feed(reader: Reader, modifier: Modifier) {
 @Composable
 private fun ListTop(path: String, reader: Reader) {
     when (path) {
-        "/show" -> Strip("Info", "Rules for Show HN") { reader.open("/showhn.html") }
+        "/show" -> Strip("Info", "Rules for Show HN") { reader.site("/showhn.html") }
         "/jobs" -> Strip("Job", "Open the monthly “Who is hiring?” thread") { reader.openHiring() }
         else -> Spacer(Modifier.height(0.dp))
     }
