@@ -16,18 +16,37 @@ internal class DraftIndex(context: Context, private val namespace: String) {
     }
 }
 
-private fun plain(words: String) = words.trim().replace(Regex("\\s+"), " ")
+private val gaps = Regex("\\s+")
 
-/** The words of formatted text, with links as they are shown and in full. The site shortens long ones. */
-private fun spellings(parts: JSONArray?): Set<String> {
-    val list = (0 until (parts?.length() ?: 0)).mapNotNull { parts?.optJSONObject(it) }
-    return setOf(plain(list.joinToString("") { it.text("text") }), plain(list.joinToString("") { it.text("href").ifEmpty { it.text("text") } }))
+/**
+ * Formatted text as one line of comparison: italics and links are marked, a new paragraph differs from a space, and
+ * [link] says how a link is written. Null when there is code in it. Its indentation matters, and how the site prints
+ * that is not recorded, so code never proves anything.
+ */
+private fun spelled(parts: JSONArray?, link: (JSONObject) -> String): String? {
+    val text = StringBuilder()
+    for (index in 0 until (parts?.length() ?: 0)) {
+        val part = parts?.optJSONObject(index) ?: return null
+        if (part.optBoolean("code") || part.optBoolean("strong")) return null
+        val words = if (part.text("href").isEmpty()) part.text("text") else "\u0003" + link(part) + "\u0003"
+        text.append(if (part.optBoolean("em")) "\u0001" + words + "\u0002" else words)
+    }
+    return text.toString().replace("\u0002\u0001", "")
+        .replace(gaps) { gap -> if (gap.value.count { it == '\n' } > 1) "\n\n" else " " }.trim()
 }
 
-/** Whether [shown] is what the site makes of [written]. It takes the stars off italics and the indent off code. */
+/** The site adds a slash to a bare host. */
+private fun slashed(link: String) = if (exactLink(link, "$link/")) "$link/" else link
+
+/**
+ * Whether [shown] is what the site makes of [written], with the same paragraphs, italics and links. Only runs of
+ * spaces may differ, which a page never shows. When this says no, the person is asked.
+ */
 internal fun publishedAs(written: String, shown: JSONArray?): Boolean {
-    val wanted = spellings(previewDraft(written)) + plain(written)
-    return spellings(shown).any { it in wanted }
+    val draft = previewDraft(written)
+    // The site shortens a long link in the text and keeps all of it in its address.
+    val wanted = listOf(spelled(draft) { it.text("href") }, spelled(draft) { slashed(it.text("href")) })
+    return listOf(spelled(shown) { it.text("text") }, spelled(shown) { it.text("href") }).any { it != null && it in wanted }
 }
 
 /** The one complete reply by [owner] with these words that was not there [before]. */

@@ -192,16 +192,17 @@ class Draft(private val address: String) {
 
     /**
      * Closes the attempt [id] in one write. When it is [gone] to the site its words leave with it, but only if nobody
-     * touched them since. Returns whether that is stored. If it is not, the attempt is open again.
+     * touched them since. Returns whether this very attempt was open and that is stored. If it is not, it is open again.
      */
     internal suspend fun settle(id: String, gone: Boolean): Boolean {
         val before = value
-        val open = sent?.takeIf { it.text("id") == id }
+        // No attempt here has that name, so nothing was closed.
+        val open = sent?.takeIf { it.text("id") == id } ?: return false
         drop(id, gone)
         val after = value.toString()
         finishWrite()
         if (!pending) return true
-        if (open != null && sent == null) {
+        if (sent == null) {
             value = if (value.toString() == after) before
             else canonical(JSONObject(value.toString()).put("sent", open.touched()).put("reviewed", true))
             edits++
