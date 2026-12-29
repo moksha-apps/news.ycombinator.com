@@ -4,12 +4,22 @@ import { head } from "../adapter/item.ts";
 import { profile } from "../adapter/user.ts";
 import { ORIGIN, validItemId, validUserName } from "../model.ts";
 import { formClean } from "./forms.ts";
+import { documentId } from "./hn.ts";
 
 async function pageOf(path: string, signal: AbortSignal) {
   const response = await fetch(new URL(path, ORIGIN), { signal, mode: "same-origin", redirect: "error", cache: "no-store" });
   if (!response.ok) throw Error("Page unavailable");
   return new DOMParser().parseFromString(await response.text(), "text/html");
 }
+
+/** Waits a moment for a page that is still coming in. */
+const whole = (signal: AbortSignal) => new Promise<void>(done => {
+  if (document.readyState === "complete") return done();
+  const end = () => { clearTimeout(timer); removeEventListener("load", end); signal.removeEventListener("abort", end); done(); };
+  const timer = setTimeout(end, 1500);
+  addEventListener("load", end);
+  signal.addEventListener("abort", end);
+});
 
 /** The submit pages name nobody. Then the page that is fetched has to prove the account by itself. */
 export const mayBe = (owner: string) => [null, owner].includes(account(document));
@@ -24,15 +34,18 @@ const publicOf = <T extends object>(row: T | null) =>
  * Reads about one person beside the page that is open: `["profile", name, visit]` is the
  * signed-in account's own profile, `["latest", name, visit]` anybody's newest comment and
  * `["item", id, visit, owner]` one story with its text or one comment, read as `owner`.
- * `["points", name, visit]` is what anybody's profile says about their karma, and nothing else of it.
- * `["form", "", visit]` fetches nothing. It says whether the open page holds words that leaving would lose.
+ * `["points", name, visit]` is what anybody's profile says about their karma. Nothing else on it is read.
+ * `["form", "", visit]` fetches nothing. It says whether the open page holds words that leaving would lose, and which
+ * document that is about.
  */
 export const loadPerson: FeedLoad = async (key, signal, feed) => {
   const [part, name, , owner] = JSON.parse(key);
   if (part === "form") {
+    await whole(signal);
     const clean = formClean(document);
+    if (signal.aborted) return;
     if (clean === null) throw Error("Page unavailable");
-    feed.publish([{ key: "form", value: { clean } }], { complete: true });
+    feed.publish([{ key: "form", value: { clean, page: documentId(document) } }], { complete: true });
     return;
   }
   if (!(part === "item" ? validItemId(name) : validUserName(name)) || location.origin !== ORIGIN) throw Error("Reopen Hacker News");

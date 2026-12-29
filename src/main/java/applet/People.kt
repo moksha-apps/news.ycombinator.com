@@ -69,8 +69,13 @@ internal class People(private val reader: Reader) {
     /** One item with its words, from a page that shows it was read as [owner]. Null when that failed. */
     internal suspend fun item(owner: String, id: String): JSONObject? = quietly(8000) { ask("item", id, owner).singleOrNull() }
 
-    /** Whether the open page can be left without losing words typed there. Null when it does not say, which is no yes. */
-    internal suspend fun formClean(): Boolean? = quietly(2000) { ask("form", "").single().getBoolean("clean") }
+    /** One document of the site, and whether it can be left without losing words typed there. */
+    internal data class OpenPage(val page: String, val clean: Boolean)
+
+    /** What the open page says about the words on it. Null when it does not say, which is no yes. */
+    internal suspend fun openPage(): OpenPage? = quietly(3500) {
+        ask("form", "").single().let { OpenPage(it.text("page").also { page -> check(page.isNotEmpty()) }, it.getBoolean("clean")) }
+    }
 
     private suspend fun <T> quietly(wait: Long, read: suspend () -> T): T? = withTimeoutOrNull(wait) {
         try { read() }

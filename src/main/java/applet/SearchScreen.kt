@@ -63,11 +63,11 @@ internal fun SearchTop(reader: Reader) {
     var words by reader::words
     var sheet by reader.desk::page
     val focus = LocalFocusManager.current
-    val field = remember { FocusRequester() }
+    val field = remember { Caret() }
     val asked = remember { reader.focusSearch }
-    LaunchedEffect(reader.focusSearch) { if (reader.focusSearch != asked) field.requestFocus() }
+    LaunchedEffect(reader.focusSearch) { if (reader.focusSearch != asked) field.take() }
     // The field had the keyboard before the phone was turned, or before the account was checked again.
-    LaunchedEffect(Unit) { if (reader.typing) runCatching { field.requestFocus() } }
+    LaunchedEffect(Unit) { if (reader.typing) field.take() }
     LaunchedEffect(request.query, reader.typing) {
         if (!reader.typing) { words = request.query; focus.clearFocus() }
     }
@@ -91,7 +91,7 @@ internal fun SearchTop(reader: Reader) {
             val more = !home && !reader.typing && (reader.results != null || reader.failure.isNotEmpty())
             Input(words, "Stories, comments, people", Modifier.weight(1f)
                 .padding(start = if (home) Gutter else 4.dp, end = if (more) 0.dp else Gutter)
-                .focusRequester(field).onFocusChanged { if (it.isFocused) reader.typing = true }, "Search",
+                .caret(field).onFocusChanged { if (it.isFocused) reader.typing = true }, "Search",
                 submit = { reader.submit(reader.search.copy(query = words), history) }, clear = { reader.clearSearch() }) { words = fitting(words, it, 200) }
             AnimatedVisibility(more, enter = expandHorizontally(Motion.quick()) + fadeIn(Motion.quick()),
                 exit = shrinkHorizontally(Motion.quick()) + fadeOut(Motion.quickOut())) { IconAction("More", "This search") { sheet = "This search" } }

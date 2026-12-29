@@ -7,8 +7,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
@@ -75,8 +73,8 @@ internal fun ThreadBar(reader: Reader) {
 @Composable
 private fun Finder(reader: Reader) {
     val filter = reader.threadFilter
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val caret = remember { Caret() }
+    LaunchedEffect(Unit) { caret.take() }
     val asking = filter.term.isNotBlank()
     if (asking) LaunchedEffect(reader.partsLoaded, reader.parts) { reader.loadNextPart() }
     val matches by remember(reader) { derivedStateOf {
@@ -94,7 +92,7 @@ private fun Finder(reader: Reader) {
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 4.dp, end = Gutter), verticalAlignment = Alignment.CenterVertically) {
             IconAction("Back", "Close search") { filter.closeSearch(); reader.pointed = "" }
-            Input(filter.term, "Search this thread", Modifier.weight(1f).padding(start = 4.dp).focusRequester(focus), "Search",
+            Input(filter.term, "Search this thread", Modifier.weight(1f).padding(start = 4.dp).caret(caret), "Search",
                 submit = { step(1) }) { filter.term = fitting(filter.term, it, 150) }
         }
         Divider()

@@ -18,6 +18,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -260,15 +262,34 @@ internal data class Rect2(val x: Float, val width: Float)
 
 // ---- Fields ---------------------------------------------------------------
 
+/**
+ * A field that takes the keyboard by itself when its page opens. A request made before the field is on the page does
+ * nothing, and the control that was tapped can take the focus along when it leaves. So it is asked again until the field
+ * has kept it for a moment, and letters typed at once arrive.
+ */
+internal class Caret {
+    val requester = FocusRequester()
+    var on = false
+    fun ask() { runCatching { requester.requestFocus() } }
+    suspend fun take() {
+        var kept = 0
+        repeat(90) {
+            if (on) { if (++kept > 12) return } else { kept = 0; ask() }
+            withFrameNanos { }
+        }
+    }
+}
+internal fun Modifier.caret(caret: Caret) = focusRequester(caret.requester).onFocusChanged { caret.on = it.isFocused }
+
 /** One line of text entry. A [label] above makes it a form field. A [symbol] makes it a search box. */
 @Composable
-fun Input(value: String, hint: String, modifier: Modifier = Modifier, symbol: String? = null, error: Boolean = false,
+fun Input(value: String, hint: String, modifier: Modifier = Modifier, symbol: String? = null, error: Boolean = false, enabled: Boolean = true,
           submit: (() -> Unit)? = null, keyboard: KeyboardOptions? = null, clear: (() -> Unit)? = null, change: (String) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val rim by animateColorAsState(if (error || focused) danger else edge, Motion.quick(), label = "rim")
     val halo by animateFloatAsState(if (focused) .12f else 0f, Motion.quick(), label = "halo")
     val fill = if (symbol != null || palettes.current.dark) card else Color.White
-    BasicTextField(value, change, modifier.onFocusChanged { focused = it.isFocused }.semantics { contentDescription = hint },
+    BasicTextField(value, change, modifier.onFocusChanged { focused = it.isFocused }.semantics { contentDescription = hint }, enabled,
         singleLine = true, textStyle = TextStyle(color = ink, fontSize = 15.sp, fontFamily = Rounded), cursorBrush = SolidColor(accent),
         keyboardOptions = keyboard ?: KeyboardOptions(capitalization = if (symbol == null) KeyboardCapitalization.Sentences else KeyboardCapitalization.None,
             imeAction = if (submit == null) ImeAction.Done else ImeAction.Search),
@@ -284,7 +305,7 @@ fun Input(value: String, hint: String, modifier: Modifier = Modifier, symbol: St
                     if (value.isEmpty()) Label(hint, 15f, color = muted, lines = 1)
                     edit()
                 }
-                if (value.isNotEmpty() && (focused || symbol != null)) IconAction("Close", "Clear $hint", muted) { if (clear != null) clear() else change("") }
+                if (enabled && value.isNotEmpty() && (focused || symbol != null)) IconAction("Close", "Clear $hint", muted) { if (clear != null) clear() else change("") }
                 else Spacer(Modifier.width(12.dp))
             }
         })
@@ -292,20 +313,20 @@ fun Input(value: String, hint: String, modifier: Modifier = Modifier, symbol: St
 
 /** Text of any length. It grows with what is typed. */
 @Composable
-fun Area(value: String, hint: String, modifier: Modifier = Modifier, least: Dp = 112.dp, error: Boolean = false, change: (String) -> Unit) {
+fun Area(value: String, hint: String, modifier: Modifier = Modifier, least: Dp = 112.dp, error: Boolean = false, enabled: Boolean = true, change: (String) -> Unit) {
     var typed by remember { mutableStateOf(TextFieldValue(value)) }
     val current = if (typed.text == value) typed else TextFieldValue(value, TextRange(value.length))
-    Area(current, hint, modifier, least, error) { typed = it; if (it.text != value) change(it.text) }
+    Area(current, hint, modifier, least, error, enabled) { typed = it; if (it.text != value) change(it.text) }
 }
 
 /** The same, for a page that also moves the cursor. */
 @Composable
-fun Area(value: TextFieldValue, hint: String, modifier: Modifier = Modifier, least: Dp = 112.dp, error: Boolean = false, change: (TextFieldValue) -> Unit) {
+fun Area(value: TextFieldValue, hint: String, modifier: Modifier = Modifier, least: Dp = 112.dp, error: Boolean = false, enabled: Boolean = true, change: (TextFieldValue) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val rim by animateColorAsState(if (error || focused) danger else edge, Motion.quick(), label = "rim")
     val halo by animateFloatAsState(if (focused) .12f else 0f, Motion.quick(), label = "halo")
     val fill = if (palettes.current.dark) card else Color.White
-    BasicTextField(value, change, modifier.onFocusChanged { focused = it.isFocused }.semantics { contentDescription = hint },
+    BasicTextField(value, change, modifier.onFocusChanged { focused = it.isFocused }.semantics { contentDescription = hint }, enabled,
         textStyle = TextStyle(color = ink, fontSize = 15.sp, fontFamily = Rounded, lineHeight = 22.sp), cursorBrush = SolidColor(accent),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         decorationBox = { edit ->

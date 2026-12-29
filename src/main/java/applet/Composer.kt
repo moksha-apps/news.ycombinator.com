@@ -11,8 +11,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
@@ -54,7 +52,7 @@ internal class Replying(private val reader: Reader) {
         val owner = reader.account
         val here = "@reply:$parent"
         val actions = reader.actions
-        if (handing || owner.isEmpty() || actions.blocked || reader.path != here) return
+        if (handing || editor.leaving != null || owner.isEmpty() || actions.blocked || reader.path != here) return
         // The last attempt has no known end. Its question comes first.
         if (editor.sent != null) return editor.remind()
         if (editor.unknown) return
@@ -217,30 +215,33 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
     }
     Writing(reader, owner, "reply:$parent") { editor, tidy ->
         val answers = reader.answers
-        val text = editor.value.text("text")
+        val text = editor.shown.text("text")
+        // From the tap that throws the words away until storage has answered, nothing here can be written or sent.
+        val open = editor.leaving == null
         val sent = editor.sent
-        val asks = sent != null && editor.value.optBoolean("reviewed") && !answers.handing
-        val unknown = editor.unknown
+        val asks = open && sent != null && editor.value.optBoolean("reviewed") && !answers.handing
+        val unknown = open && editor.unknown
         LaunchedEffect(sent?.text("id"), answers.handing) { if (sent != null && !answers.handing) answers.look(editor, parent, tidy) }
         LaunchedEffect(comment != null) { if (comment != null) editor.address(comment.text("author")) }
-        KeepDraft(reader, editor, text.isNotBlank(), "Keep this reply?", "You can finish it later from You › Drafts.", tidy)
+        KeepDraft(reader, editor, open && text.isNotBlank(), "Keep this reply?", "You can finish it later from You › Drafts.", tidy)
         val current = rememberTyped(text)
         fun type(next: TextFieldValue) {
+            if (editor.leaving != null) return
             val limited = limitPaste(current.value, next)
             current.value = limited
             if (limited.text != text) editor.edit("text", limited.text)
         }
-        val focus = remember { FocusRequester() }
-        // Someone who chose to reply came to write. The keyboard waits for the page to settle.
-        LaunchedEffect(Unit) { if (text.isEmpty()) { delay(350); runCatching { focus.requestFocus() } } }
+        val caret = remember { Caret() }
+        // Someone who chose to reply came to write.
+        LaunchedEffect(Unit) { if (text.isEmpty()) caret.take() }
         var whole by remember { mutableStateOf<JSONObject?>(null) }
         var looks by remember { mutableStateOf(false) }
         val context = LocalContext.current
         Bar(title, back = { reader.back() }, close = true) {
             Action(if (answers.handing) "Opening…" else "Copy and open", Modifier.padding(end = 12.dp), Tone.MAIN,
-                enabled = text.isNotBlank() && !answers.handing && !reader.actions.blocked && !asks && !unknown, small = true) { answers.hand(editor, parent, context::copyPrivately) }
+                enabled = open && text.isNotBlank() && !answers.handing && !reader.actions.blocked && !asks && !unknown, small = true) { answers.hand(editor, parent, context::copyPrivately) }
         }
-        Notice(answers.failed, "Not sent. Your reply is safe here.", "Warning") {
+        Notice(open && answers.failed, "Not sent. Your reply is safe here.", "Warning") {
             Action("Try again", tone = Tone.PLAIN, small = true) { answers.hand(editor, parent, context::copyPrivately) }
         }
         Notice(unknown, "This reply was opened on Hacker News earlier. We can’t tell if it was posted as $owner. Look at your comments first.", "Info") {
@@ -272,15 +273,15 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
             item("parent") { Reveal(comment != null) { if (comment != null) Quoted(comment) { whole = comment } } }
             item("text") {
                 Area(current.value, "Say something you’d say to them in person.",
-                    Modifier.padding(start = Gutter, end = Gutter, top = if (onStory) 20.dp else 18.dp).fillMaxWidth().focusRequester(focus),
-                    least = if (onStory) 320.dp else 240.dp) { type(it) }
+                    Modifier.padding(start = Gutter, end = Gutter, top = if (onStory) 20.dp else 18.dp).fillMaxWidth().caret(caret),
+                    least = if (onStory) 320.dp else 240.dp, enabled = open) { type(it) }
             }
             item("last") {
                 Label("You post it on Hacker News’s own page. We copy your words, so you only paste them there.", 13f,
                     Modifier.padding(start = Gutter, end = Gutter, top = 10.dp, bottom = 24.dp), muted, height = 1.45f)
             }
         }
-        FormatBar(end, { looks = true }, {
+        FormatBar(end, open, { looks = true }, {
             val link = context.copied()
             val now = current.value
             val from = now.selection.min
@@ -292,10 +293,10 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
                     reader.say("This link doesn’t fit. A reply can have 10,000 characters.")
                 else -> {
                     type(TextFieldValue(now.text.replaceRange(from, now.selection.max, link), TextRange(from + link.length)))
-                    runCatching { focus.requestFocus() }
+                    caret.ask()
                 }
             }
-        }) { before, after -> type(formatDraft(current.value, before, after)); runCatching { focus.requestFocus() } }
+        }) { before, after -> type(formatDraft(current.value, before, after)); caret.ask() }
         Sheet(whole, { whole = null }) { said ->
             SheetTitle(listOf(said.text("author"), said.text("age")).filter { it.isNotEmpty() }.joinToString(", "))
             Column(Modifier.padding(horizontal = Gutter, vertical = 14.dp), Arrangement.spacedBy(14.dp)) {
@@ -318,12 +319,12 @@ private fun Quoted(comment: JSONObject, open: () -> Unit) =
     }
 
 @Composable
-private fun FormatBar(end: Dp, help: () -> Unit, paste: () -> Unit, put: (String, String) -> Unit) = Column(Modifier.fillMaxWidth().background(surface)) {
+private fun FormatBar(end: Dp, open: Boolean, help: () -> Unit, paste: () -> Unit, put: (String, String) -> Unit) = Column(Modifier.fillMaxWidth().background(surface)) {
     Divider()
     Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp + end), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
-        IconAction("Italic", "Italic") { put("*", "*") }
-        IconAction("Code", "Code block") { put("\n\n  ", "") }
-        IconAction("Link", "Paste link", action = paste)
+        IconAction("Italic", "Italic", enabled = open) { put("*", "*") }
+        IconAction("Code", "Code block", enabled = open) { put("\n\n  ", "") }
+        IconAction("Link", "Paste link", enabled = open, action = paste)
         Spacer(Modifier.weight(1f))
         Action("How text looks", tone = Tone.PLAIN, small = true, action = help)
     }

@@ -10,8 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
@@ -187,11 +185,11 @@ private fun NamingSheet(reader: Reader, form: ShelfSheet.Naming) {
         return
     }
     SheetTitle(if (mine == null) "New category" else "Edit category")
-    val field = remember { FocusRequester() }
-    LaunchedEffect(form) { if (mine == null) runCatching { field.requestFocus() } }
+    val field = remember { Caret() }
+    LaunchedEffect(form) { if (mine == null) field.take() }
     Column(Modifier.padding(horizontal = Gutter)) {
         Field("Name", Modifier.padding(top = 12.dp), error = if (taken) "You already have “$clean”. Pick another name." else shelf.problem) {
-            Input(form.name, "For example, Weekend reading", Modifier.fillMaxWidth().focusRequester(field), error = taken) { form.name = fitting(form.name, it, 80); shelf.problem = "" }
+            Input(form.name, "For example, Weekend reading", Modifier.fillMaxWidth().caret(field), error = taken) { form.name = fitting(form.name, it, 80); shelf.problem = "" }
         }
         Field("Colour", Modifier.padding(top = 18.dp, bottom = 18.dp)) { Swatches(form.hue) { form.hue = it } }
         Action(if (mine == null) "Make category" else "Save", Modifier.fillMaxWidth(), Tone.MAIN, enabled = clean.isNotEmpty() && !taken && !shelf.busy) { shelf.name(form) }
@@ -238,13 +236,13 @@ private fun NoteSheet(reader: Reader, form: ShelfSheet.Noting) {
     val clean = form.text.trim()
     val length = clean.codePointCount(0, clean.length)
     val over = length > NOTE_LIMIT
-    val field = remember { FocusRequester() }
-    LaunchedEffect(form) { runCatching { field.requestFocus() } }
+    val field = remember { Caret() }
+    LaunchedEffect(form) { field.take() }
     SheetTitle("Note")
     Column(Modifier.padding(horizontal = Gutter)) {
         Field("Kept on this phone", Modifier.padding(top = 12.dp, bottom = 18.dp), "${grouped(length)}/${grouped(NOTE_LIMIT)}",
             error = if (over) "Cut ${grouped(length - NOTE_LIMIT)} to save this note." else shelf.problem) {
-            Area(form.text, "Write a note", Modifier.fillMaxWidth().focusRequester(field), error = over) { form.text = fitting(form.text, it, NOTE_LIMIT * 4) }
+            Area(form.text, "Write a note", Modifier.fillMaxWidth().caret(field), error = over) { form.text = fitting(form.text, it, NOTE_LIMIT * 4) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (form.had) Action("Delete note", Modifier.weight(1f), Tone.DANGER, enabled = !shelf.busy) { shelf.write(form, "") }

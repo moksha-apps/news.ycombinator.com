@@ -67,7 +67,7 @@ internal class Posting(private val reader: Reader) {
      */
     fun submit(editor: Draft, anyway: Boolean = false, copy: (String) -> Unit, tidy: () -> Unit) {
         val owner = reader.account
-        if (busy || !open || owner.isEmpty() || anyway && twin == null) return
+        if (busy || !open || editor.leaving != null || owner.isEmpty() || anyway && twin == null) return
         val next = Attempt(UUID.randomUUID().toString(), owner, fieldsOf(editor.value), "", editor, editor.edits, copy, tidy)
         val allowed = if (anyway) warned else ""
         twin = null
@@ -283,7 +283,7 @@ internal class Posting(private val reader: Reader) {
         withTimeoutOrNull(wait) { snapshotFlow { reader.account }.first { it == owner } } != null
 
     private suspend fun known(owner: String): Boolean =
-        named(owner, 800) || reader.library.session.loadPath("primary", "/newest") && named(owner, 10000)
+        named(owner, 800) || reader.bring("/newest") && named(owner, 10000)
 
     /** The new submission that is this post, and whether everything it could be was read. */
     private class Sight(val id: String?, val whole: Boolean)

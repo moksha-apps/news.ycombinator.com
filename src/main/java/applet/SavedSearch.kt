@@ -6,8 +6,6 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.delay
@@ -19,9 +17,9 @@ internal fun SavedSearch(reader: Reader, place: String, body: Modifier, end: Dp)
     val library = reader.library
     val shelf = reader.shelf
     var within by remember(place) { mutableStateOf(place) }
-    val field = remember { FocusRequester() }
+    val field = remember { Caret() }
     val focus = LocalFocusManager.current
-    LaunchedEffect(Unit) { if (shelf.words.isBlank()) runCatching { field.requestFocus() } }
+    LaunchedEffect(Unit) { if (shelf.words.isBlank()) field.take() }
     // The list follows the typing after a short pause.
     var words by remember { mutableStateOf(shelf.words.trim()) }
     LaunchedEffect(shelf.words) {
@@ -31,7 +29,7 @@ internal fun SavedSearch(reader: Reader, place: String, body: Modifier, end: Dp)
     Column {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = Gutter, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconAction("Back") { reader.back() }
-            Input(shelf.words, "Search text, people and notes", Modifier.weight(1f).padding(start = 4.dp).focusRequester(field), "Search",
+            Input(shelf.words, "Search text, people and notes", Modifier.weight(1f).padding(start = 4.dp).caret(field), "Search",
                 submit = { shelf.looked(); focus.clearFocus() }) { shelf.words = fitting(shelf.words, it, 200) }
         }
         Divider()

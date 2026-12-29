@@ -117,6 +117,8 @@ class Draft(private val address: String) {
      */
     var leaving by mutableStateOf<JSONObject?>(null)
         private set
+    /** What the page shows: the words someone is working on, or those on their way out, which can't be changed. */
+    val shown get() = leaving ?: value
     private var verdict = CompletableDeferred(true)
     /** Storage takes unusually long over [leaving]. */
     var overdue by mutableStateOf(false)

@@ -1,8 +1,8 @@
 import type { CommandSteps } from "@nirvanacp/moksha/page";
 import { ORIGIN, TITLE_LIMIT, itemIdOf, validItemId } from "../model.ts";
-import { account } from "../adapter/read.ts";
+import { account, loginForm } from "../adapter/read.ts";
 import { FORM } from "../adapter/submit.ts";
-import { isFixedText } from "./fixed.ts";
+import { hidesWords, isFixedText, isPlain } from "./fixed.ts";
 
 const fields = ["title", "url", "text"] as const;
 type Field = typeof fields[number];
@@ -12,37 +12,28 @@ const filled = new WeakMap<Element, string>();
 export const remember = (node: Element, words: string) => { filled.set(node, words); };
 
 /**
- * Whether this page can be left without losing anything typed into it, read from its live fields.
- * Null means the page cannot say, which the applet treats as changed.
+ * Whether this page can be left without losing anything typed into it, read from its live fields: true when every field
+ * holds what came with the page, false when one holds something else. Null means the page cannot say, because it is not
+ * whole yet or has a place for words that can't be read from here. The applet asks the person then.
  */
 export function formClean(doc: Document): boolean | null {
-  if (doc.location.origin !== ORIGIN || doc.readyState === "loading") return null;
-  if (!doc.querySelector("#hnmain, form")) return onlyText(doc) ? true : null;
-  for (const form of doc.forms) {
-    // The search box at the foot of every page belongs to another site. A half typed sign-in is not worth a question.
-    if (!form.action.startsWith(ORIGIN + "/") || form.action === ORIGIN + "/login") continue;
-    for (const node of form.elements) {
-      const kind = (node as HTMLInputElement).type;
-      if (["hidden", "submit", "button", "reset", "image"].includes(kind)) continue;
-      if (node.tagName === "SELECT") {
-        const { options, selectedIndex } = node as HTMLSelectElement;
-        if (selectedIndex !== Math.max(0, [...options].findIndex(option => option.defaultSelected))) return false;
-      } else if (kind === "checkbox" || kind === "radio") {
-        const box = node as HTMLInputElement;
-        if (box.checked !== box.defaultChecked) return false;
-      } else if (node.tagName === "TEXTAREA" || node.tagName === "INPUT") {
-        const { value, defaultValue } = node as HTMLInputElement;
-        if (value !== defaultValue && value !== filled.get(node)) return false;
-      }
+  if (doc.location.origin !== ORIGIN || doc.readyState !== "complete" || !doc.body || hidesWords(doc)) return null;
+  // One of the fixed texts with a field on it is not the text that is known.
+  if (isFixedText(doc)) return isPlain(doc) || null;
+  if (!doc.querySelector("#hnmain") && !loginForm(doc)) return null;
+  // Every field counts, also one of another site's form or of none.
+  return ![...doc.querySelectorAll("input, textarea, select")].some(node => {
+    if (node.tagName === "SELECT") {
+      const { options, selectedIndex, multiple } = node as HTMLSelectElement;
+      const marked = [...options];
+      return multiple ? marked.some(option => option.selected !== option.defaultSelected)
+        : options.length > 0 && selectedIndex !== Math.max(0, marked.findIndex(option => option.defaultSelected));
     }
-  }
-  return true;
-}
-
-/** Whether this is one of the site's fixed texts, read to its end, with nothing on it that takes words. */
-function onlyText(doc: Document) {
-  return isFixedText(doc) && doc.readyState === "complete" && !!doc.body && doc.designMode !== "on" &&
-    !doc.querySelector("form, input, textarea, select, iframe, [contenteditable]:not([contenteditable='false' i])");
+    const { type, checked, defaultChecked, value, defaultValue } = node as HTMLInputElement;
+    if (["hidden", "submit", "button", "reset", "image"].includes(type)) return false;
+    if (type === "checkbox" || type === "radio") return checked !== defaultChecked;
+    return value !== defaultValue && value !== filled.get(node);
+  });
 }
 
 function editor(doc: Document) {

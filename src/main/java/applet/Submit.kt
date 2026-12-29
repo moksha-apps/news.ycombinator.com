@@ -51,19 +51,21 @@ internal fun ColumnScope.SubmitPage(reader: Reader, end: Dp) {
 @Composable
 private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, owner: String, end: Dp, tidy: () -> Unit) {
     val posting = reader.posting
-    val title = editor.value.text("title")
-    val url = editor.value.text("url")
-    val text = editor.value.text("text")
+    val title = editor.shown.text("title")
+    val url = editor.shown.text("url")
+    val text = editor.shown.text("text")
+    // From the tap that throws the words away until storage has answered, nothing here can be written or sent.
+    val open = editor.leaving == null
     val broken = url.isNotBlank() && articleUri(url.trim()) == null
     val over = title.trim().length - TITLE_LIMIT
-    val ready = title.isNotBlank() && over <= 0 && !broken && (guest || posting.open)
+    val ready = open && title.isNotBlank() && over <= 0 && !broken && (guest || posting.open)
     val offered = title.isNotEmpty() && remember { editor.shared } == title
     val context = LocalContext.current
     fun send(anyway: Boolean = false) {
         if (guest) reader.needs = "submit" else posting.submit(editor, anyway, context::copyPrivately, tidy)
     }
     LaunchedEffect(editor, posting.stage, editor.sent != null) { if (!guest) posting.resume(editor, context::copyPrivately, tidy) }
-    KeepDraft(reader, editor, listOf(title, url, text).any { it.isNotBlank() } && !posting.busy, "Keep this for later?", "It goes in You › Drafts.", tidy)
+    KeepDraft(reader, editor, open && listOf(title, url, text).any { it.isNotBlank() } && !posting.busy, "Keep this for later?", "It goes in You › Drafts.", tidy)
     Bar("Submit", back = { reader.back() }, close = true) {
         Action(when (posting.stage) {
             Posting.Stage.CHECKING, Posting.Stage.LOOKING -> "Checking…"
@@ -91,18 +93,18 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
     LazyColumn(Modifier.weight(1f).fillMaxWidth().background(page), contentPadding = PaddingValues(Gutter, 14.dp, Gutter, 24.dp + end)) {
         item("link") {
             Field("Link", help = if (url.isEmpty()) "Leave empty to ask a question" else "", error = if (broken) "Use a full link that starts with https://" else "") {
-                Input(url, "https://", Modifier.fillMaxWidth(), error = broken,
+                Input(url, "https://", Modifier.fillMaxWidth(), error = broken, enabled = open,
                     keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false)) {
                     editor.edit("url", fitting(url, it, 2048))
                 }
             }
         }
         item("title") {
-            val words = if (title.isBlank() && !broken) remember(url) { suggestTitle(url) } else null
+            val words = if (open && title.isBlank() && !broken) remember(url) { suggestTitle(url) } else null
             Field("Title", Modifier.padding(top = 14.dp), count = if (title.isEmpty()) "" else "${title.trim().length}/$TITLE_LIMIT",
                 help = if (offered) "Filled in from the page. Change it if it shouts." else "",
                 error = if (over > 0) "$TITLE_LIMIT characters at most. Cut $over." else "", over = over > 0) {
-                Input(title, "", Modifier.fillMaxWidth(), error = over > 0) { editor.edit("title", fitting(title, it.replace('\n', ' '), 500)) }
+                Input(title, "", Modifier.fillMaxWidth(), error = over > 0, enabled = open) { editor.edit("title", fitting(title, it.replace('\n', ' '), 500)) }
             }
             Reveal(words != null) {
                 if (words != null) Action("Use “$words”", tone = Tone.PLAIN, small = true) { editor.edit("title", words) }
@@ -110,7 +112,7 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
         }
         item("text") {
             Field("Text", Modifier.padding(top = 14.dp)) {
-                Area(text, "Optional", Modifier.fillMaxWidth(), least = 130.dp) { editor.edit("text", fitting(text, it, 10000)) }
+                Area(text, "Optional", Modifier.fillMaxWidth(), least = 130.dp, enabled = open) { editor.edit("text", fitting(text, it, 10000)) }
             }
             Reveal(!guest) {
                 Label("You send it on Hacker News’s own page. The link and title are filled in there" +
@@ -124,7 +126,7 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
             }
         }
     }
-    Sheet(posting.twin, { posting.twin = null }) { story ->
+    Sheet(posting.twin.takeIf { open }, { posting.twin = null }) { story ->
         SheetTitle("Someone posted this already")
         Column(Modifier.padding(horizontal = Gutter, vertical = 14.dp), Arrangement.spacedBy(8.dp)) {
             val comments = count(story.text("comments")).toIntOrNull() ?: 0

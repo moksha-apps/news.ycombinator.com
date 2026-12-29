@@ -423,7 +423,7 @@ class Actions(private val reader: Reader) {
                 if (choice == null) return@launch
                 if (choice.page != null) {
                     astray = true
-                    if (!client.loadPath("primary", choice.page)) {
+                    if (!reader.bring(choice.page)) {
                         wishes.remove(choice.wish?.key)
                         reader.say("Couldn’t reach Hacker News. Nothing was changed.")
                         return@launch

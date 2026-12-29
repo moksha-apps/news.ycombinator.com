@@ -44,7 +44,7 @@ function sessionOf(doc: Document): SessionValue | null {
 const documents = new WeakMap<Document, string>();
 
 /** A name for this one document, so that the applet can tell its rows from those of the page before it. */
-function documentId(doc: Document): string {
+export function documentId(doc: Document): string {
   let id = documents.get(doc);
   if (!id) documents.set(doc, id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
   return id;
