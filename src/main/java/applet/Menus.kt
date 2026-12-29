@@ -32,9 +32,10 @@ internal fun Overlays(reader: Reader) {
         reader.savedFiles.take(chosen, activity.contentResolver)
     }
     LaunchedEffect(activity?.files?.lost) {
-        if (activity?.files?.lost != true) return@LaunchedEffect
-        activity.files.lost = false
-        reader.say("The file is empty. Save the copy again.")
+        val words = activity?.files?.lost.orEmpty()
+        if (words.isEmpty()) return@LaunchedEffect
+        activity?.files?.lost = ""
+        reader.say(words)
     }
     Asking(reader.asking) { reader.asking = null }
 }

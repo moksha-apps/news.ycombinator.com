@@ -212,20 +212,26 @@ internal class SavedFiles(private val reader: Reader) {
 internal class LibraryPicker(activity: ComponentActivity) {
     class Selected(val uri: Uri, val format: ExportFormat?, val notes: Boolean, val folder: String?)
     var result by mutableStateOf<Selected?>(null)
-    /** A file came back, but what it was for is not known any more. */
-    var lost by mutableStateOf(false)
-    /** The copy that was asked for. It outlives this screen, because the phone may close it behind the file picker. */
-    private class Asked(val format: ExportFormat, val notes: Boolean, val folder: String?)
+    /** What to say when a file came back, but what it was for is not known any more. */
+    var lost by mutableStateOf("")
+    /**
+     * What the file is for: a copy in [format], or bringing one in when that is null. It outlives this screen, because
+     * the phone may close it behind the file picker, but not this build of the applet.
+     */
+    private class Asked(val format: ExportFormat?, val notes: Boolean, val folder: String?)
     private var asked: Asked? = null
+    private val build by lazy { activity.packageManager.getPackageInfo(activity.packageName, 0).run { "$firstInstallTime/$lastUpdateTime" } }
     private val open = activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) result = Selected(uri, null, false, null)
+        val known = asked?.takeIf { it.format == null }
+        asked = null
+        if (uri != null) { if (known == null) lost = CHOOSE else result = Selected(uri, null, false, null) }
     }
     private val create = ExportFormat.entries.associateWith { format ->
         activity.registerForActivityResult(ActivityResultContracts.CreateDocument(format.mime)) { uri ->
             val known = asked?.takeIf { it.format == format }
             asked = null
             if (uri != null) {
-                if (known == null) lost = true else result = Selected(uri, format, known.notes, known.folder)
+                if (known == null) lost = SAVE else result = Selected(uri, format, known.notes, known.folder)
             }
         }
     }
@@ -234,25 +240,42 @@ internal class LibraryPicker(activity: ComponentActivity) {
         // A chosen file that is still waiting for the library goes along too.
         val chosen = result
         val now = asked
+        if (chosen == null && now == null) return@apply
+        putString("build", build)
         putString("uri", chosen?.uri?.toString())
-        putString("format", (if (chosen != null) chosen.format else now?.format)?.name)
+        putString("format", (if (chosen != null) chosen.format else now?.format)?.name ?: BRING)
         putBoolean("notes", (if (chosen != null) chosen.notes else now?.notes) == true)
         putString("folder", if (chosen != null) chosen.folder else now?.folder)
     }
     /** Call before the activity starts, which is when an answer from the file picker arrives. */
     fun recall(state: Bundle?) {
         if (state == null) return
-        val format = ExportFormat.entries.find { it.name == state.getString("format") }
+        val name = state.getString("format")
+        val format = ExportFormat.entries.find { it.name == name }
+        val uri = state.getString("uri")
+        // Another build may have meant something else by it, and an unknown purpose is not a wish to bring a file in.
+        if (state.getString("build") != build || format == null && name != BRING) {
+            if (uri != null) lost = if (format != null) SAVE else CHOOSE
+            return
+        }
         val notes = state.getBoolean("notes")
         val folder = state.getString("folder")
-        val uri = state.getString("uri")
         if (uri != null) result = Selected(Uri.parse(uri), format, notes, folder)
-        else if (format != null) asked = Asked(format, notes, folder)
+        else asked = Asked(format, notes, folder)
     }
 
-    fun restore() = open.launch(arrayOf("*/*"))
+    fun restore() {
+        asked = Asked(null, false, null)
+        open.launch(arrayOf("*/*"))
+    }
     fun export(format: ExportFormat, notes: Boolean, folder: String?) {
         asked = Asked(format, notes, folder)
         create.getValue(format).launch(format.filename)
+    }
+
+    private companion object {
+        const val BRING = "bring"
+        const val SAVE = "That copy was not written. Save it again."
+        const val CHOOSE = "That file was not used. Choose it again."
     }
 }
