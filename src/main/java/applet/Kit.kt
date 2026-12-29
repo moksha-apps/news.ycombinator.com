@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import kotlin.math.floor
+import kotlinx.coroutines.flow.first
 
 // The applet's shared controls. Screens arrange these. They do not draw their own buttons, rows or bars.
 // Sheets and messages are in Overlays.kt. Placeholders and gestures are in Gestures.kt.
@@ -325,10 +326,12 @@ private var fieldGains = 0
 
 /**
  * A field that takes the keyboard by itself when its page opens. A request made before the field is on the page does
- * nothing, so it is asked with each frame until the field has had the keyboard once, however short that was. What happens to the keyboard after that is the person's doing. It also ends when another window comes in front,
- * when another field gets the keyboard, and when [take] is told that nobody wants it any more.
+ * nothing, so it is asked with each frame until the field has had the keyboard once, however short that was. What
+ * happens to the keyboard after that is the person's doing. In a sheet it begins once that is [steady], so no keyboard
+ * comes while the sheet does. It also ends when another window comes in front, when another field gets the keyboard,
+ * and when [take] is told that nobody wants it any more.
  */
-internal class Caret(private val window: WindowInfo) {
+internal class Caret(private val window: WindowInfo, private val steady: () -> Boolean) {
     val requester = FocusRequester()
     var on = false
     private var gains = 0
@@ -336,6 +339,7 @@ internal class Caret(private val window: WindowInfo) {
     /** For a tap that changed the text and leads back to it. */
     fun ask() { runCatching { requester.requestFocus() } }
     suspend fun take(wanted: () -> Boolean = { true }) {
+        snapshotFlow { steady() }.first { it }
         val others = fieldGains - gains
         val before = gains
         var front = false
@@ -346,7 +350,7 @@ internal class Caret(private val window: WindowInfo) {
         }
     }
 }
-@Composable internal fun rememberCaret(): Caret { val window = LocalWindowInfo.current; return remember(window) { Caret(window) } }
+@Composable internal fun rememberCaret(): Caret { val window = LocalWindowInfo.current; val steady = LocalSteady.current; return remember(window, steady) { Caret(window, steady) } }
 internal fun Modifier.caret(caret: Caret) = focusRequester(caret.requester).onFocusChanged { caret.changed(it.isFocused) }
 
 /** One line of text entry. A [label] above makes it a form field. A [symbol] makes it a search box. */

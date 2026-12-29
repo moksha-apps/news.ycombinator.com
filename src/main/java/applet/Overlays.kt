@@ -77,7 +77,7 @@ fun <T : Any> Passing(value: T?, text: String, close: () -> Unit, offer: String,
  */
 @Composable
 private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>, enter: AnimationSpec<Float>, close: () -> Unit,
-                           speed: () -> Float = { 0f }, ready: () -> Boolean, content: @Composable BoxScope.(T, Modifier) -> Unit) {
+                           speed: () -> Float = { 0f }, shifts: () -> Int = { 0 }, ready: () -> Boolean, content: @Composable BoxScope.(T, Modifier) -> Unit) {
     var last by remember(LocalProof.current) { mutableStateOf(value) }
     LaunchedEffect(value) {
         if (value != null) {
@@ -106,20 +106,24 @@ private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>
         }.then(if (value == null) Modifier.clearAndSetSemantics { } else Modifier)) {
             Spacer(Modifier.fillMaxSize().drawBehind { drawRect(scrim, alpha = open.value.coerceIn(0f, 1f)) }
                 .pointerInput(Unit) { detectTapGestures { dismiss() } }.clearAndSetSemantics { })
-            content(shown, Modifier.answersWhen { !early }.then(if (early) Modifier.clearAndSetSemantics { } else Modifier))
+            content(shown, Modifier.answersWhen(shifts) { !early }.then(if (early) Modifier.clearAndSetSemantics { } else Modifier))
         }
     }
 }
 private val scrim = Color(0x7a22100c)
 
-/** A touch that lands before it is [ready] does nothing here, also when it is lifted after that. */
-private fun Modifier.answersWhen(ready: () -> Boolean) = pointerInput(Unit) {
+/**
+ * A touch that lands before it is [ready] does nothing here, also when it is lifted after that. Neither does one under
+ * which something moved, which [shifts] counts.
+ */
+private fun Modifier.answersWhen(shifts: () -> Int, ready: () -> Boolean) = pointerInput(Unit) {
     awaitPointerEventScope {
         var dead = false
+        var place = 0
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
-            if (event.changes.all { it.changedToDownIgnoreConsumed() }) dead = false
-            if (!ready()) dead = true
+            if (event.changes.all { it.changedToDownIgnoreConsumed() }) { dead = false; place = shifts() }
+            if (!ready() || place != shifts()) dead = true
             if (dead) event.changes.forEach { it.consume() }
         }
     }
@@ -135,6 +139,8 @@ internal class Fill {
     fun turn() = asked++
 }
 internal val LocalFill = staticCompositionLocalOf<Fill?> { null }
+/** Whether what is around has come to rest. A field that takes the keyboard by itself waits for that. */
+internal val LocalSteady = staticCompositionLocalOf { { true } }
 /** More rows than a sheet shows without scrolling. */
 private const val SHEET_ROWS = 16
 
@@ -147,7 +153,9 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
     val dismiss by rememberUpdatedState(close)
     // The rows take their final places while the sheet comes in. Until then a finger could meet another one than it saw.
     var steady by remember { mutableStateOf(false) }
-    Over(value, open, Motion.sheet(), close, { speed.also { speed = 0f } }, { steady }) { shown, panel ->
+    // Counts how often the rows may have changed places. Only a touch asks, so nothing is drawn again for it.
+    val shifts = remember { intArrayOf(0) }
+    Over(value, open, Motion.sheet(), close, { speed.also { speed = 0f } }, { shifts[0] }, { steady }) { shown, panel ->
         val scope = rememberCoroutineScope()
         var height by remember { mutableIntStateOf(0) }
         val drag = remember {
@@ -192,7 +200,7 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
         }
         val shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
         Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().padding(top = 24.dp).widthIn(max = 560.dp).fillMaxWidth()
-            .onSizeChanged { height = it.height }
+            .onSizeChanged { if (height != it.height) shifts[0]++; height = it.height }
             .graphicsLayer { translationY = (1f - open.value) * size.height }
             // A lighter top edge keeps the sheet visible on a dark page.
             .clip(shape).background(edge).padding(top = 1.dp).clip(shape).background(card)
@@ -238,6 +246,7 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
             val fill = remember { Fill().also { if (!moves) it.open = Int.MAX_VALUE } }
             var begun by remember { mutableStateOf(!moves) }
             DisposableEffect(Unit) { onDispose { steady = false } }
+            DisposableEffect(shown) { shifts[0]++; onDispose { } }
             LaunchedEffect(shown) {
                 fun arrived() = fill.open == Int.MAX_VALUE && open.value >= .99f
                 if (arrived()) { steady = true; return@LaunchedEffect }
@@ -253,8 +262,8 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
                 while (fill.open < SHEET_ROWS) { withFrameNanos { }; fill.open += 2 }
                 fill.open = Int.MAX_VALUE
             }
-            if (begun) CompositionLocalProvider(LocalFill provides fill) {
-                Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(bottom = 18.dp)) { content(shown) }
+            if (begun) CompositionLocalProvider(LocalFill provides fill, LocalSteady provides remember { { steady } }) {
+                Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).onSizeChanged { shifts[0]++ }.padding(bottom = 18.dp)) { content(shown) }
             }
         }
     }
