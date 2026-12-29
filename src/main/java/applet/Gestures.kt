@@ -186,6 +186,7 @@ fun Swipeable(modifier: Modifier = Modifier, right: Swipe? = null, left: Swipe? 
         content()
         return
     }
+    val inert = LocalInert.current
     val threshold = with(LocalDensity.current) { 72.dp.toPx() }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -193,7 +194,7 @@ fun Swipeable(modifier: Modifier = Modifier, right: Swipe? = null, left: Swipe? 
     val toRight by rememberUpdatedState(right)
     val toLeft by rememberUpdatedState(left)
     val armed by remember { derivedStateOf { kotlin.math.abs(place.value) >= threshold } }
-    Box(modifier.pointerInput(threshold) {
+    Box(modifier.pointerInput(threshold, inert) {
         var distance = 0f
         val pace = VelocityTracker()
         fun settle(act: Boolean) {
@@ -202,13 +203,24 @@ fun Swipeable(modifier: Modifier = Modifier, right: Swipe? = null, left: Swipe? 
             distance = 0f
             scope.launch { place.animateTo(0f, Motion.settle(), pace.calculateVelocity().x) }
         }
-        detectHorizontalDragGestures(onDragStart = { distance = 0f; pace.resetTracking() }, onDragEnd = { settle(true) }, onDragCancel = { settle(false) }) { change, delta ->
+        fun drag(change: PointerInputChange, delta: Float) {
             change.consume()
             pace.addPosition(change.uptimeMillis, change.position)
             val before = kotlin.math.abs(distance)
             distance = (distance + delta).coerceIn(if (toLeft == null) 0f else -threshold * 1.5f, if (toRight == null) 0f else threshold * 1.5f)
             if (before < threshold && kotlin.math.abs(distance) >= threshold) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             scope.launch { place.snapTo(distance) }
+        }
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            // On a list that is only passing by, the drag belongs to the page.
+            if (inert()) return@awaitEachGesture
+            var over = 0f
+            val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, slop -> change.consume(); over = slop } ?: return@awaitEachGesture
+            distance = 0f
+            pace.resetTracking()
+            drag(start, over)
+            settle(horizontalDrag(start.id) { drag(it, it.positionChange().x) })
         }
     }) {
         val moving by remember { derivedStateOf { place.value != 0f } }

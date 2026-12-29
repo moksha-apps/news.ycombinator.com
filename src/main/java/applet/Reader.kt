@@ -27,6 +27,10 @@ import org.json.JSONObject
 /** Words typed before anyone was verified, on a screen that is gone. Only the next proof can give them an owner. */
 private const val UNCLAIMED = "?"
 
+/** How long a page that was left may stand in for the live one, and a public list read without an account. */
+private const val KEPT = 900_000L
+private const val RECENT = 300_000L
+
 class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwner: String? = null) {
     private fun recordFailure(error: Exception) {
         val code = (error as? ClientFailure)?.code ?: return
@@ -98,16 +102,38 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private var accepted = Accepted("")
 
     /**
-     * A page can be read twice, and what the first document says can arrive after the second one answered. The name of
-     * a document starts with the moment it was read, so what an older one says is dropped here. What does not say where
-     * it was read passes.
+     * A page can be read twice, and one document again and again, and any of that can arrive late. [reading] names the
+     * document and counts its readings. A lower count is dropped, and so is a document that another one replaced. Of two
+     * documents the proven one is newer. Only without a proof the moment in their names decides, because a clock can be
+     * set back and two moments can be equal. What does not say where it was read passes.
      */
     private fun outdated(key: String, reading: String): Boolean {
         val target = key.substringBefore('#')
-        if (newest.first != target) newest = target to ""
+        if (accepted.target != target) accepted = Accepted(target)
+        val page = reading.substringBefore('.')
+        val count = reading.substringAfter('.', "").toIntOrNull()
+        val last = accepted
         if (page.isEmpty()) return false
-        if (page.take(8) < newest.second.take(8)) return true
-        newest = target to page
+        if (page in last.replaced && page != pageOf(seen)) return true
+        if (page == last.page) {
+            if (count == null) return false
+            if (count < last.count) return true
+            last.count = count
+            return false
+        }
+        if (last.page.isNotEmpty()) {
+            val newer = when (pageOf(seen)) {
+                page -> true
+                last.page -> false
+                else -> page.take(8) > last.page.take(8)
+            }
+            // Should it be the newer one after all, its proof reads it again.
+            if (!newer) { stripped = true; return true }
+            last.replaced.remove(page)
+            last.replaced.add(last.page)
+        }
+        last.page = page
+        last.count = count ?: 0
         return false
     }
     /** The votes and controls of [row] are those of whoever is proven now, in the page that proved it. */
@@ -163,7 +189,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         val kept = returning ?: return false
         returning = null
         val age = android.os.SystemClock.elapsedRealtime() - kept.saved
-        if (kept.path != path || age !in 0L..900_000L || known != kept.owner) return false
+        if (kept.path != path || age !in 0L..KEPT || known != kept.owner) return false
         reads = listOf(Read(kept.rows))
         older = kept.older
         tail = kept.tail
@@ -200,8 +226,14 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     /** The main lists as they were left, for a swipe back to them. */
-    private val lists = mutableMapOf<String, Kept>()
-    internal fun peek(path: String): List<JSONObject>? = lists[path]?.rows ?: recent[path]?.stories
+    private val lists = mutableStateMapOf<String, Kept>()
+    /** What [path] will show when a swipe to it ends, by the same rules, or null when it has to be read first. */
+    internal fun peek(path: String): List<JSONObject>? {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val kept = lists[path]?.takeIf { it.owner == known && now - it.saved in 0L..KEPT }?.rows
+            ?: recent[path]?.takeIf { account.isEmpty() && now - it.saved in 0L..RECENT }?.stories
+        return kept?.let(::wanted)
+    }
     /** Drops the pictures of earlier pages that a back gesture would show. */
     var forgetPages: () -> Unit = {}
 
@@ -401,6 +433,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     /** The cross in the field. It takes back the search itself, with its filters, and not only the words. */
     fun clearSearch() {
         words = ""
+        past = emptyList()
         searchFor(searchDefault)
     }
 
@@ -439,7 +472,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         results = null
         searchPosition = LazyListState()
         search = next
-        past = emptyList()
         asker = searcher
         read(true)
     }
@@ -538,8 +570,12 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (rules == null) return entries
         if (route == "/hidden") return entries.filter { actions.hidden(it.text("id")) != false }
         if (route in setOf("/upvoted", "/submitted", "/favorites", "/threads")) return entries
-        return entries.filter { rules.accepts(it) && actions.hidden(it.text("id")) != true }
+        return wanted(entries)
     }
+    /** Without what the person muted or hid. */
+    private fun wanted(source: List<JSONObject>) = preferences?.let { rules ->
+        source.filter { rules.accepts(it) && actions.hidden(it.text("id")) != true }
+    } ?: source
 
     /** The months of the hiring threads, newest first, once they have been listed. */
     /** The months to choose from. They outlive the page they were read on, so they are public. */
@@ -591,7 +627,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     // Only the seven public story feeds can enter this short-lived preview.
     // Never retain a personalized order, action flags, forms or private routes.
     private data class Preview(val saved: Long, val stories: List<JSONObject>)
-    private val recent = mutableMapOf<String, Preview>()
+    private val recent = mutableStateMapOf<String, Preview>()
 
     private fun rememberPublicFeed() {
         val source = rows ?: return
@@ -609,7 +645,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private fun restorePublicFeed() {
         val saved = recent[path] ?: return
         val age = android.os.SystemClock.elapsedRealtime() - saved.saved
-        if (age !in 0L..300_000L || account.isNotEmpty()) {
+        if (age !in 0L..RECENT || account.isNotEmpty()) {
             recent.remove(path)
             return
         }
@@ -1341,6 +1377,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         }
         val key = if (path.startsWith("@") || route == "/item") path else tail
         val route = key.substringBefore('?')
+        val ticket = Any()
+        pending = ticket.takeIf { searching && !search.idle && searchProven && active != null }
         watch = active?.launch {
             try {
                 if (inWebsite) surface(searching && !lent) else lend(false)
@@ -1381,8 +1419,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                             if (clean == true) active?.launch { if (path == key && !inWebsite) { formShown = false; read(true) } }
                             else failure = "Hacker News shows another page now"
                         }
-        val ticket = Any()
-        pending = ticket.takeIf { searching && !search.idle && searchProven && active != null }
                         observeRead("item_head", target) { detailRead = it }
                     } else if (key == "/submit" && failure.isEmpty()) {
                         observe("submit_form", key) { form = it }
@@ -1430,6 +1466,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         }
                         // Losing the proof ends the request, and the next proof has to be of the same person.
                         snapshotFlow { searchProven }.collectLatest { proven ->
+                            if (!proven && pending === ticket) pending = null
+                            else if (proven && rows == null) pending = ticket
                             if (proven) observe("search_hits", request.archiveKey, request.size + 1) { answer ->
                                 val hits = answer.shown
                                 val meta = hits.firstOrNull()?.optJSONObject("meta") ?: return@observe
@@ -1471,8 +1509,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                                 failure = ""
                             }
                             return@coroutineScope
-                            if (!proven && pending === ticket) pending = null
-                            else if (proven && rows == null) pending = ticket
                         }
                         in barePages, "/lists", "/leaders", "/topcolors" -> {
                             observe("info_page", key) { info ->
@@ -1529,6 +1565,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { recordFailure(error); failure = "Couldn’t open this feed"; extending = false }
+            finally { if (pending === ticket) pending = null }
         }
     }
 
@@ -1569,7 +1606,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         var depth = comments[target].optInt("depth")
         fold(id, false)
         for (index in target - 1 downTo 0) {
-            finally { if (pending === ticket) pending = null }
             if (depth == 0) break
             val row = comments[index]
             if (row.optInt("depth") < depth) {

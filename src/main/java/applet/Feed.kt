@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -57,7 +58,27 @@ internal fun Feed(reader: Reader, modifier: Modifier) {
     HorizontalPager(pager, modifier, key = { main[it].path }) { index ->
         val path = main[index].path
         if (path == reader.path && reader.siteNotice != null) Interruption(reader)
-        else CompositionLocalProvider(LocalInert provides remember(path) { { path != reader.path } }) { Listing(reader, 0.dp, path) }
+        else Beside({ path != reader.path }) { Listing(reader, 0.dp, path) }
+    }
+}
+
+/**
+ * A list that a swipe brings into view only shows what is there. Until it is the one in front it takes no taps and has
+ * nothing for a screen reader. A drag still turns the page.
+ */
+@Composable
+private fun Beside(beside: () -> Boolean, content: @Composable () -> Unit) {
+    val asked by rememberUpdatedState(beside)
+    val inert = remember { { asked() } }
+    Box(Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (inert()) event.changes.forEach { if (it.changedToDown()) it.consume() }
+            }
+        }
+    }.then(if (beside()) Modifier.clearAndSetSemantics { } else Modifier)) {
+        CompositionLocalProvider(LocalInert provides inert, content = content)
     }
 }
 
