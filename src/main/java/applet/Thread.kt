@@ -130,6 +130,10 @@ fun Detail(value: JSONObject, reader: Reader) {
     val head = value.optJSONObject("head")
     if (head == null) {
         val parts = value.optJSONArray("parts") ?: return
+        val page = reader.route
+        if (parts.length() == 0) return Empty(Art.STILL, "This page couldn’t be read here", "Hacker News still has it.") {
+            Action("Open the original page", tone = Tone.MAIN) { reader.site(page) }
+        }
         return Rich(parts, reader, Modifier.fillMaxWidth().padding(Gutter))
     }
     val story = head.optJSONObject("story")

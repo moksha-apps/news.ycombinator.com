@@ -74,7 +74,7 @@ internal fun Feed(reader: Reader, modifier: Modifier) {
 @Composable
 private fun ListTop(path: String, reader: Reader) {
     when (path) {
-        "/show" -> Strip("Info", "Rules for Show HN") { reader.site("/showhn.html") }
+        "/show" -> Strip("Info", "Rules for Show HN") { reader.open("/showhn.html") }
         "/jobs" -> Strip("Job", "Open the monthly “Who is hiring?” thread") { reader.openHiring() }
         else -> Spacer(Modifier.height(0.dp))
     }
@@ -332,7 +332,7 @@ private fun Waiting(reader: Reader) {
                 Divider()
             }
         }
-        route in listOf("/newsguidelines.html", "/newsfaq.html", "/formatdoc", "/lists") -> Loading {
+        route in barePages || route == "/lists" -> Loading {
             Column(Modifier.padding(Gutter)) {
                 repeat(4) { block ->
                     Bone(.5f, size = 18)

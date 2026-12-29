@@ -148,7 +148,7 @@ export function publishHn(page: PageRuntime, doc: Document, key: string) {
     if (path === "/r" && element) page.feed(FEEDS.form, "/submit").set({ rejected: true, ...changed(element) });
     return;
   }
-  if (["/formatdoc", "/newsfaq.html", "/newsguidelines.html", "/lists", "/leaders", "/topcolors"].includes(path)) {
+  if (["/formatdoc", "/newsfaq.html", "/newsguidelines.html", "/showhn.html", "/lists", "/leaders", "/topcolors"].includes(path)) {
     page.feed(FEEDS.info, key).set(sections.read(doc.documentElement));
     return;
   }

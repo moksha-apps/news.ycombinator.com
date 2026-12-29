@@ -1084,7 +1084,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (profiles.size > 48) profiles.remove(profiles.keys.first())
         profile = if (next.startsWith("/user?")) profiles[next.substringAfter("id=")] else null
         if (!push && history.isEmpty() && feeds.any { it.path == next }) home = next
-        val leftInfo = route in listOf("/newsfaq.html", "/newsguidelines.html", "/formatdoc") || next == "@search" && route == "/submit"
+        val leftInfo = route in barePages || next == "@search" && route == "/submit"
         path = next
         options = false
         commentMenu = null
@@ -1445,7 +1445,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                             }
                             return@coroutineScope
                         }
-                        "/newsguidelines.html", "/newsfaq.html", "/formatdoc", "/lists", "/leaders", "/topcolors" -> {
+                        in barePages, "/lists", "/leaders", "/topcolors" -> {
                             observe("info_page", key) { info ->
                                 val listed = info?.let(::infoRows)
                                 detail = info.takeIf { listed == null }
