@@ -231,7 +231,7 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         }
         Notice(unknown, "This reply was opened on Hacker News earlier. We can’t tell if it was posted as $owner. Look at your comments first.", "Info") {
             Action("My comments", tone = Tone.PLAIN, small = true) { reader.open("/threads?id=$owner") }
-            Action("It was posted", tone = Tone.PLAIN, small = true) { if (reader.account == owner) { forget(); reader.back() } }
+            Action("It was posted", tone = Tone.PLAIN, small = true) { if (reader.account == owner) { editor.posted(); tidy(); reader.back() } }
             Action("It wasn’t posted", tone = Tone.PLAIN, small = true) { answers.absent(editor) }
         }
         Notice(asks, when (answers.sight) {

@@ -50,7 +50,11 @@ private fun canonical(source: JSONObject) = JSONObject().apply {
     if (source.optBoolean("reviewed")) put("reviewed", true)
     if (source.text("to").isNotEmpty()) put("to", source.text("to"))
     source.optJSONObject("sent")?.let { sent ->
-        put("sent", JSONObject().apply { for (field in SENT) put(field, sent.text(field)) })
+        put("sent", JSONObject().apply {
+            for (field in SENT) put(field, sent.text(field))
+            // An earlier version kept this. It proves nothing here, and it stays until the attempt is closed.
+            sent.opt("before")?.let { put("before", it) }
+        })
     }
 }
 
@@ -63,7 +67,7 @@ internal fun wordsOf(draft: JSONObject) = fieldsOf(draft).apply {
     if (text("text").isBlank()) put("text", "")
 }
 private fun written(draft: JSONObject) = WORDS.any { draft.text(it).isNotBlank() }
-private fun kept(draft: JSONObject) = written(draft) || draft.optJSONObject("sent") != null
+private fun kept(draft: JSONObject) = written(draft) || draft.optJSONObject("sent") != null || draft.optBoolean("reviewed")
 
 /**
  * The words someone is working on, and beside them the one attempt to send them that has no known end. They are kept
@@ -115,7 +119,7 @@ class Draft(private val address: String) {
         private set
     /** There is something to go on writing. */
     val words get() = written(value)
-    /** There are words, or an attempt that is still open. */
+    /** There are words, or a question about sending them that is still open. */
     val kept get() = kept(value)
     /** The same, for what the phone has stored. */
     val stored get() = saved.isNotEmpty() && kept(JSONObject(saved))
@@ -239,11 +243,23 @@ class Draft(private val address: String) {
         save()
     }
 
+    /** Throws the words away. An open question about sending them stays, for only an answer ends that. */
     fun discard() {
         val open = sent
-        val to = value.text("to")
-        value = JSONObject().put("title", "").put("url", "").put("text", "")
-        if (open != null) value = canonical(JSONObject(value.toString()).put("to", to).also { hold(it, open) })
+        val asked = unknown
+        value = canonical(JSONObject().also {
+            if (open != null || asked) it.put("to", value.text("to"))
+            hold(it, open)
+            if (asked) it.put("reviewed", true)
+        })
+        edits++
+        save()
+    }
+
+    /** The person says that what an earlier version handed over was posted. The words and the question go together. */
+    fun posted() {
+        if (!unknown) return
+        value = canonical(JSONObject())
         edits++
         save()
     }

@@ -243,7 +243,7 @@ private fun ColumnScope.Drafts(reader: Reader, body: Modifier, end: Dp) {
                         else if (!draft.ready) Bone(.7f, size = 14)
                         else {
                             Label(words.joinToString(" "), 14f, color = muted, lines = 2, height = 1.45f)
-                            if (draft.sent != null) Label("May have been sent. Open it to check.", 13.5f, Modifier.padding(top = 2.dp), color = accent, height = 1.45f)
+                            if (draft.sent != null || draft.unknown) Label("May have been sent. Open it to check.", 13.5f, Modifier.padding(top = 2.dp), color = accent, height = 1.45f)
                         }
                     }
                     if (draft.words) IconAction("Delete", "Delete this draft", muted, enabled = draft.ready && !draft.conflict) {
