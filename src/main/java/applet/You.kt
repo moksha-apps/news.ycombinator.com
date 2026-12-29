@@ -221,13 +221,23 @@ private fun ColumnScope.Drafts(reader: Reader, body: Modifier, end: Dp) {
     val account = reader.account
     val index = remember(owner) { reader.draftList(context, owner) }
     val names = remember(owner, DraftIndex.changes) { if (owner.isEmpty()) emptyList() else index.entries().sortedDescending() }
-    // An earlier version could store a post without its name. There is one per person, so it can be looked up here.
-    LaunchedEffect(owner) {
-        if (owner.isNotEmpty() && "post" !in names) reader.draft(owner, "post", index).load()
+    // Names may be missing after a damaged file. They are looked for before anything else is written to the list.
+    var asked by remember(owner) { mutableIntStateOf(0) }
+    var incomplete by remember(owner) { mutableStateOf(false) }
+    LaunchedEffect(owner, asked) {
+        if (owner.isEmpty()) return@LaunchedEffect
+        incomplete = !index.mend()
+        // An earlier version could store a post without its name. There is one per person, so it can be looked up here.
+        if (!incomplete && "post" !in index.entries()) reader.draft(owner, "post", index).load()
     }
     Bar("Drafts", detail = if (names.isEmpty()) "" else "Kept on this phone", back = { reader.back() })
     Status(reader)
     LazyColumn(body.background(page), reader.scroll, PaddingValues(bottom = end + 24.dp)) {
+        if (incomplete) item("incomplete") {
+            Note("The list of your drafts can’t be read, so some may be missing here. Their words are still on this phone.", symbol = "Warning") {
+                Action("Try again", tone = Tone.PLAIN) { asked++ }
+            }
+        }
         items(names, key = { it }) { name ->
             val draft = remember(owner, name) { reader.draft(owner, name, index) }
             LaunchedEffect(draft) { draft.load() }
@@ -265,6 +275,6 @@ private fun ColumnScope.Drafts(reader: Reader, body: Modifier, end: Dp) {
                 Divider()
             }
         }
-        if (names.isEmpty()) item("none") { Middle { Empty(Art.STILL, "No drafts", "Anything you start and leave is kept here.") } }
+        if (names.isEmpty() && !incomplete) item("none") { Middle { Empty(Art.STILL, "No drafts", "Anything you start and leave is kept here.") } }
     }
 }

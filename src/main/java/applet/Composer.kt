@@ -361,7 +361,7 @@ private fun ColumnScope.Loaded(reader: Reader, owner: String, target: String,
     if (!editor.ready) {
         Bar(name, back = { reader.back() }, close = true)
         if (editor.failure.isEmpty()) WritingBones(target == "post")
-        else Empty(Art.PEAK, "Couldn’t read your draft", "It is still on this phone.") {
+        else Empty(Art.PEAK, "Couldn’t read your draft", "It is still on this phone, and nothing is written over it.") {
             val scope = rememberCoroutineScope()
             Action("Try again", tone = Tone.MAIN, symbol = "Refresh") { scope.launch { editor.load() } }
         }
@@ -413,7 +413,8 @@ internal fun Leaving(editor: Draft) =
     }
 
 /** The names of what [owner] has started here. */
-internal fun Reader.draftList(context: Context, owner: String) = DraftIndex(context, actions.draftKey(owner, "index"))
+internal fun Reader.draftList(context: Context, owner: String) =
+    DraftIndex(context.applicationContext, actions.draftKey(owner, "index")) { holdsDraft(owner, it) }
 
 /** Says that the words [before] are gone, with a way back. [who] is the account they belong to, empty for a guest. */
 internal fun Reader.thrownAway(owner: String, target: String, index: DraftIndex, before: JSONObject) {

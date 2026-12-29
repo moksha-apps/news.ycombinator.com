@@ -57,6 +57,27 @@ private fun canonical(source: JSONObject) = JSONObject().apply {
     }
 }
 
+/**
+ * Whether a stored record is a draft this version understands. One that isn't would look empty here, and an empty draft
+ * leaves the list and is written over.
+ */
+private fun understood(record: JSONObject): Boolean {
+    for (key in record.keys()) {
+        val value = record.get(key)
+        val fits = when (key) {
+            in WORDS, "to" -> value is String
+            "reviewed", "untouched" -> value is Boolean
+            "sent" -> value is JSONObject
+            else -> true
+        }
+        if (!fits) return false
+    }
+    return kept(canonical(record)) || record.keys().asSequence().all { it in WORDS || it in listOf("to", "reviewed", "untouched") }
+}
+
+/** What a record says that was read, for the person who has to know whether a draft is there. */
+internal fun holdsWords(record: JSONObject) = !understood(record) || kept(canonical(record))
+
 /** The words of a draft exactly as they stand. */
 internal fun fieldsOf(draft: JSONObject) = JSONObject().apply { for (field in WORDS) put(field, draft.text(field)) }
 /** The words of a draft as they are sent. */
@@ -76,14 +97,15 @@ class Draft(private val address: String) {
     private var client: Session? = null
     private var scope: CoroutineScope? = null
     private var writer: Job? = null
-    private var inFlight: String? = null
+    /** The write whose end is not known. It may have arrived, also after it failed, until storage was read again. */
+    private var inFlight by mutableStateOf<String?>(null)
     private var interrupted: String? = null
     var alternative by mutableStateOf<JSONObject?>(null)
         private set
     /** The title another app gave with its link, as long as this draft is in memory. */
     var shared = ""
     val conflict get() = alternative != null
-    val pending get() = ready && (saved != value.toString() || writer?.isActive == true || conflict || hidden)
+    val pending get() = ready && (saved != value.toString() || writer?.isActive == true || inFlight != null || conflict || hidden)
 
     private var index: DraftIndex? = null
     private var name = ""
@@ -109,15 +131,15 @@ class Draft(private val address: String) {
     /** The words someone chose to keep, or found here. Closing the page asks about others only. */
     private var agreed by mutableStateOf("")
     /** There is something here that nobody has decided about, or that the phone hasn't stored. */
-    val undecided get() = fieldsOf(value).toString() != agreed || saved != value.toString() || writing || conflict || hidden
+    val undecided get() = fieldsOf(value).toString() != agreed || saved != value.toString() || writing || inFlight != null || conflict || hidden
 
-    /** The person keeps the words that stand here. */
-    internal fun agree() { agreed = fieldsOf(value).toString() }
+    /** The person keeps the words that stand here. While it is not known what is stored, there is nothing to agree to. */
+    internal fun agree() { if (!pending) agreed = fieldsOf(value).toString() }
 
     fun bind(session: Session, lifetime: CoroutineScope) {
         client = session
         scope = lifetime
-        if (pending || inFlight != null || leaving != null) save()
+        if (pending || leaving != null) save()
     }
 
     fun unbind() {
@@ -208,8 +230,9 @@ class Draft(private val address: String) {
         if (ready) return
         try {
             val record = requireNotNull(client).get("drafts", address, Json)
-            revision = record?.revision
             val source = record?.value ?: JSONObject()
+            check(understood(source))
+            revision = record?.revision
             value = canonical(source)
             saved = value.toString()
             agreed = fieldsOf(value).toString()
@@ -249,7 +272,7 @@ class Draft(private val address: String) {
         value = canonical(JSONObject(value.toString()).put("sent", attempt).put("reviewed", true).put("untouched", true))
         finishWrite()
         val id = attempt.text("id")
-        if (!conflict && saved.isNotEmpty() && JSONObject(saved).optJSONObject("sent")?.text("id") == id) return true
+        if (!conflict && inFlight == null && saved.isNotEmpty() && JSONObject(saved).optJSONObject("sent")?.text("id") == id) return true
         // Nothing is sent without a record, so there is nothing to look for either.
         drop(id, false)
         save()
@@ -377,6 +400,7 @@ class Draft(private val address: String) {
         currentCoroutineContext().ensureActive()
         // Storage may reorder object fields. Compare a canonical draft, never raw JSON.
         val source = record?.value ?: JSONObject()
+        check(understood(source))
         val stored = canonical(source)
         val encoded = stored.toString()
         revision = record?.revision
