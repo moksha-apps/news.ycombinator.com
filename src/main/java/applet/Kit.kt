@@ -27,6 +27,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -262,24 +263,34 @@ internal data class Rect2(val x: Float, val width: Float)
 
 // ---- Fields ---------------------------------------------------------------
 
+/** How often any field got the keyboard. */
+private var fieldGains = 0
+
 /**
  * A field that takes the keyboard by itself when its page opens. A request made before the field is on the page does
- * nothing, and the control that was tapped can take the focus along when it leaves. So it is asked again until the field
- * has kept it for a moment, and letters typed at once arrive.
+ * nothing, so it is asked with each frame until the field has the keyboard, and once it has kept it for a frame this is
+ * over. What happens to the keyboard after that is the person's doing. It also ends when another window comes in front,
+ * when another field gets the keyboard, and when [take] is told that nobody wants it any more.
  */
-internal class Caret {
+internal class Caret(private val window: WindowInfo) {
     val requester = FocusRequester()
     var on = false
+    private var gains = 0
+    fun changed(now: Boolean) { if (now && !on) gains++; on = now }
+    /** For a tap that changed the text and leads back to it. */
     fun ask() { runCatching { requester.requestFocus() } }
-    suspend fun take() {
-        var kept = 0
+    suspend fun take(wanted: () -> Boolean = { true }) {
+        val others = fieldGains - gains
+        var front = false
         repeat(90) {
-            if (on) { if (++kept > 12) return } else { kept = 0; ask() }
+            if (on || !wanted() || fieldGains - gains != others || front && !window.isWindowFocused) return
+            if (window.isWindowFocused) { front = true; ask() }
             withFrameNanos { }
         }
     }
 }
-internal fun Modifier.caret(caret: Caret) = focusRequester(caret.requester).onFocusChanged { caret.on = it.isFocused }
+@Composable internal fun rememberCaret(): Caret { val window = LocalWindowInfo.current; return remember(window) { Caret(window) } }
+internal fun Modifier.caret(caret: Caret) = focusRequester(caret.requester).onFocusChanged { caret.changed(it.isFocused) }
 
 /** One line of text entry. A [label] above makes it a form field. A [symbol] makes it a search box. */
 @Composable
@@ -289,7 +300,7 @@ fun Input(value: String, hint: String, modifier: Modifier = Modifier, symbol: St
     val rim by animateColorAsState(if (error || focused) danger else edge, Motion.quick(), label = "rim")
     val halo by animateFloatAsState(if (focused) .12f else 0f, Motion.quick(), label = "halo")
     val fill = if (symbol != null || palettes.current.dark) card else Color.White
-    BasicTextField(value, change, modifier.onFocusChanged { focused = it.isFocused }.semantics { contentDescription = hint }, enabled,
+    BasicTextField(value, change, modifier.onFocusChanged { if (it.isFocused && !focused) fieldGains++; focused = it.isFocused }.semantics { contentDescription = hint }, enabled,
         singleLine = true, textStyle = TextStyle(color = ink, fontSize = 15.sp, fontFamily = Rounded), cursorBrush = SolidColor(accent),
         keyboardOptions = keyboard ?: KeyboardOptions(capitalization = if (symbol == null) KeyboardCapitalization.Sentences else KeyboardCapitalization.None,
             imeAction = if (submit == null) ImeAction.Done else ImeAction.Search),
@@ -326,7 +337,7 @@ fun Area(value: TextFieldValue, hint: String, modifier: Modifier = Modifier, lea
     val rim by animateColorAsState(if (error || focused) danger else edge, Motion.quick(), label = "rim")
     val halo by animateFloatAsState(if (focused) .12f else 0f, Motion.quick(), label = "halo")
     val fill = if (palettes.current.dark) card else Color.White
-    BasicTextField(value, change, modifier.onFocusChanged { focused = it.isFocused }.semantics { contentDescription = hint }, enabled,
+    BasicTextField(value, change, modifier.onFocusChanged { if (it.isFocused && !focused) fieldGains++; focused = it.isFocused }.semantics { contentDescription = hint }, enabled,
         textStyle = TextStyle(color = ink, fontSize = 15.sp, fontFamily = Rounded, lineHeight = 22.sp), cursorBrush = SolidColor(accent),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         decorationBox = { edit ->

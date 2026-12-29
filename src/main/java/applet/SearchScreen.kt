@@ -63,11 +63,11 @@ internal fun SearchTop(reader: Reader) {
     var words by reader::words
     var sheet by reader.desk::page
     val focus = LocalFocusManager.current
-    val field = remember { Caret() }
+    val field = rememberCaret()
     val asked = remember { reader.focusSearch }
-    LaunchedEffect(reader.focusSearch) { if (reader.focusSearch != asked) field.take() }
+    LaunchedEffect(reader.focusSearch) { if (reader.focusSearch != asked) field.take { reader.searching } }
     // The field had the keyboard before the phone was turned, or before the account was checked again.
-    LaunchedEffect(Unit) { if (reader.typing) field.take() }
+    LaunchedEffect(Unit) { if (reader.typing) field.take { reader.typing } }
     LaunchedEffect(request.query, reader.typing) {
         if (!reader.typing) { words = request.query; focus.clearFocus() }
     }

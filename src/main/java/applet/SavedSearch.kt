@@ -17,7 +17,7 @@ internal fun SavedSearch(reader: Reader, place: String, body: Modifier, end: Dp)
     val library = reader.library
     val shelf = reader.shelf
     var within by remember(place) { mutableStateOf(place) }
-    val field = remember { Caret() }
+    val field = rememberCaret()
     val focus = LocalFocusManager.current
     LaunchedEffect(Unit) { if (shelf.words.isBlank()) field.take() }
     // The list follows the typing after a short pause.

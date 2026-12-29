@@ -229,9 +229,9 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
             current.value = limited
             if (limited.text != text) editor.edit("text", limited.text)
         }
-        val caret = remember { Caret() }
+        val caret = rememberCaret()
         // Someone who chose to reply came to write.
-        LaunchedEffect(Unit) { if (text.isEmpty()) caret.take() }
+        LaunchedEffect(Unit) { if (text.isEmpty()) caret.take { editor.leaving == null } }
         var whole by remember { mutableStateOf<JSONObject?>(null) }
         var looks by remember { mutableStateOf(false) }
         val context = LocalContext.current

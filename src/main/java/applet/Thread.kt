@@ -73,7 +73,7 @@ internal fun ThreadBar(reader: Reader) {
 @Composable
 private fun Finder(reader: Reader) {
     val filter = reader.threadFilter
-    val caret = remember { Caret() }
+    val caret = rememberCaret()
     LaunchedEffect(Unit) { caret.take() }
     val asking = filter.term.isNotBlank()
     if (asking) LaunchedEffect(reader.partsLoaded, reader.parts) { reader.loadNextPart() }

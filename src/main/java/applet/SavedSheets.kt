@@ -185,7 +185,7 @@ private fun NamingSheet(reader: Reader, form: ShelfSheet.Naming) {
         return
     }
     SheetTitle(if (mine == null) "New category" else "Edit category")
-    val field = remember { Caret() }
+    val field = rememberCaret()
     LaunchedEffect(form) { if (mine == null) field.take() }
     Column(Modifier.padding(horizontal = Gutter)) {
         Field("Name", Modifier.padding(top = 12.dp), error = if (taken) "You already have “$clean”. Pick another name." else shelf.problem) {
@@ -236,7 +236,7 @@ private fun NoteSheet(reader: Reader, form: ShelfSheet.Noting) {
     val clean = form.text.trim()
     val length = clean.codePointCount(0, clean.length)
     val over = length > NOTE_LIMIT
-    val field = remember { Caret() }
+    val field = rememberCaret()
     LaunchedEffect(form) { field.take() }
     SheetTitle("Note")
     Column(Modifier.padding(horizontal = Gutter)) {
