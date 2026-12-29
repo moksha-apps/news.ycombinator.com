@@ -81,6 +81,7 @@ export const loadArchive: FeedLoad = async (key, signal, feed) => {
       hit.comment.parts = [{ text: hit.comment.parts.map(p => p.text).join("").slice(0, 800) }];
       hit.comment.tooLong = true;
     }
+    if (hit.kind === "story" && Array.isArray(raw._tags) && raw._tags.includes("job")) hit.story.job = true;
     rows.push({ key: id, value: hit });
   }
   rows.unshift({ key: "meta", value: { meta: { pages: result.nbPages, hits: result.nbHits, site: domain } } });

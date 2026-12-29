@@ -104,6 +104,14 @@ class Actions(private val reader: Reader) {
     /** What the site says the person did. It counts only while they are verified in the document it was read in. */
     private fun marked(row: JSONObject, field: String) = reader.stands(row) && row.optBoolean(field)
 
+    /**
+     * A job takes no votes, so there is none to look up either. The site gives it no points, no comments and nobody who
+     * posted it. The search service says so itself, for there a job can have both points and a name. A saved row never
+     * says how many comments there are, so there the missing name decides.
+     */
+    internal fun jobRow(row: JSONObject) = row.optBoolean("job") || row.text("title").isNotEmpty() && row.text("score").isBlank() &&
+        row.text("comments").isBlank() && (row.has("comments") || row.text("submitter").isBlank() && row.text("author").isBlank())
+
     /** The vote as the screen should show it. [Vote.act] is null where this row cannot take one. */
     internal fun voteOf(row: JSONObject, done: String = "Upvoted"): Vote {
         val id = row.text("id")
@@ -117,9 +125,7 @@ class Actions(private val reader: Reader) {
         // Such a row is voted on at its own page.
         val away = row.optBoolean("earlier") || reader.path.startsWith("@")
         val own = reader.account.isNotEmpty() && reader.account in listOf(row.text("submitter"), row.text("author"))
-        // A job has neither points nor comments, and no vote to look up.
-        val job = row.text("title").isNotEmpty() && score == null && row.text("comments").isBlank()
-        val possible = !own && (reader.signedOut || !known && !job || on || away || row.optBoolean("canVote"))
+        val possible = !own && !jobRow(row) && (reader.signedOut || !known || on || away || row.optBoolean("canVote"))
         return Vote(on, known, shown, if (!possible) null else ({
             if (!known) reader.site("/item?id=$id", "Your vote shows here. Change it here too")
             else mark(if (on) Effect.UNVOTE else Effect.UPVOTE, Wish("vote:$id", !on, wish?.was ?: on, wish?.score ?: score, if (!on) done else if (reader.route == "/item") "Vote removed" else "Vote taken back"),

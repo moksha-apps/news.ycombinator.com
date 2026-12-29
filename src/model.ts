@@ -22,6 +22,8 @@ export interface Story {
   articleUrl: string | null;
   domain: string | null;
   submitter: string | null;
+  /** The search service says it is a job, which takes no votes. HN's own rows show it by what they leave out. */
+  job?: true;
   /** HN put the story away: readers flagged it, or it is dead. */
   killed?: "flagged" | "dead";
   score: string | null;
