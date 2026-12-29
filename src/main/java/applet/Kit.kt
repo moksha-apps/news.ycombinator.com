@@ -438,6 +438,16 @@ fun Entry(title: String, detail: String = "", symbol: String? = null, tint: Colo
         else -> Modifier.clickable(enabled, role = Role.Button, onClick = action)
     }
     val tall = if (trail == null) 12.dp else if (lead != null) 10.dp else 2.dp
+    // In a sheet that is still opening the rows get their words one after the other.
+    val fill = LocalFill.current
+    if (fill != null) {
+        val turn = remember { fill.turn() }
+        val waits by remember { derivedStateOf { fill.open <= turn } }
+        if (waits) {
+            val words = with(LocalDensity.current) { (15.sp * 1.4f).toDp() + if (detail.isEmpty()) 0.dp else (13.sp * 1.4f).toDp() + 1.dp }
+            return Spacer(Modifier.fillMaxWidth().height(maxOf(52.dp, words + tall * 2 + if (trail != null) 12.dp else 0.dp) + 1.dp))
+        }
+    }
     Column(Modifier.fillMaxWidth()) {
         Row(touch.fillMaxWidth().heightIn(min = 52.dp).padding(start = Gutter, end = if (trail != null) 4.dp else Gutter, top = tall, bottom = tall),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -106,6 +106,19 @@ private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>
 }
 private val scrim = Color(0x7a22100c)
 
+/**
+ * How many rows of a sheet have their words by now. Those of a whole menu take several frames to set, and the sheet
+ * already slides in, so each row first holds its place empty.
+ */
+internal class Fill {
+    var open by mutableIntStateOf(0)
+    private var asked = 0
+    fun turn() = asked++
+}
+internal val LocalFill = staticCompositionLocalOf<Fill?> { null }
+/** More rows than a sheet shows without scrolling. */
+private const val SHEET_ROWS = 16
+
 /** A bottom sheet for menus and choices. It follows the finger, also when its own list is already at the top. */
 @Composable
 fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnScope.(T) -> Unit) {
@@ -197,7 +210,18 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
             .nestedScroll(drag).navigationBarsPadding().imePadding().semantics { paneTitle = "Options" }) {
             Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 9.dp, bottom = 5.dp).size(36.dp, 4.dp)
                 .background(if (palettes.current.dark) edge else Color(0xffcdbfb3), RoundedCornerShape(2.dp)))
-            Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(bottom = 18.dp)) { content(shown) }
+            // The first frame has the window, the shade and the edge of the sheet. The words come in the ones after it.
+            val fill = remember { Fill() }
+            var begun by remember { mutableStateOf(false) }
+            LaunchedEffect(fill) {
+                withFrameNanos { }
+                begun = true
+                while (fill.open < SHEET_ROWS) { withFrameNanos { }; fill.open += 2 }
+                fill.open = Int.MAX_VALUE
+            }
+            if (begun) CompositionLocalProvider(LocalFill provides fill) {
+                Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(bottom = 18.dp)) { content(shown) }
+            }
         }
     }
 }
