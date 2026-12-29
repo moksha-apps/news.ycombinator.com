@@ -66,16 +66,20 @@ fun Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = palettes
     BasicText(text.uppercase(), modifier, style = TextStyle(color = color, fontSize = 11.sp, lineHeight = 15.sp,
         letterSpacing = .08.em, fontFamily = Mono))
 
+private class Counted(var first: Pair<Int, String>, var sure: Boolean, var moved: Boolean = false)
+
 /** A number that rolls up when it grows and down when it shrinks. */
 @Composable
-fun Rolling(value: Int, text: String, size: Float, color: Color, weight: FontWeight = FontWeight.Medium) {
-    val first = remember { value to text }
-    val moved = remember { booleanArrayOf(false) }
+fun Rolling(value: Int, text: String, size: Float, color: Color, weight: FontWeight = FontWeight.Medium, sure: Boolean = true) {
     val target = value to text
-    if (target != first) moved[0] = true
+    val count = remember { Counted(target, sure) }
+    // It starts anew where its proof goes or comes back, so no digit of the other count rolls past. The same text stays
+    // in place for that: new ones in every row would slow each later movement of the list.
+    if (count.sure != sure) { count.first = target; count.moved = false; count.sure = sure }
+    else if (target != count.first) count.moved = true
     // Every row has a count and hardly any of them changes, so nothing is set up to move until one does.
-    if (!moved[0]) return Label(text, size, color = color, weight = weight, lines = 1)
-    val state = remember { MutableTransitionState(first) }
+    if (!count.moved) return Label(text, size, color = color, weight = weight, lines = 1)
+    val state = remember { MutableTransitionState(count.first) }
     state.targetState = target
     rememberTransition(state, "count").AnimatedContent(transitionSpec = {
         val way = if (targetState.first >= initialState.first) 1 else -1
@@ -199,8 +203,7 @@ fun Mark(symbol: String, text: String, description: String, modifier: Modifier =
         val faint = if (enabled) color else color.copy(alpha = .45f)
         Box(lift?.let { Modifier.graphicsLayer { scaleX = it.value; scaleY = it.value } } ?: Modifier) { Symbol(symbol, if (sure) faint else faint.copy(alpha = UNSURE), size, on) }
         val weight = if (on) FontWeight.Bold else FontWeight.Medium
-        // It starts anew where its proof goes or comes back, so no digit of the other count rolls past.
-        if (count != null) key(sure) { Rolling(count, text, 13.5f, faint, weight) }
+        if (count != null) Rolling(count, text, 13.5f, faint, weight, sure)
         else if (text.isNotEmpty()) Label(text, 13.5f, color = faint, weight = weight, lines = 1)
     }
 }
