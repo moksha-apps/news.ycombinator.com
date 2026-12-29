@@ -229,7 +229,7 @@ private fun Poll(choices: JSONArray, reader: Reader) {
             val option = choices.getJSONObject(index)
             val on = option.optBoolean("voted")
             Personal(on, plain = { Choice(option, false, false) {} }) {
-                Choice(option, on, poll.isNotEmpty()) { reader.actions.choose(poll) }
+                Choice(option, on, poll.isNotEmpty(), reader.actions.words(Effect.CHOOSE, poll, "Vote on Hacker News").first) { reader.actions.choose(poll) }
             }
         }
         Label("Voting opens this poll on Hacker News.", 13f, color = muted)
@@ -237,13 +237,13 @@ private fun Poll(choices: JSONArray, reader: Reader) {
 }
 
 @Composable
-private fun Choice(option: JSONObject, on: Boolean, enabled: Boolean, choose: () -> Unit) {
+private fun Choice(option: JSONObject, on: Boolean, enabled: Boolean, label: String = "", choose: () -> Unit) {
     val sure = option.has("voted")
     val tint = shade(if (on) up else muted, sure)
     val rim = shade(if (on) up else edge, sure)
     val fill = if (palettes.current.dark) card else androidx.compose.ui.graphics.Color.White
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corner).background(fill).border(1.dp, rim, Corner)
-        .clickable(enabled, role = Role.Button, onClickLabel = "Vote on Hacker News", onClick = choose)
+        .clickable(enabled, role = Role.Button, onClickLabel = label, onClick = choose)
         .semantics { if (sure) selected = on }.padding(horizontal = 14.dp, vertical = 8.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Symbol("Vote", tint, 18)

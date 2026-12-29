@@ -124,7 +124,7 @@ private fun Vouch(row: JSONObject, reader: Reader) {
     val vouched = reader.actions.has(CommentMark.VOUCH, row)
     if (!vouched && !row.optBoolean("canVouch")) return
     if (vouched) Label("Vouched", 13f, Modifier.padding(top = 6.dp, bottom = 10.dp).unpictured(), up, FontWeight.Bold)
-    else Action(if (Effect.VOUCH.on) "Vouch for it" else "Vouch on Hacker News", Modifier.padding(top = 8.dp, bottom = 10.dp).unpictured(), small = true) { reader.actions.set(CommentMark.VOUCH, row, true) }
+    else Action(reader.actions.words(Effect.VOUCH, row.text("id"), if (Effect.VOUCH.on) "Vouch for it" else "Vouch on Hacker News").first, Modifier.padding(top = 8.dp, bottom = 10.dp).unpictured(), small = true) { reader.actions.set(CommentMark.VOUCH, row, true) }
 }
 
 @Composable
@@ -136,7 +136,7 @@ private fun Answers(row: JSONObject, reader: Reader) {
     if (!offered && !answer) return Spacer(Modifier.height(10.dp))
     // The words line up with the text above. Their touch targets reach past them.
     Row(Modifier.offset(x = (-10).dp).unpictured()) {
-        if (offered) Small(if (!vote.known) vote.line else if (vote.on) "Upvoted" else "Upvote", "Vote", vote.on, vote.act != null, vote.spoken, vote.known) { vote.act?.invoke() }
+        if (offered) Small(if (!vote.plain) vote.line else if (vote.on) "Upvoted" else "Upvote", "Vote", vote.on, vote.act != null, vote.spoken, vote.known) { vote.act?.invoke() }
         if (answer) Small("Reply", "Reply") { reader.answer(id) }
     }
 }
@@ -179,7 +179,10 @@ internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.co
     SheetTitle(if (own) "Your comment" else author.ifBlank { "Comment" })
     if (own) {
         // The site keeps the last word: its own page shows the form, and its own button saves or deletes.
-        if (row.optBoolean("canEdit")) Entry("Edit", if (left > 0) timeToEdit(left) else "Finish on Hacker News", symbol = "Edit") { close(); reader.site("/edit?id=$id") }
+        if (row.optBoolean("canEdit")) {
+            val (line, note) = actions.words("Check your comment", "Edit", if (left > 0) timeToEdit(left) else "Finish on Hacker News")
+            Entry(line, note, symbol = "Edit") { close(); reader.site("/edit?id=$id", actions.caution) }
+        }
     } else {
         if (reader.route != "/item") {
             val vote = actions.voteOf(row)
@@ -194,9 +197,7 @@ internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.co
     }
     if (!own) {
         val favorite = actions.favoriteOf(row)
-        Entry(if (favorite) "Remove from favorites" else "Favorite on Hacker News", listOf("Public", (if (favorite) Effect.UNFAVORITE else Effect.FAVORITE).note).filter { it.isNotEmpty() }.joinToString(". "), symbol = "Favorite") {
-            close(); actions.favorite(row, !favorite)
-        }
+        FavoriteEntry(actions, row, favorite, "Public") { close(); actions.favorite(row, !favorite) }
     }
     if (body.isNotEmpty()) Entry("Copy text", symbol = "Copy") { close(); context.copy(body); reader.say("Comment copied") }
     Entry("Copy link", symbol = "Link") { close(); context.copy(link); reader.say("Link copied") }
@@ -208,15 +209,15 @@ internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.co
         Entry("View $author", symbol = "Me") { close(); reader.user(author) }
         val downvoted = actions.has(CommentMark.DOWNVOTE, row)
         if (downvoted || row.optBoolean("canDownvote"))
-            Entry(if (downvoted) "Take back your downvote" else "Downvote", CommentMark.DOWNVOTE.effect(!downvoted).note, symbol = "Downvote") { close(); actions.set(CommentMark.DOWNVOTE, row, !downvoted) }
+            Handoff(actions, CommentMark.DOWNVOTE.effect(!downvoted), id, if (downvoted) "Take back your downvote" else "Downvote", "Downvote") { close(); actions.set(CommentMark.DOWNVOTE, row, !downvoted) }
         reader.preferences?.let { rules ->
             Entry("Mute $author", symbol = "Mute") {
                 close(); reader.mutePerson(author)
             }
         }
         val flagged = actions.has(CommentMark.FLAG, row)
-        if (flagged) Entry("Take back your flag", Effect.UNFLAG_COMMENT.note, symbol = "Flag") { close(); actions.set(CommentMark.FLAG, row, false) }
-        else if (row.optBoolean("canFlagComment") || reader.path != "/item?id=$id") Entry("Flag", Effect.FLAG_COMMENT.note, symbol = "Flag", tint = danger) {
+        if (flagged) Handoff(actions, Effect.UNFLAG_COMMENT, id, "Take back your flag", "Flag") { close(); actions.set(CommentMark.FLAG, row, false) }
+        else if (row.optBoolean("canFlagComment") || reader.path != "/item?id=$id") Handoff(actions, Effect.FLAG_COMMENT, id, "Flag", "Flag", danger) {
             close()
             // The site's page is where it is decided then, so there is nothing to ask first.
             if (!Effect.FLAG_COMMENT.on) actions.set(CommentMark.FLAG, row, true) else reader.asking = Question("Flag this comment?", "For comments that break the guidelines.", "Flag", harmful = true) {
@@ -225,7 +226,10 @@ internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.co
         }
     }
     if (own) {
-        if (row.optBoolean("canDelete")) Entry("Delete", "Finish on Hacker News", symbol = "Delete", tint = danger) { close(); reader.site("/item?id=$id") }
+        if (row.optBoolean("canDelete")) {
+            val (line, note) = actions.words("Check if it’s still there", "Delete", "Finish on Hacker News")
+            Entry(line, note, symbol = "Delete", tint = danger) { close(); reader.site("/item?id=$id", actions.caution) }
+        }
         if (!row.optBoolean("canEdit") && !row.optBoolean("canDelete") && row.has("publishedAt") && left < 0)
             Label("Editing and deleting closed after two hours.", 13.5f, Modifier.padding(horizontal = Gutter, vertical = 14.dp), muted)
     }

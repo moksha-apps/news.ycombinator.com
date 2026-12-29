@@ -114,8 +114,8 @@ private fun ColumnScope.Settings(reader: Reader, settings: Appearance, body: Mod
                 if (activity != null) Entry("Browser and Moksha settings", arrow = true) { MokshaSettings.show(activity) }
                 Entry("About", arrow = true) { reader.open("@settings/about") }
             }
-            if (owner.isNotEmpty()) Entry("Sign out", "On Hacker News’s own page. Saved stories, categories and drafts stay on this phone.",
-                symbol = "Exit", tint = danger) { reader.signOut() }
+            if (owner.isNotEmpty()) Handoff(reader.actions, Effect.SIGN_OUT, "", "Sign out", "Exit", danger,
+                "On Hacker News’s own page. Saved stories, categories and drafts stay on this phone.") { reader.signOut() }
         }
     }
     Sheet(choice, { choice = null }) { ChoicePage(it, reader, settings) { choice = null } }

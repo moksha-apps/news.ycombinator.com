@@ -53,6 +53,17 @@ internal enum class Effect(private val command: String, private val target: Stri
         else -> "Only look at what your last try did"
     }
 
+    /** Said on a button for this change while it is not known whether an earlier one was made. It only offers to look. */
+    val look get() = when (this) {
+        UPVOTE, UNVOTE, CHOOSE, DOWNVOTE, UNDOWN -> "Check your vote"
+        FAVORITE, UNFAVORITE -> "Check if it’s a favorite"
+        HIDE, UNHIDE -> "Check if it’s hidden"
+        FLAG, FLAG_COMMENT, UNFLAG_COMMENT -> "Check if you flagged it"
+        VOUCH, UNVOUCH -> "Check if you vouched for it"
+        SIGN_OUT -> "Check who is signed in"
+        POST, SUBMIT, REPLY -> "Check what was sent"
+    }
+
     companion object {
         /** The change that [command] makes to [target]. Null for one that is not on the list, which is never sent. */
         fun of(command: String, target: String) = entries.firstOrNull {
@@ -156,11 +167,12 @@ class Actions(private val reader: Reader) {
         val away = row.optBoolean("earlier") || reader.path.startsWith("@")
         val own = reader.account.isNotEmpty() && reader.account in listOf(row.text("submitter"), row.text("author"))
         val possible = !own && !row.jobRow && !row.optBoolean("maybeJob") && (reader.signedOut || !known || on || away || row.optBoolean("canVote"))
-        return Vote(on, known, shown, if (!possible) null else ({
+        // An open try counts for what the row offers. Where the row does not know the vote, it may be either one.
+        val open = (if (!known) listOf(Effect.UPVOTE, Effect.UNVOTE) else listOf(if (on) Effect.UNVOTE else Effect.UPVOTE)).firstOrNull { review?.target == it.at(id) }
+        return Vote(on, known, shown, open != null, !known || unclear, if (!possible) null else ({
             if (!known) reader.site("/item?id=$id", when {
-                review?.target == Effect.UPVOTE.at(id) -> Effect.UPVOTE.check
-                review?.target == Effect.UNVOTE.at(id) -> Effect.UNVOTE.check
-                unread -> MAYBE
+                open != null -> open.check
+                unclear -> MAYBE
                 else -> "Your vote shows here. Change it here too"
             })
             else mark(if (on) Effect.UNVOTE else Effect.UPVOTE, Wish("vote:$id", !on, wish?.was ?: on, wish?.score ?: score, if (!on) done else if (reader.route == "/item") "Vote removed" else "Vote taken back"),
@@ -254,9 +266,27 @@ class Actions(private val reader: Reader) {
      */
     internal fun guide(effect: Effect, id: String = "") = when {
         review?.target == effect.at(id) -> effect.check
-        unread -> MAYBE
+        unclear -> MAYBE
         else -> effect.there
     }
+
+    /**
+     * It can't be told whether something was sent before and is still open: nobody is proven at this moment, or the
+     * record of the last action was not read. Until that is settled, nothing here offers a change as if it were new.
+     */
+    internal val unclear get() = !reader.signedOut && (reader.account.isEmpty() || unread || unsure)
+
+    /** What a button for [effect] on [id] says, and what stands under it. As a rule that is [line] and [note]. */
+    internal fun words(effect: Effect, id: String, line: String, note: String = effect.note) = when {
+        review?.target == effect.at(id) -> CHECK to TRIED
+        !effect.on && unclear -> effect.look to THERE
+        else -> line to note
+    }
+
+    /** The same for a change that the applet never makes itself. */
+    internal fun words(look: String, line: String, note: String) = if (unclear) look to THERE else line to note
+    /** What the site's header says over such a page. */
+    internal val caution get() = if (unclear) MAYBE else ""
 
     /**
      * The site's page is needed as it is: a change is on its way there, or it is not known yet whether one still is.
@@ -738,6 +768,9 @@ private const val FLIGHT = 16_000L
 
 /** Said on the site's page while the record of the last action can't be read. */
 private const val MAYBE = "It may be done already. Look before you tap"
+private const val CHECK = "Check on Hacker News"
+private const val TRIED = "Your last try may have worked"
+private const val THERE = "On Hacker News"
 
 /** The commands that scroll the site's page and change nothing on it. */
 private val movements = listOf("showComment", "showCommentForm", "showRest")
@@ -774,19 +807,28 @@ private fun named(operation: Submission): String {
     return if (id.isEmpty()) effect else "$effect, item $id"
 }
 
-/** [known] is false where nothing proves whether the person voted. Then [act] opens the item's own page, which shows it. */
-internal class Vote(val on: Boolean, val known: Boolean, val score: Int?, val act: (() -> Unit)?) {
+/**
+ * [known] is false where nothing proves whether the person voted. Then [act] opens the item's own page, which shows it.
+ * The last try at this vote is still [open], or it is [unclear] whether there was one. Then the arrow only offers to look.
+ */
+internal class Vote(val on: Boolean, val known: Boolean, val score: Int?, private val open: Boolean, unclear: Boolean, val act: (() -> Unit)?) {
     val effect get() = if (on) Effect.UNVOTE else Effect.UPVOTE
+    /** Pressing it can be offered as a change. */
+    val plain = !open && (!unclear || known && effect.on)
     /** Said to someone who can't see the arrow. */
-    val spoken get() = if (!known) (if (act == null) "Open the story to vote" else "Check your vote on Hacker News") else (if (on) "Upvoted" else "Upvote") + if (effect.on) "" else ", on Hacker News"
+    val spoken get() = when {
+        act == null && !known -> "Open the story to vote"
+        act != null && !plain -> (if (on) "Upvoted. " else "") + "Check your vote on Hacker News"
+        else -> (if (on) "Upvoted" else "Upvote") + if (effect.on) "" else ", on Hacker News"
+    }
     /** The line in a menu, and what stands under it. */
-    val line get() = if (!known) "Check your vote" else if (on) "Take back your vote" else "Upvote"
-    val note get() = if (known) effect.note else "Shown on Hacker News"
+    val line get() = if (open) CHECK else if (!plain) effect.look else if (on) "Take back your vote" else "Upvote"
+    val note get() = if (open) TRIED else if (plain) effect.note else "Shown on Hacker News"
 
     companion object {
         /** Two votes that a row shows and offers in the same way. */
         val looks = object : SnapshotMutationPolicy<Vote> {
-            override fun equivalent(a: Vote, b: Vote) = a.on == b.on && a.known == b.known && a.score == b.score && (a.act == null) == (b.act == null)
+            override fun equivalent(a: Vote, b: Vote) = a.on == b.on && a.known == b.known && a.score == b.score && a.line == b.line && (a.act == null) == (b.act == null)
         }
     }
 }

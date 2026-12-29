@@ -7,9 +7,11 @@ import android.content.Intent
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import org.json.JSONObject
 
 // The sheets and questions that any page can open.
 
@@ -53,17 +55,18 @@ private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMe
     val author = row.text("submitter")
     val left = 7200 - (System.currentTimeMillis() / 1000 - row.optLong("publishedAt"))
     val editable = reader.account.isNotEmpty() && author == reader.account && left > 0
-    if (editable) Entry("Edit title", timeToEdit(left), symbol = "Edit") { close(); reader.site("/edit?id=$id") }
+    if (editable) {
+        val (line, note) = actions.words("Check your story", "Edit title", timeToEdit(left))
+        Entry(line, note, symbol = "Edit") { close(); reader.site("/edit?id=$id", actions.caution) }
+    }
     val vote = actions.voteOf(row)
     if (!local && !inThread && vote.act != null) Entry(vote.line, vote.note, symbol = "Vote") { close(); vote.act.invoke() }
     Entry(if (reader.library.has(id)) "Saved, change categories" else "Save", symbol = "Saved") { close(); reader.keep(row) }
     if (!local) {
         val favorite = actions.favoriteOf(row)
-        Entry(if (favorite) "Remove from favorites" else "Favorite on Hacker News", listOf(if (inThread) "Public" else "Anyone can see your favorites", (if (favorite) Effect.UNFAVORITE else Effect.FAVORITE).note).filter { it.isNotEmpty() }.joinToString(". "), symbol = "Favorite") {
-            close(); actions.favorite(row, !favorite)
-        }
-        if (row.optBoolean("canUnhide")) Entry("Stop hiding", Effect.UNHIDE.note, symbol = "Show") { close(); actions.hide(row, false) }
-        else Entry("Hide", Effect.HIDE.note, symbol = "Hide") { close(); actions.hide(row, true) }
+        FavoriteEntry(actions, row, favorite, if (inThread) "Public" else "Anyone can see your favorites") { close(); actions.favorite(row, !favorite) }
+        if (row.optBoolean("canUnhide")) Handoff(actions, Effect.UNHIDE, id, "Stop hiding", "Show") { close(); actions.hide(row, false) }
+        else Handoff(actions, Effect.HIDE, id, "Hide", "Hide") { close(); actions.hide(row, true) }
     }
     if (!inThread) Entry("Share", symbol = "Share") { close(); reader.sharing = row }
     if (row.text("title").isNotBlank()) Entry("Earlier discussions", symbol = "Clock") { close(); reader.openEarlier(row) }
@@ -90,15 +93,31 @@ private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMe
         Entry("Open original page", symbol = "Website") { close(); reader.site() }
     }
     if (editable) {
-        if (row.text("comments").firstOrNull()?.isDigit() != true)
-            Entry("Delete", "While nobody has commented, on Hacker News", symbol = "Delete", tint = danger) { close(); reader.site("/item?id=$id") }
+        if (row.text("comments").firstOrNull()?.isDigit() != true) {
+            val (line, note) = actions.words("Check if it’s still there", "Delete", "While nobody has commented, on Hacker News")
+            Entry(line, note, symbol = "Delete", tint = danger) { close(); reader.site("/item?id=$id", actions.caution) }
+        }
     }
-    if (row.optBoolean("canFlag")) Entry("Flag", Effect.FLAG.note, symbol = "Flag", tint = danger) {
+    if (row.optBoolean("canFlag")) Handoff(actions, Effect.FLAG, id, "Flag", "Flag", danger) {
         close()
         // The site's page is where it is decided then, so there is nothing to ask first.
         if (!Effect.FLAG.on) actions.flag(row) else reader.asking = Question("Flag this story?",
             "Flags are for posts that break the guidelines, not for ones you disagree with.", "Flag", harmful = true) { actions.flag(row) }
     }
+}
+
+/** A row for a change to the item [id]. While an earlier try may have worked, it offers to look and nothing else. */
+@Composable
+internal fun Handoff(actions: Actions, effect: Effect, id: String, line: String, symbol: String, tint: Color = ink, note: String = effect.note, act: () -> Unit) {
+    val (words, under) = actions.words(effect, id, line, note)
+    Entry(words, under, symbol = symbol, tint = tint, action = act)
+}
+
+@Composable
+internal fun FavoriteEntry(actions: Actions, row: JSONObject, on: Boolean, who: String, act: () -> Unit) {
+    val effect = if (on) Effect.UNFAVORITE else Effect.FAVORITE
+    Handoff(actions, effect, row.text("id"), if (on) "Remove from favorites" else "Favorite on Hacker News", "Favorite",
+        note = listOf(who, effect.note).filter { it.isNotEmpty() }.joinToString(". "), act = act)
 }
 
 @Composable
