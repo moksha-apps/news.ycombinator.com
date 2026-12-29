@@ -234,6 +234,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             ?: recent[path]?.takeIf { account.isEmpty() && now - it.saved in 0L..RECENT }?.stories
         return kept?.let(::wanted)
     }
+    /** Whose lists these are, also while the next page still has to prove it. Empty for a reader without an account. */
+    internal fun listsOf() = if (signedOut) "" else known
     /** Drops the pictures of earlier pages that a back gesture would show. */
     var forgetPages: () -> Unit = {}
 

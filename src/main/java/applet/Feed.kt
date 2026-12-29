@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -27,7 +28,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import java.util.Date
+import kotlin.math.abs
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import org.json.JSONObject
 
@@ -55,12 +58,34 @@ internal fun Feed(reader: Reader, modifier: Modifier) {
         if (it == current) reader.tab(reader.path) else reader.choose(main[it].path)
     }
     Status(reader)
-    HorizontalPager(pager, modifier, key = { main[it].path }) { index ->
+    HorizontalPager(pager, modifier, beyondViewportPageCount = 1, key = { main[it].path }) { index ->
         val path = main[index].path
+        val near by remember(index) { derivedStateOf { abs(pager.currentPage + pager.currentPageOffsetFraction - index) < 1f } }
+        val ready = near || prepared(reader, pager, index, near)
         if (path == reader.path && reader.siteNotice != null) Interruption(reader)
-        else Beside({ path != reader.path }) { Listing(reader, 0.dp, path) }
+        else if (ready) Beside({ path != reader.path }) { Listing(reader, 0.dp, path, near) { pager.isScrollInProgress } }
+        else Spacer(Modifier.fillMaxSize())
     }
 }
+
+/**
+ * Laying out a whole list takes longer than a frame, so the lists on both sides are laid out one after the other while
+ * nothing moves. One that was never read has nothing to lay out. Once there, a list stays while it is beside.
+ */
+@Composable
+private fun prepared(reader: Reader, pager: PagerState, index: Int, near: Boolean): Boolean {
+    var done by remember { mutableStateOf(near) }
+    LaunchedEffect(near) {
+        if (near) done = true
+        if (!done) snapshotFlow { !pager.isScrollInProgress && reader.rows != null && reader.peek(main[index].path) != null }.collectLatest {
+            if (it) { delay(if (index < pager.currentPage) 300 else 600); done = true }
+        }
+    }
+    return done
+}
+
+/** The rows a list showed last, and for whom. */
+private class Drawn(var rows: List<JSONObject>? = null, var owner: String = "")
 
 /**
  * A list that a swipe brings into view only shows what is there. Until it is the one in front it takes no taps and has
@@ -119,11 +144,18 @@ private fun arrival(waiting: Boolean): Animatable<Float, *> {
  * what is drawn, because that happens while both are moving.
  */
 @Composable
-internal fun Listing(reader: Reader, end: Dp, path: String = reader.path) = Column(Modifier.fillMaxSize()) {
+internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: Boolean = true, moving: () -> Boolean = { false }) = Column(Modifier.fillMaxSize()) {
     key(path, reader.search) {
         val front = path == reader.path
         val scroll = if (front) reader.scroll else reader.placeIn(path)
-        val rows by remember(reader) { derivedStateOf { if (path == reader.path) reader.rows?.let(reader::displayedRows) else reader.peek(path) } }
+        val drawn = remember { Drawn() }
+        // New copies of the same rows would all be drawn again in the middle of a swipe. They wait until it ends, unless
+        // someone else is reading now.
+        val rows by remember(reader) { derivedStateOf {
+            if (moving() && drawn.rows != null && drawn.owner == reader.listsOf()) drawn.rows
+            else if (path == reader.path) reader.rows?.let(reader::displayedRows) else reader.peek(path)
+        } }
+        SideEffect { drawn.rows = rows; drawn.owner = reader.listsOf() }
         val waiting = rows == null
         // A list follows the row at its top by key. At the very top, new stories should show instead.
         val first = rows?.firstOrNull()?.text("id")
@@ -135,6 +167,7 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path) = Colu
         val stale = front && waiting && reader.previousResults.isNotEmpty()
         val arrived = arrival(waiting && !stale)
         val grows = front && !reader.searching && reader.route !in listOf("/item", "/hidden", "/upvoted")
+        if (front && path == "/leaders") rows?.let { TopPoints(reader, it) }
         if (grows) LaunchedEffect(scroll) {
             // The next page is asked for while a few rows are still below the screen.
             snapshotFlow {
@@ -158,7 +191,8 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path) = Colu
                     }
                     if (!front) {
                         val list = rows
-                        if (list == null) item(key = "loading") { Loading { repeat(9) { StoryBones(it) } } }
+                        // Out of sight there is nothing to animate.
+                        if (list == null) { if (near) item(key = "loading") { Loading { repeat(9) { StoryBones(it) } } } }
                         else items(list, key = { it.getString("id") }, contentType = { it.has("parts") }) { Placed(it, reader, arrived) }
                         return@LazyColumn
                     }
@@ -167,7 +201,6 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path) = Colu
                     if (reader.detail == null) reader.openingStory?.let { item(key = "opening") { Head(it, null, reader) } }
                     if (!reader.threadFilter.open && !reader.onBoard) reader.detail?.let { item(key = "detail") { Detail(it, reader) } }
                     if (reader.failure.isNotEmpty()) item(key = "failure") {
-        if (front && path == "/leaders") rows?.let { TopPoints(reader, it) }
                         Centred(rows == null && reader.detail == null) { if (reader.searching) SearchFailure(reader) else Failure(reader) }
                     }
                     val list = rows
