@@ -108,7 +108,7 @@ internal fun SearchTop(reader: Reader) {
     // Opening a saved search counts as having seen what it finds.
     LaunchedEffect(saved?.name, reader.results) {
         if (saved != null && reader.results != null && (saved.fresh > 0 || saved.seen == 0L))
-            history.keep(saved.copy(seen = System.currentTimeMillis() / 1000, fresh = 0), saved)
+            history.found(request) { it.copy(seen = System.currentTimeMillis() / 1000, fresh = 0) }
     }
     Sheet(sheet.takeIf { it.isNotEmpty() }, { sheet = "" }) { name -> SearchSheet(reader, name, { sheet = it }, history) }
     Sheet(reader.desk.edit.takeIf { history != null }, { reader.desk.edit = null }) { SaveSearch(reader, it, history) }
@@ -132,7 +132,10 @@ internal fun SearchSheet(reader: Reader, name: String, show: (String) -> Unit, h
                 show("")
                 reader.desk.edit = SearchEdit(SavedSearch(request, request.title()), null)
             }
-            if (history != null && kept != null) Entry("Stop saving this search", symbol = "Saved") { show(""); if (history.current(reader)) history.remove(kept) }
+            if (history != null && kept != null) Entry("Stop saving this search", symbol = "Saved") {
+                show("")
+                if (history.current(reader) && !history.remove(kept)) reader.say(NOT_STORED)
+            }
             Entry("Copy link to results", symbol = "Link") { show(""); context.copy(request.link); reader.say("Link copied") }
             Entry("Share", symbol = "Share") { show(""); share(context, request.link) }
             Entry("Open on hn.algolia.com", symbol = "Website") { show(""); reader.site() }
@@ -180,7 +183,7 @@ internal fun SearchHome(reader: Reader, end: Dp) {
         }
         if (history != null && history.saved.isNotEmpty()) {
             item("saved") { Heading("Saved searches") }
-            items(history.saved, key = { "s" + it.search.archiveKey }) { entry ->
+            items(history.saved, key = { "s" + it.row }) { entry ->
                 Box(Modifier.animateItem(Motion.quick(), Motion.page(), Motion.quickOut())) {
                     Entry(entry.name, if (entry.fresh > 0) "${entry.fresh} new since ${sinceDay(entry.seen)}" else entry.search.brief(),
                         symbol = if (reader.looksFor(history, entry)) "Alerts" else "Saved", tint = if (entry.fresh > 0) accent else ink,
@@ -211,17 +214,21 @@ internal fun SearchHome(reader: Reader, end: Dp) {
         }
         Entry("Delete", symbol = "Delete", tint = danger) {
             menu = null
-            change { remove(entry) }
-            if (history?.failed != true) reader.say("Search deleted", "Undo") { change { if (find(entry.search) == null) keep(entry.copy(tell = telling)) } }
+            change {
+                if (remove(entry)) reader.say("Search deleted", "Undo") { change { if (saved.none(entry::same)) keep(entry.copy(tell = telling)) } }
+                else reader.say(NOT_STORED)
+            }
         }
     }
 }
 
 private const val TURNS_ON_ALL = "This also turns on the Saved searches switch in Settings. Your other searches stay quiet."
 
+private const val NOT_STORED = "This phone couldn’t save that. It is lost if you close the applet now."
+
 @Composable
 private fun NotStored(history: SearchHistory, reader: Reader) =
-    Notice(history.failed, "This phone couldn’t save your searches. The last changes may be gone when you close the applet.", "Warning") {
+    Notice(history.failed, "This phone couldn’t save your searches. The last changes are lost if you close the applet now.", "Warning") {
         Action("Try again", tone = Tone.PLAIN, small = true) { if (history.current(reader)) history.retry() }
     }
 
@@ -249,10 +256,7 @@ private fun NewMatches(reader: Reader, history: SearchHistory) = LaunchedEffect(
         val hits = reader.archivePage(entry.search.copy(sort = "byDate"), entry.seen.toString()) { reader.mayLook(history, entry) }
         if (hits == null) { if (reader.mayLook(history, entry)) return@LaunchedEffect else continue }
         looks[place] = System.currentTimeMillis()
-        history.find(entry.search)?.let { now ->
-            val fresh = hits.count { it.optLong("publishedAt") > now.seen }
-            if (fresh != now.fresh) history.keep(now.copy(fresh = fresh), now)
-        }
+        history.found(entry.search) { now -> now.copy(fresh = hits.count { it.optLong("publishedAt") > now.seen }) }
         delay(600)
     }
 }
@@ -460,9 +464,10 @@ private fun SaveSearch(reader: Reader, edit: SearchEdit, history: SearchHistory?
         reader.desk.edit = null
         if (history == null || !history.current(reader)) return@Action
         val entry = edit.entry.copy(search = next, name = edit.name.trim(), tell = edit.tell)
-        if (was != null) return@Action reader.lookFor(history, entry, edit.tell, was)
-        reader.lookFor(history, entry.copy(seen = System.currentTimeMillis() / 1000), edit.tell, history.find(next))
-        if (!history.failed) reader.say("Search saved", "View") { reader.searchFor(reader.searchDefault) }
+        if (was != null) reader.lookFor(history, entry, edit.tell, was)
+        else reader.lookFor(history, entry.copy(seen = System.currentTimeMillis() / 1000), edit.tell, history.find(next))
+        if (history.failed) reader.say(NOT_STORED)
+        else if (was == null) reader.say("Search saved", "View") { reader.searchFor(reader.searchDefault) }
     }
 }
 

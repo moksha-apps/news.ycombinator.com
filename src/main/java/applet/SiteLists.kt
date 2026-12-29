@@ -50,11 +50,11 @@ internal class SiteLists(private val reader: Reader, private val store: SharedPr
     }
 
     private fun key(owner: String, list: String) = reader.actions.draftKey(owner, "list:$list")
-    fun destination(owner: String, list: String) = store.getString(key(owner, list) + ".folder", "").orEmpty()
-    fun automatic(owner: String, list: String) = store.getBoolean(key(owner, list) + ".auto", false)
+    fun destination(owner: String, list: String) = store.text(key(owner, list) + ".folder").orEmpty()
+    fun automatic(owner: String, list: String) = store.flag(key(owner, list) + ".auto")
     fun resume(owner: String, list: String) = store.contains(key(owner, list))
     /** Stories of a list that could not be saved yet. */
-    private fun missing(owner: String, list: String) = store.getStringSet(key(owner, list) + ".missing", null).orEmpty().toSet()
+    private fun missing(owner: String, list: String) = store.names(key(owner, list) + ".missing")
     fun unsaved(owner: String, lists: List<String>) = lists.flatMap { missing(owner, it) }.toSet().size
     private var askedAt = 0L
     fun options(owner: String, list: String, folder: String, auto: Boolean) {
@@ -141,7 +141,7 @@ internal class SiteLists(private val reader: Reader, private val store: SharedPr
                     val prefix = key(owner, source)
                     var folder: Set<String>? = null
                     val first = "/$source?id=$owner"
-                    var path = if (launch) first else store.getString(prefix, first) ?: first
+                    var path = if (launch) first else store.text(prefix) ?: first
                     // A finished list is not read again when the other one stopped half way.
                     val left = missing(owner, source).toMutableSet()
                     if (!launch && path == FINISHED) { if (left.isEmpty()) continue else path = first }

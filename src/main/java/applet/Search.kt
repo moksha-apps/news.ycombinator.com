@@ -103,66 +103,98 @@ internal fun Search.title(): String {
 }
 
 /** A search kept by name. [seen] is when its results were last opened, and [fresh] how many came after that. */
-internal data class SavedSearch(val search: Search, val name: String, val tell: Boolean = false, val seen: Long = 0, val fresh: Int = 0)
+internal data class SavedSearch(val search: Search, val name: String, val tell: Boolean = false, val seen: Long = 0, val fresh: Int = 0) {
+    /** One row of the list. Two rows can look for the same thing under different names. */
+    val row get() = search.archiveKey + "\n" + search.query + "\n" + name
+    fun same(other: SavedSearch) = row == other.row
+}
 
 /** Recent and saved searches of one account, or of a reader without one. They never leave the phone. */
 internal class SearchHistory private constructor(context: Context, val owner: String) {
     private val store = context.getSharedPreferences("archive-search", Context.MODE_PRIVATE)
+    /** Changes that did not get into [store] wait here, so that a restart does not lose them. */
+    private val spare = context.getSharedPreferences("archive-search-spare", Context.MODE_PRIVATE)
     private val savedKey = "saved:$owner"
     private val recentKey = "recent:$owner"
     private val enabledKey = "retain:$owner"
+    /** Counts the writes in both files. The one with the higher count is newer. */
+    private val turnKey = "turn:$owner"
+    private var turn = maxOf(store.moment(turnKey), spare.moment(turnKey))
+    /** What [store] still has to take over. Null removes a key. */
+    private val owed = linkedMapOf<String, Any?>().apply {
+        if (spare.moment(turnKey) > store.moment(turnKey)) {
+            for (key in listOf(savedKey, recentKey)) spare.text(key)?.takeIf { listed(it) != null }?.let { put(key, it) }
+            (spare.all[enabledKey] as? Boolean)?.let { put(enabledKey, it) }
+        }
+    }
     /** Rows of a list that this version can’t read. They go back as they were with every change to it. */
     private val strays = mutableMapOf<String, List<Any>>()
     /** Something saved earlier can’t be read. It stays on the phone. */
     var unread by mutableStateOf(false)
         private set
-    /** The phone did not store the last change, so it may be gone once the applet closes. */
+    /** The phone stored the last change nowhere, so it is gone once the applet closes. */
     var failed by mutableStateOf(false)
         private set
     /** Lists that can’t be read and could not be moved aside. Nothing is written over them. */
     private val held = mutableSetOf<String>()
     var saved by mutableStateOf(load(savedKey))
         private set
-    var enabled by mutableStateOf(store.getBoolean(enabledKey, false))
+    var enabled by mutableStateOf(owed[enabledKey] as? Boolean ?: store.flag(enabledKey))
         private set
     var recent by mutableStateOf(if (enabled) load(recentKey).map { it.search } else emptyList())
         private set
 
+    init { if (owed.isNotEmpty()) flush() }
+
     /** True while these belong to whoever is verified now. A menu or a message may outlive that. */
     fun current(reader: Reader) = owner == reader.searcher
 
-    /** Changes that the phone did not store. */
-    private val owed = linkedMapOf<String, SharedPreferences.Editor.() -> Unit>()
-
     fun setRetention(on: Boolean) {
-        enabled = on
         if (!on) clear()
-        put(enabledKey) { putBoolean(enabledKey, on) }
+        else if (!enabled) recent = load(recentKey).map { it.search }
+        enabled = on
+        put(enabledKey, on)
     }
 
-    /** Every change to [key] goes through here. One that is not stored is told, and goes along with the next until it is. */
-    private fun put(key: String, change: SharedPreferences.Editor.() -> Unit): Boolean {
-        owed[key] = change
-        val stored = store.edit().apply { owed.values.forEach { it() } }.commit()
-        if (stored) owed.clear()
-        failed = !stored || held.isNotEmpty()
-        return stored
+    /** Every change goes through here. One that is not stored goes along with the next until it is. */
+    private fun put(key: String, value: Any?): Boolean {
+        owed[key] = value
+        return flush()
+    }
+
+    /** Returns whether everything shown would survive a restart. */
+    private fun flush(): Boolean {
+        turn++
+        val stored = store.edit().apply {
+            for ((key, value) in owed) if (key !in held) set(key, value)
+            // The other file stays the newer one while it has something that could not go here.
+            if (owed.keys.none { it in held }) putLong(turnKey, turn)
+        }.commit()
+        if (stored) owed.keys.retainAll(held)
+        val kept = listOf(savedKey, recentKey, enabledKey, turnKey)
+        // Nothing the person deleted is left behind there.
+        if (owed.isEmpty() && kept.any(spare::contains)) spare.edit().apply { kept.forEach(::remove) }.apply()
+        failed = owed.isNotEmpty() && !spare.edit().apply {
+            kept.forEach(::remove)
+            for ((key, value) in owed) if (!key.contains(UNREAD)) set(key, value ?: "[]")
+            putLong(turnKey, turn)
+        }.commit()
+        return !failed
     }
 
     /** Stores what is shown once more. */
     fun retry() {
-        for (key in held.toList()) store.getString(key, null)?.let { if (aside(key, it)) held -= key }
-        put(enabledKey) { putBoolean(enabledKey, enabled) }
-        if (enabled) writeRecent()
-        writeSaved()
+        for (key in held.toList()) store.all[key].let { if (it == null || aside(key, it)) held -= key }
+        flush()
     }
 
     fun clear() {
         recent = emptyList()
         strays.remove(recentKey)
         held -= recentKey
-        put(recentKey) { remove(recentKey).remove("$recentKey:unread") }
-        unread = strays.values.any { it.isNotEmpty() } || store.contains("$savedKey:unread")
+        for (key in store.all.keys) if (key.startsWith(recentKey + UNREAD)) owed[key] = null
+        put(recentKey, null)
+        unread = strays.values.any { it.isNotEmpty() } || setAside(savedKey)
     }
 
     fun submitted(search: Search) {
@@ -180,30 +212,37 @@ internal class SearchHistory private constructor(context: Context, val owner: St
     fun find(search: Search) = saved.firstOrNull { it.search.archiveKey == search.copy(page = 0).archiveKey }
 
     /**
-     * Adds a search, or puts the changed one where the old one was. Each search is there once, whatever its name. With
-     * [alone] no other one tells about new results any more. Returns whether the phone stored it.
+     * Adds a search, or puts the changed one where the old one was. Rows that look for the same thing under other names
+     * stay. With [alone] no other one tells about new results any more. Returns whether the phone stored it.
      */
     fun keep(entry: SavedSearch, before: SavedSearch? = null, alone: Boolean = false): Boolean {
         val clean = entry.copy(search = entry.search.copy(page = 0, prefix = false))
-        val old = before?.search?.archiveKey
         // The one to change was deleted meanwhile, so there is nothing to change.
-        if (old != null && saved.none { it.search.archiveKey == old }) return false
-        val rest = saved.filter { it.search.archiveKey == old || it.search.archiveKey != clean.search.archiveKey }
-        saved = if (old == null) listOf(clean) + rest else rest.map { if (it.search.archiveKey == old) clean else it }
-        if (alone) saved = saved.map { if (it.search.archiveKey == clean.search.archiveKey) it else it.copy(tell = false) }
+        if (before != null && saved.none(before::same)) return false
+        val rest = saved.filter { before?.same(it) == true || !it.same(clean) }
+        saved = if (before == null) listOf(clean) + rest else rest.map { if (it.same(before)) clean else it }
+        if (alone) saved = saved.map { if (it.same(clean)) it else it.copy(tell = false) }
         return writeSaved()
     }
 
-    fun remove(entry: SavedSearch) {
-        saved = saved.filter { it.search.archiveKey != entry.search.archiveKey }
+    /** The results of [search] were read. Every row that looks for it hears so. */
+    fun found(search: Search, change: (SavedSearch) -> SavedSearch) {
+        val next = saved.map { if (it.search.archiveKey == search.copy(page = 0).archiveKey) change(it) else it }
+        if (next == saved) return
+        saved = next
         writeSaved()
+    }
+
+    /** Returns whether the phone stored it. */
+    fun remove(entry: SavedSearch): Boolean {
+        saved = saved.filterNot(entry::same)
+        return writeSaved()
     }
 
     private fun writeRecent() = write(recentKey, recent.map { SavedSearch(it, "") })
     private fun writeSaved() = write(savedKey, saved)
 
     private fun write(key: String, searches: List<SavedSearch>): Boolean {
-        if (key in held) { failed = true; return false }
         val rows = JSONArray()
         for (entry in searches) {
             val s = entry.search
@@ -213,27 +252,26 @@ internal class SearchHistory private constructor(context: Context, val owner: St
                 .put("name", entry.name).put("tell", entry.tell).put("seen", entry.seen).put("fresh", entry.fresh))
         }
         strays[key].orEmpty().forEach { rows.put(it) }
-        return put(key) { putString(key, rows.toString()) }
+        return put(key, rows.toString())
     }
 
-    /** Moves [text] out of the way, next to any earlier one. If that can’t be stored, it stays where it was. */
-    private fun aside(key: String, text: String): Boolean {
-        val place = "$key:unread"
-        val earlier = store.getString(place, null)
-        if (store.edit().putString(place, earlier?.let { it + "\n" }.orEmpty() + text).remove(key).commit()) return true
-        store.edit().putString(key, text).putString(place, earlier).commit()
+    private fun setAside(key: String) = store.all.keys.any { it.startsWith(key + UNREAD) }
+
+    /** Moves [value] out of the way, next to any earlier one. If that can’t be stored, it stays where it was. */
+    private fun aside(key: String, value: Any): Boolean {
+        var place = key + UNREAD
+        while (store.contains(place)) place += "+"
+        if (store.edit().set(place, value).remove(key).commit()) return true
+        store.edit().set(key, value).remove(place).commit()
         return false
     }
 
     private fun load(key: String): List<SavedSearch> {
-        val text = store.getString(key, null) ?: "[]"
-        val rows = runCatching { JSONArray(text) }.getOrNull()
-        if (rows == null) {
-            // The next change writes over the list, so what can’t be read moves aside first.
-            if (!aside(key, text)) { held += key; failed = true }
-        }
-        if (rows == null || store.contains("$key:unread")) unread = true
-        if (rows == null) return emptyList()
+        // The next change writes over the list, so what can’t be read moves aside first.
+        store.all[key]?.takeIf { (it as? String)?.let(::listed) == null }?.let { if (!aside(key, it)) held += key }
+        if (key in held || setAside(key)) unread = true
+        val text = if (key in owed) owed[key] as? String else if (key in held) null else store.text(key)
+        val rows = listed(text ?: "[]") ?: return emptyList()
         val odd = mutableListOf<Any>()
         fun <T> stray(index: Int): T? { odd += rows.get(index); return null }
         return (0 until rows.length()).mapNotNull { index ->
@@ -244,13 +282,17 @@ internal class SearchHistory private constructor(context: Context, val owner: St
                 usernames = row.optBoolean("users", true), typo = row.optBoolean("typo", true))
             if (search.type !in searchTypes || search.sort !in searchOrders || search.period !in searchDates) return@mapNotNull stray(index)
             SavedSearch(search, row.text("name").ifBlank { search.title() }, row.optBoolean("tell"), row.optLong("seen"), row.optInt("fresh"))
-        }.distinctBy { it.search.archiveKey }.also {
+        }.groupBy { it.row }.values.map { copies ->
+            copies.first().copy(tell = copies.any { it.tell }, seen = copies.maxOf { it.seen }, fresh = copies.minOf { it.fresh })
+        }.also {
             strays[key] = odd
             if (odd.isNotEmpty()) unread = true
         }
     }
 
     companion object {
+        private const val UNREAD = ":unread"
+        private fun listed(text: String) = runCatching { JSONArray(text) }.getOrNull()
         private val opened = mutableMapOf<String, SearchHistory>()
         /** One copy for each owner, so every page shows the same rows. */
         fun of(context: Context, owner: String) = opened.getOrPut(owner) { SearchHistory(context.applicationContext, owner) }
@@ -261,11 +303,11 @@ private fun Context.archiveDefaults() = getSharedPreferences("archive-defaults",
 
 internal fun Context.searchDefaults(): Search {
     val prefs = archiveDefaults()
-    return Search(type = prefs.getString("type", null)?.takeIf { it in searchTypes } ?: "story",
-        sort = prefs.getString("sort", null)?.takeIf { it in searchOrders } ?: "byPopularity",
-        period = prefs.getString("period", null)?.takeIf { it in searchDates && it != "custom" } ?: "all",
-        size = prefs.getInt("size", 20).takeIf { it in searchSizes } ?: 20, body = prefs.getBoolean("body", true),
-        usernames = prefs.getBoolean("users", true), typo = prefs.getBoolean("typo", true))
+    return Search(type = prefs.text("type")?.takeIf { it in searchTypes } ?: "story",
+        sort = prefs.text("sort")?.takeIf { it in searchOrders } ?: "byPopularity",
+        period = prefs.text("period")?.takeIf { it in searchDates && it != "custom" } ?: "all",
+        size = prefs.amount("size", 20).takeIf { it in searchSizes } ?: 20, body = prefs.flag("body", true),
+        usernames = prefs.flag("users", true), typo = prefs.flag("typo", true))
 }
 
 internal fun Context.saveDefaults(search: Search) = archiveDefaults().edit()

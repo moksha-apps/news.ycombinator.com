@@ -7,25 +7,29 @@ import org.json.JSONObject
 internal enum class Mute(val label: String) { AUTHOR("Person"), DOMAIN("Domain"), TITLE("Title word") }
 
 internal class Reading(private val store: SharedPreferences) {
-    var dim by mutableStateOf(store.getBoolean("dimRead", true))
-    var showReplies by mutableStateOf(store.getBoolean("replyCount", true))
-    var external by mutableStateOf(store.getBoolean("external", false))
-    var readerFirst by mutableStateOf(store.getBoolean("first", false))
-    var showSource by mutableStateOf(store.getBoolean("source", true))
-    var prompt by mutableStateOf(store.getBoolean("prompt", false))
-    var defaultFolder by mutableStateOf(store.getString("defaultFolder", "").orEmpty())
+    var dim by mutableStateOf(store.flag("dimRead", true))
+    var showReplies by mutableStateOf(store.flag("replyCount", true))
+    var external by mutableStateOf(store.flag("external"))
+    var readerFirst by mutableStateOf(store.flag("first"))
+    var showSource by mutableStateOf(store.flag("source", true))
+    var prompt by mutableStateOf(store.flag("prompt"))
+    var defaultFolder by mutableStateOf(store.text("defaultFolder").orEmpty())
     private val history = mutableStateMapOf<String, Int>()
     private val mutedValues = mutableStateMapOf<Mute, Set<String>>()
     private val order = linkedSetOf<String>()
 
     init {
-        for (entry in store.getString("recentStories", "").orEmpty().split(',')) {
+        for (entry in store.text("recentStories").orEmpty().split(',')) {
             val value = entry.substringAfter(':').toIntOrNull() ?: continue
             val id = entry.substringBefore(':')
             order.add(id)
             history[id] = value
         }
-        for (key in Mute.entries) mutedValues[key] = store.getStringSet(key.name, emptySet()).orEmpty().toSet()
+        for (key in Mute.entries) {
+            mutedValues[key] = store.names(key.name)
+            // The next word muted writes over this, so what can't be read keeps a copy.
+            store.all[key.name]?.takeIf { it !is Set<*> }?.let { store.edit().putString(key.name + ":unread", it.toString()).apply() }
+        }
     }
 
     fun persist() {
@@ -68,9 +72,9 @@ internal class Reading(private val store: SharedPreferences) {
     }
 
     /** The comments folded in each thread. They stay on this phone. */
-    fun folds(thread: String) = store.getString("folds:$thread", "").orEmpty().split(',').filter { it.isNotEmpty() }
+    fun folds(thread: String) = store.text("folds:$thread").orEmpty().split(',').filter { it.isNotEmpty() }
     fun fold(thread: String, ids: Set<String>) {
-        val order = store.getString("folded", "").orEmpty().split(',').filter { it.isNotEmpty() && it != thread }
+        val order = store.text("folded").orEmpty().split(',').filter { it.isNotEmpty() && it != thread }
         val edit = store.edit()
         if (ids.isEmpty()) edit.remove("folds:$thread").putString("folded", order.joinToString(","))
         else {
@@ -81,7 +85,7 @@ internal class Reading(private val store: SharedPreferences) {
         edit.apply()
     }
 
-    fun lastVisit(id: String): Long = store.getLong("visited:$id", 0)
+    fun lastVisit(id: String): Long = store.moment("visited:$id")
     fun mark(story: JSONObject, now: Long = System.currentTimeMillis() / 1000) {
         val id = story.text("id")
         if (id.isEmpty()) return

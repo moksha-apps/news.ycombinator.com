@@ -19,18 +19,18 @@ private val black = Palette(true, 0xff1b1b1d, 0xff121214, 0xff2a2a2e, 0xfff3f3f1
 internal val themes = linkedMapOf("Moksha theme" to moksha, "Classic Light" to light, "Classic Dark" to black)
 internal val readingScale = staticCompositionLocalOf { 1f }
 class Appearance(private val prefs: SharedPreferences) {
-    var theme by mutableStateOf(when (val saved = prefs.getString("theme", null)) {
+    var theme by mutableStateOf(when (val saved = prefs.text("theme")) {
         "Light" -> "Classic Light"
         "Lights out", "Dimmed" -> "Classic Dark"
         else -> saved?.takeIf { it in themes } ?: "Moksha theme"
     })
-    var openingList by mutableStateOf(prefs.getString("openingList", "/")?.takeIf { path -> path == "@saved" || feeds.any { it.path == path } } ?: "/")
-    var size by mutableStateOf(prefs.getString("size", "Default") ?: "Default")
+    var openingList by mutableStateOf(prefs.text("openingList")?.takeIf { path -> path == "@saved" || feeds.any { it.path == path } } ?: "/")
+    var size by mutableStateOf(prefs.text("size") ?: "Default")
     /** The chosen size also holds for titles, menus and buttons. */
-    var everywhere by mutableStateOf(prefs.getBoolean("sizeEverywhere", false))
+    var everywhere by mutableStateOf(prefs.flag("sizeEverywhere"))
     /** The first page was answered. */
     var welcomed: Boolean
-        get() = prefs.getBoolean("welcomed", false)
+        get() = prefs.flag("welcomed")
         set(value) = prefs.edit().putBoolean("welcomed", value).apply()
     fun persist() {
         prefs.edit().putString("theme", theme).putString("openingList", openingList).putString("size", size)

@@ -29,7 +29,7 @@ internal fun directReplies(rows: List<JSONObject>, owner: String): List<Pair<JSO
 internal fun Reader.mayLook(history: SearchHistory, entry: SavedSearch) = history.current(this) && looksFor(history, entry)
 
 /** What the two switches of a saved search add up to. */
-internal fun Reader.looksFor(history: SearchHistory, entry: SavedSearch) = history.find(entry.search)?.tell == true &&
+internal fun Reader.looksFor(history: SearchHistory, entry: SavedSearch) = history.saved.any { it.same(entry) && it.tell } &&
     (history.owner == "guest" || activityChecks?.enabled(history.owner.removePrefix("user:"), "saved") == true)
 
 /** The switch that covers all saved searches of an account is off, so a yes to one of them turns it on. */
@@ -70,11 +70,11 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
     val unseen get() = if (seen == 0L) 0 else answers.orEmpty().count { it.second.optLong("publishedAt") > seen }
 
     private fun key(owner: String, kind: String) = reader.actions.draftKey(owner, "checks:$kind")
-    fun enabled(owner: String, kind: String) = revision >= 0 && store.getBoolean(key(owner, kind), false)
+    fun enabled(owner: String, kind: String) = revision >= 0 && store.flag(key(owner, kind))
     fun watching(owner: String) = owner.isNotBlank() && kinds.any { enabled(owner, it) }
     /** How often to look, in minutes. Zero means once, when the applet opens. */
     fun minutes(owner: String): Int {
-        val stored = if (revision < 0) 60 else store.getInt(key(owner, "minutes"), 60)
+        val stored = if (revision < 0) 60 else store.amount(key(owner, "minutes"), 60)
         return if (stored == 0) 0 else if (stored <= 60) 60 else 240
     }
     fun configure(owner: String, kind: String, on: Boolean) {
@@ -86,7 +86,7 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
     /** True once, for the first reply of someone who has not turned the check on. */
     fun firstReply(owner: String): Boolean {
         val asked = "asked:" + key(owner, "threads")
-        if (owner.isBlank() || enabled(owner, "threads") || store.getBoolean(asked, false)) return false
+        if (owner.isBlank() || enabled(owner, "threads") || store.flag(asked)) return false
         store.edit().putBoolean(asked, true).apply()
         return true
     }
@@ -138,7 +138,7 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
             if (minutes(owner) == 0) return@launch lookAround(owner)
             while (isActive && owner == reader.account) {
                 val interval = minutes(owner) * 60_000L
-                val elapsed = System.currentTimeMillis() - store.getLong(key(owner, "last"), 0L)
+                val elapsed = System.currentTimeMillis() - store.moment(key(owner, "last"))
                 // What an earlier start found is gone with it, so the first look of a start always happens.
                 if (answers == null || elapsed !in 0 until interval) {
                     lookAround(owner)
@@ -161,7 +161,7 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
         try {
             val page = site.page(owner, "threads", "/threads?id=$owner").items
             check(reader.account == owner)
-            if (seen == 0L) seen = store.getLong(key(owner, "seen"), 0L)
+            if (seen == 0L) seen = store.moment(key(owner, "seen"))
             // The first look sets the mark. Nothing before it counts as new.
             if (seen == 0L) {
                 seen = System.currentTimeMillis() / 1000
@@ -191,7 +191,7 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
     private suspend fun onStories(owner: String): List<ActivityNotice> {
         val page = reader.siteLists?.page(owner, "submitted", "/submitted?id=$owner") ?: return emptyList()
         val place = key(owner, "counts")
-        val before = runCatching { JSONObject(store.getString(place, "{}").orEmpty()) }.getOrDefault(JSONObject())
+        val before = runCatching { JSONObject(store.text(place) ?: "{}") }.getOrDefault(JSONObject())
         val now = JSONObject()
         val found = page.items.mapNotNull { story ->
             val id = story.text("id")
@@ -218,9 +218,9 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
             if (hits == null && !reader.mayLook(history, entry)) continue
             hits ?: throw LibraryError("Couldn’t check a saved search")
             val place = key(owner, "seen:" + search.archiveKey)
-            val since = store.getLong(place, 0)
+            val since = store.moment(place)
             val added = hits.count { since > 0 && it.optLong("publishedAt") > since }
-            history.saved.firstOrNull { it.search == search }?.let { now ->
+            history.saved.firstOrNull { it.same(entry) }?.let { now ->
                 history.keep(now.copy(fresh = hits.count { it.optLong("publishedAt") > now.seen }), now)
             }
             if (added > 0) found += ActivityNotice(entry.name, if (added == 1) "1 new result" else "$added new results", "Search") {

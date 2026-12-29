@@ -8,7 +8,7 @@ import org.json.JSONObject
 internal class DraftIndex(context: Context, private val namespace: String) {
     private val store = context.getSharedPreferences("draft-index", Context.MODE_PRIVATE)
     private val target = Regex("post|reply:[1-9][0-9]{0,19}")
-    fun entries() = store.getStringSet(namespace, emptySet()).orEmpty().filter { it.matches(target) }
+    fun entries() = store.names(namespace).filter { it.matches(target) }
     fun update(name: String, present: Boolean) {
         if (!name.matches(target)) return
         val records = entries().toMutableSet()
