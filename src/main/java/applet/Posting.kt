@@ -2,29 +2,24 @@ package applet
 
 import android.net.Uri
 import androidx.compose.runtime.*
-import computer.nirvana.moksha.sdk.FeedState
 import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 
 /**
- * Sends a post and finds out whether Hacker News took it. One tap on Submit is for the exact words on the page at that
- * moment, once, as the account that was verified then. Any later change calls it off. Whether it arrived is read from
- * the person's own submissions, never guessed from the page the site shows next. Until that is known the attempt stays
- * beside the draft, and nothing else is sent.
+ * Takes a post to the site's own form, where the person sends it, and finds out whether Hacker News took it. One tap is
+ * for the exact words on the page at that moment, once, as the account that was verified then. Any later change calls it
+ * off. Whether the post arrived is read from the person's own submissions, never guessed from the page the site shows
+ * next. Until that is known the attempt stays beside the draft, and the form is not opened for another one.
  */
 internal class Posting(private val reader: Reader) {
     enum class Stage {
-        WRITING, CHECKING, SENDING,
+        WRITING, CHECKING,
         /** The site's own form is about to cover the page. */
         OPENING,
         /** Nothing left the phone. */
         FAILED,
-        /** The site sent the form back. */
-        RETURNED,
-        /** The site does not name the account on its form, so the last step is on its page. */
-        HANDOVER,
         /** It may have been sent. */
         UNSURE, LOOKING,
         /** Looked for, and not among the person's submissions. */
@@ -36,19 +31,14 @@ internal class Posting(private val reader: Reader) {
     /** A story that already has this link. */
     var twin by mutableStateOf<JSONObject?>(null)
     private var warned = ""
-    /** The site's form is known to name nobody, so the button says where the last step is before it is tapped. */
-    var unnamed by mutableStateOf<Boolean?>(null)
-        private set
     /** On the way back to a page that shows who is signed in. */
     var coming by mutableStateOf(false)
         private set
-    val busy get() = stage == Stage.CHECKING || stage == Stage.SENDING || stage == Stage.OPENING || stage == Stage.LOOKING
-    /** Whether Submit may send. While an attempt is open it may not. */
-    val open get() = (stage == Stage.WRITING || stage == Stage.FAILED || stage == Stage.RETURNED) && !reader.actions.blocked
+    val busy get() = stage == Stage.CHECKING || stage == Stage.OPENING || stage == Stage.LOOKING
+    /** Whether the form may be opened. While an attempt is open it may not. */
+    val open get() = (stage == Stage.WRITING || stage == Stage.FAILED) && !reader.actions.blocked
     /** Nobody knows yet how the attempt ended. */
     val unsettled get() = stage == Stage.UNSURE || stage == Stage.UNLISTED
-    /** Set when a post has just ended without an answer, so the question comes up once. */
-    var fresh by mutableStateOf(false)
 
     /** The words of one tap. [after] is the newest submission there was before it, or empty when that is not known. */
     private class Attempt(val id: String, val owner: String, val fields: JSONObject, val after: String, val editor: Draft,
@@ -70,16 +60,6 @@ internal class Posting(private val reader: Reader) {
     private var owed = false
     /** The action that needs a review is this post, and the page already asks about it. */
     val asks get() = attempt.let { it != null && reader.actions.review?.submissionId == it.id }
-    /** Whether the words of the last step hold some that the site's own link cannot carry. */
-    val hasText get() = attempt?.post?.text("text").orEmpty().isNotEmpty()
-
-    /** Finds out what the button will do, while the person is still writing. */
-    suspend fun learn(owner: String) {
-        if (unnamed != null || owner.isEmpty()) return
-        val named = reader.siteLists?.formNamed(owner) ?: return
-        if (reader.account == owner) unnamed = !named
-    }
-
     /**
      * Only a tap calls this. [anyway] is the tap after the warning about a link that was posted before, and it counts
      * for that link alone. [copy] puts text where the person can paste it on the site, and [tidy] brings the list of
@@ -98,7 +78,7 @@ internal class Posting(private val reader: Reader) {
 
     private fun changed(next: Attempt): Stage {
         if (attempt === next) attempt = null
-        reader.say("You changed your post while it was being checked. Tap again to send it as it is now.")
+        reader.say("You changed your post while it was being checked. Tap again to go on with it as it is now.")
         return Stage.WRITING
     }
 
@@ -106,8 +86,7 @@ internal class Posting(private val reader: Reader) {
         val actions = reader.actions
         val owner = tapped.owner
         val editor = tapped.editor
-        var launched = false
-        work(Stage.CHECKING, { if (launched) Stage.UNSURE else Stage.FAILED }) {
+        work(Stage.CHECKING, { if (editor.sent == null) Stage.FAILED else Stage.UNSURE }) {
             actions.idle()
             // An action that still needs its review says so on the page. It is not this post's to answer.
             if (reader.account != owner) return@work Stage.FAILED
@@ -121,8 +100,6 @@ internal class Posting(private val reader: Reader) {
             val (posted, newest) = coroutineScope {
                 val other = async { if (link.isEmpty() || link == allowed) null else withTimeoutOrNull(4000) { earlier(link) } }
                 val before = async { reader.siteLists?.proof(owner, "submitted", 4000) }
-                val form = async { learn(owner) }
-                form.await()
                 other.await() to before.await()
             }
             if (reader.account != owner) return@work Stage.FAILED
@@ -134,39 +111,7 @@ internal class Posting(private val reader: Reader) {
             }
             val next = tapped.since(newest?.newest.orEmpty())
             attempt = next
-            when (unnamed) {
-                true -> return@work handOver(next)
-                null -> return@work Stage.HANDOVER
-                else -> Unit
-            }
-            // The applet sends only what it can look for afterwards. A list it can't make sense of leaves the site's page.
-            if (next.after.isEmpty()) return@work if (newest == null) Stage.FAILED else Stage.HANDOVER
-            stage = Stage.SENDING
-            val form = reader.submitForm() ?: return@work Stage.FAILED
-            val name = form.text("owner")
-            if (name.isNotEmpty() && name != owner) return@work Stage.FAILED
-            if (name.isEmpty() || !named(owner, 5000)) {
-                unnamed = true
-                return@work if (known(owner)) Stage.HANDOVER else Stage.FAILED
-            }
-            // The account came back with this page, and an older action may have come back with it.
-            actions.idle()
-            if (actions.blocked) return@work Stage.WRITING
-            if (!next.same) return@work changed(next)
-            if (actions.carry(owner, "preparePost", "post", next.post, still = { next.same }) != Fate.DONE)
-                return@work if (next.same) Stage.FAILED else changed(next)
-            if (!editor.record(next.record)) return@work Stage.FAILED
-            launched = true
-            val fate = actions.carry(owner, "submit", "submit", next.post, next.id, still = { next.same }) { look(next).id != null }
-            actions.prepared = ""
-            if (fate == Fate.NOT_SENT) {
-                if (!close(next)) return@work Stage.UNSURE
-                launched = false
-                return@work if (next.same) Stage.FAILED else changed(next)
-            }
-            if (fate != Fate.DONE && reader.submitForm(load = false)?.optBoolean("rejected") == true)
-                return@work if (close(next)) Stage.RETURNED else Stage.UNSURE
-            look(next).id?.let { arrived(next, it) } ?: Stage.UNSURE.also { fresh = true }
+            handOver(next)
         }
     }
 
@@ -201,16 +146,6 @@ internal class Posting(private val reader: Reader) {
             }
         }
         return stage
-    }
-
-    /** The button of the page that explains the last step. */
-    fun finishThere() {
-        val next = attempt ?: return
-        if (stage != Stage.HANDOVER || next.owner != reader.account) return
-        if (reader.holdsForm) return reader.leaveForm { finishThere() }
-        work(Stage.CHECKING, { if (next.editor.sent == null) Stage.HANDOVER else Stage.UNSURE }) {
-            handOver(if (next.after.isNotEmpty()) next else next.since(reader.siteLists?.proof(next.owner, "submitted", 4000)?.newest.orEmpty()).also { attempt = it })
-        }
     }
 
     /** Brings back an attempt whose end nobody knows, after the page or the whole applet was closed. */
@@ -251,7 +186,6 @@ internal class Posting(private val reader: Reader) {
     fun look() {
         val next = attempt ?: return
         if (busy || !mine(next)) return
-        fresh = false
         work(Stage.LOOKING, { Stage.UNSURE }) {
             val seen = look(next)
             if (seen.id != null) arrived(next, seen.id) else if (seen.whole) Stage.UNLISTED else Stage.UNSURE
@@ -275,14 +209,11 @@ internal class Posting(private val reader: Reader) {
 
     private fun write(owner: String) {
         if (coming) return
-        fun back() {
-            if (stage == Stage.HANDOVER || stage == Stage.RETURNED) { stage = Stage.WRITING; attempt = null }
-        }
-        if (reader.account.isNotEmpty()) return back()
+        if (reader.account.isNotEmpty()) return
         reader.leaveForm {
             coming = true
             with {
-                try { if (known(owner)) back() else reader.say("Couldn’t check who is signed in. Try again.") }
+                try { if (!known(owner)) reader.say("Couldn’t check who is signed in. Try again.") }
                 finally { coming = false }
             }
         }
@@ -293,7 +224,6 @@ internal class Posting(private val reader: Reader) {
         stage = Stage.WRITING
         twin = null
         attempt = null
-        fresh = false
         owed = false
     }
 
@@ -304,10 +234,8 @@ internal class Posting(private val reader: Reader) {
         stage = Stage.WRITING
         twin = null
         warned = ""
-        unnamed = null
         coming = false
         attempt = null
-        fresh = false
         owed = false
     }
 
@@ -326,7 +254,7 @@ internal class Posting(private val reader: Reader) {
                     stage = end ?: stopped()
                     if (reader.path != "@post" && mayFinish) when (stage) {
                         Stage.UNSURE, Stage.UNLISTED -> reader.say("Your post may not have been sent", "Look") { reader.open("@post") }
-                        Stage.HANDOVER, Stage.RETURNED, Stage.FAILED -> reader.say("Your post was not sent", "Look") { reader.open("@post") }
+                        Stage.FAILED -> reader.say("Your post was not sent", "Look") { reader.open("@post") }
                         else -> Unit
                     }
                 }
@@ -421,20 +349,6 @@ internal fun exactLink(first: String, second: String): Boolean {
         if (it.rawPath.isNullOrEmpty() && it.rawQuery == null && it.rawFragment == null) "$link/" else link
     }
     return whole(first.trim()).let { it != null && it == whole(second.trim()) }
-}
-
-/** The site's submit form as it stands. With [load] the page is opened first, which leaves it empty. */
-internal suspend fun Reader.submitForm(load: Boolean = true): JSONObject? {
-    val session = library.session
-    if (load && !session.loadPath("primary", "/submit")) return null
-    return withTimeoutOrNull(if (load) 12000 else 1500) {
-        session.readerRows("primary", "submit_form", "/submit", 1).use { stream ->
-            val state = stream.states.first {
-                it is FeedState.Failed || it is FeedState.Rows && !it.cached && it.items.firstOrNull()?.value?.optJSONObject("value") != null
-            }
-            (state as? FeedState.Rows)?.items?.first()?.value?.optJSONObject("value")
-        }
-    }
 }
 
 /** Two addresses of one page. The scheme, "www." and a closing slash make no difference. A port and a fragment do. */

@@ -24,7 +24,6 @@ private const val TITLE_LIMIT = 80
 @Composable
 internal fun ColumnScope.SubmitPage(reader: Reader, end: Dp) {
     val posting = reader.posting
-    if (posting.stage == Posting.Stage.HANDOVER && posting.mayFinish) return LastStep(reader)
     val guest = reader.signedOut && reader.account.isEmpty()
     val owner = if (guest) GUEST_AUTHOR else reader.account
     if (owner.isEmpty()) {
@@ -64,24 +63,18 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
         if (guest) reader.needs = "submit" else posting.submit(editor, anyway, context::copyPrivately, tidy)
     }
     LaunchedEffect(editor, posting.stage, editor.sent != null) { if (!guest) posting.resume(editor, context::copyPrivately, tidy) }
-    if (!guest) LaunchedEffect(owner) { posting.learn(owner) }
-    val there = !guest && posting.unnamed == true
     KeepDraft(reader, listOf(title, url, text).any { it.isNotBlank() } && !posting.busy, "Keep this for later?", "It goes in You › Drafts.", forget)
     Bar("Submit", back = { reader.back() }, close = true) {
         Action(when (posting.stage) {
             Posting.Stage.CHECKING, Posting.Stage.LOOKING -> "Checking…"
-            Posting.Stage.SENDING -> "Sending…"
             Posting.Stage.OPENING -> "Opening…"
             // The full name of the site leaves no room for the title in large text. The line under the form has it.
-            else -> if (!there) "Submit" else if (LocalDensity.current.fontScale > 1.3f) "Finish on site" else "Finish on Hacker News"
+            else -> if (guest) "Submit" else if (LocalDensity.current.fontScale > 1.3f) "Finish on site" else "Finish on Hacker News"
         }, Modifier.padding(end = 12.dp), Tone.MAIN, enabled = ready, small = true) { send() }
     }
     // What a post came to has its own words here. Everything else is said the usual way.
     if (posting.stage == Posting.Stage.WRITING || reader.actions.blocked && !posting.busy && !posting.asks) Status(reader)
-    Notice(posting.stage == Posting.Stage.FAILED, "Not sent as $owner. Your post is safe here. Try again.", "Warning")
-    Notice(posting.stage == Posting.Stage.RETURNED, "Hacker News sent the form back to $owner. Your post is safe here.", "Warning") {
-        Action("See why", tone = Tone.PLAIN, small = true) { posting.reopen() }
-    }
+    Notice(posting.stage == Posting.Stage.FAILED, "Hacker News was not opened, and nothing was sent as $owner. Your post is safe here. Try again.", "Warning")
     Notice(posting.stage == Posting.Stage.UNSURE, "It may have been sent as $owner, and we couldn’t tell from your submissions. Look before you send it again.", "Warning") {
         Action("Check again", tone = Tone.PLAIN, small = true) { posting.look() }
         Action("Your submissions", tone = Tone.PLAIN, small = true) { reader.site("/submitted?id=$owner") }
@@ -92,12 +85,6 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
         Action("Check again", tone = Tone.PLAIN, small = true) { posting.look() }
         Action("Your submissions", tone = Tone.PLAIN, small = true) { reader.site("/submitted?id=$owner") }
         Action("It wasn’t posted", tone = Tone.PLAIN, small = true) { posting.absent() }
-    }
-    LaunchedEffect(posting.fresh) {
-        if (posting.fresh && posting.stage == Posting.Stage.UNSURE) reader.asking = Question("Did that send?",
-            "The connection dropped while sending. We’ll look at your submissions before trying again, so it can’t post twice.",
-            "Check your submissions", "", owner = owner) { posting.look() }
-        posting.fresh = false
     }
     LazyColumn(Modifier.weight(1f).fillMaxWidth().background(page), contentPadding = PaddingValues(Gutter, 14.dp, Gutter, 24.dp + end)) {
         item("link") {
@@ -123,7 +110,7 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
             Field("Text", Modifier.padding(top = 14.dp)) {
                 Area(text, "Optional", Modifier.fillMaxWidth(), least = 130.dp) { editor.edit("text", fitting(text, it, 10000)) }
             }
-            Reveal(there) {
+            Reveal(!guest) {
                 Label("You send it on Hacker News’s own page. The link and title are filled in there" +
                     (if (text.isBlank()) "." else ", and your text is copied so you can paste it."), 13f,
                     Modifier.padding(top = 10.dp), muted, height = 1.45f)
@@ -142,22 +129,7 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
             Label("This link went up " + ageOf(story.optLong("publishedAt")) + " ago and has " + plural(comments, "comment") +
                 ". Submitting it now may only count as an upvote for that post.", 15.5f, Modifier.padding(bottom = 6.dp), height = 1.5f)
             Action("Open that thread", Modifier.fillMaxWidth(), Tone.MAIN) { posting.twin = null; reader.item(story.text("id")) }
-            Action("Submit anyway", Modifier.fillMaxWidth()) { send(true) }
-        }
-    }
-}
-
-/** The site's form does not say who is signed in, so the applet does not press its button. */
-@Composable
-private fun ColumnScope.LastStep(reader: Reader) {
-    val posting = reader.posting
-    Bar("Submit", back = { reader.posting.write() }, close = true)
-    Status(reader)
-    Alone {
-        Empty(Art.ARCH, "One last tap on Hacker News", "Their page may not say which account is signed in, so you send it yourself as ${reader.account}. " +
-            "The link and title are filled in there" + if (posting.hasText) ", and your text is copied so you can paste it." else ".") {
-            Action("Finish on Hacker News", tone = Tone.MAIN) { posting.finishThere() }
-            Action("Back to your post") { posting.write() }
+            Action("Go on anyway", Modifier.fillMaxWidth()) { send(true) }
         }
     }
 }

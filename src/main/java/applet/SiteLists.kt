@@ -107,9 +107,6 @@ internal class SiteLists(private val reader: Reader, private val store: SharedPr
     suspend fun proof(owner: String, source: String, wait: Long = 8000): ListBatch? =
         beside(owner, wait) { fetch(owner, source, "/$source?id=$owner")?.second }
 
-    /** Whether the site's submit form says that it is [owner]'s. Null when it can't be read. */
-    suspend fun formNamed(owner: String): Boolean? = beside(owner, 5000) { fetch(owner, "submit", "/submit")?.first?.optBoolean("named") }
-
     fun onLaunch(owner: String) {
         if (owner.isBlank() || owner == lastOwner) return
         lastOwner = owner

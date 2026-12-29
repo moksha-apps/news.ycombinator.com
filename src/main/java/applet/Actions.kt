@@ -22,9 +22,9 @@ internal enum class Effect(private val command: String, private val target: Stri
                            val there: String = "") {
     UPVOTE("setVoted", "vote:", true),
     UNVOTE("setVoted", "unvote:", true),
-    POST("preparePost", "post", true),
-    SUBMIT("submit", "submit", true),
-    SIGN_OUT("signOut", "session", true),
+    POST("preparePost", "post", false, "Check it and tap submit"),
+    SUBMIT("submit", "submit", false, "Check it and tap submit"),
+    SIGN_OUT("signOut", "session", false, "Tap logout to sign out"),
     CHOOSE("setVoted", "vote:", false, "Vote for your choice here"),
     REPLY("prepareReply", "reply:", false, "Your words are copied. Paste them here"),
     FAVORITE("setFavorite", "favorite:", false, "Tap favorite to add it"),
@@ -55,16 +55,7 @@ private const val RECORD = 2
 
 internal data class Decision(val label: String, val command: String, val target: String, val args: JSONObject, val owner: String,
                     val wish: Wish? = null, val page: String? = null, val undo: (() -> Unit)? = null,
-                    val proof: Proof? = null,
-                    val effect: Effect? = Effect.of(command, target),
-                    /** Names the one attempt this decision may become, so its record can be found again. */
-                    val id: String = UUID.randomUUID().toString())
-
-/** How an action ended. UNSURE means it may have reached the site, so it must not simply be sent again. */
-internal enum class Fate { DONE, NOT_SENT, UNSURE }
-
-/** For an action that leaves the page: [seen] reads the site to find out whether it took hold, [told] hears the answer. */
-internal class Proof(val seen: (suspend () -> Boolean)?, val told: (Fate) -> Unit)
+                    val effect: Effect? = Effect.of(command, target))
 
 /** A mark turned on or off, with the state and score it had before. */
 internal class Wish(val key: String, val on: Boolean, val was: Boolean, val score: Int?, val done: String)
@@ -207,20 +198,6 @@ class Actions(private val reader: Reader) {
     private var generation = 0L
     private var job: Job? = null
 
-    private var logout: Submission? = null
-    /** True while the person is signing out, so the end of the session is no surprise. */
-    val leaving get() = logout != null && android.os.SystemClock.elapsedRealtime() <= logoutDeadline
-    private var logoutDeadline = 0L
-    private var observedLogout: String? = null
-
-    fun signedOutObserved() {
-        val operation = logout ?: return
-        logout = null
-        if (android.os.SystemClock.elapsedRealtime() > logoutDeadline) return
-        observedLogout = operation.submissionId
-        message = "Signed out of Hacker News"
-    }
-
     fun verifiedHidden(): Boolean {
         val operation = review ?: return false
         if (operation.command != "setHidden" || !operation.target.startsWith("hide:") ||
@@ -252,28 +229,6 @@ class Actions(private val reader: Reader) {
         unread = false
         message = ""
         busy = false
-        tell(Fate.UNSURE)
-    }
-
-    /** Who waits to hear how the running action ends. */
-    private var waiting: ((Fate) -> Unit)? = null
-    private fun tell(fate: Fate) {
-        val hears = waiting ?: return
-        waiting = null
-        hears(fate)
-    }
-
-    /**
-     * One step of a longer task, such as filling in a form or sending it. Returns once its end is known. [still] is
-     * asked once more right before the step reaches the page, and a no sends nothing.
-     */
-    internal suspend fun carry(owner: String, command: String, target: String, args: JSONObject,
-                               id: String = UUID.randomUUID().toString(), still: () -> Boolean = { true },
-                               seen: (suspend () -> Boolean)? = null): Fate {
-        if (busy || blocked || owner.isEmpty() || reader.account != owner || reader.foreground() == null) return Fate.NOT_SENT
-        val answer = CompletableDeferred<Fate>()
-        run(Decision("", command, target, args, owner, proof = Proof(seen) { answer.complete(it) }, id = id), false, current = still)
-        return answer.await()
     }
 
     /** Waits until nothing is running. It answers for nothing: an action that needs a review still needs it. */
@@ -328,7 +283,6 @@ class Actions(private val reader: Reader) {
         val passes = if (show != null) choice?.command in movements && choice?.target == "scroll" else choice?.effect?.on == true
         if (choice != null && !passes) {
             if (show != null) return show(false)
-            choice.proof?.told?.invoke(Fate.NOT_SENT)
             message = "This is done on Hacker News’s own page. Nothing was sent."
             return
         }
@@ -340,16 +294,11 @@ class Actions(private val reader: Reader) {
             if (stamp != generation || owner != reader.account) throw CancellationException()
         }
         // Automatic receipt lookup should never hold the UI open.
-        val showUntil = if (show == null && choice?.wish == null && choice?.proof == null && (choice != null || acknowledge)) android.os.SystemClock.elapsedRealtime() + 800 else 0L
+        val showUntil = if (show == null && choice?.wish == null && (choice != null || acknowledge)) android.os.SystemClock.elapsedRealtime() + 800 else 0L
         var pendingUndo: Decision? = null
-        var proved = false
-        var sent = false
-        // Filling in a form sends nothing.
-        val fills = choice?.command in listOf("preparePost", "prepareReply")
         busy = true
-        quiet = show != null || choice?.wish != null || choice?.proof != null && fills || (choice == null && !acknowledge)
+        quiet = show != null || choice?.wish != null || (choice == null && !acknowledge)
         message = ""
-        waiting = choice?.proof?.told
         job = scope.launch {
             var scrolled = false
             val address = key(owner)
@@ -427,7 +376,6 @@ class Actions(private val reader: Reader) {
                         if (receipt.status != "dispatched") finish(previous, old, stored.revision)
                         return@launch
                     }
-                    val observed = previous.command == "signOut" && previous.submissionId == observedLogout
                     val over = previous.submissionId in settled
                     if (acknowledge && previous == review || over) {
                         if (undoHide && !verifiedHidden()) {
@@ -439,8 +387,7 @@ class Actions(private val reader: Reader) {
                             return@launch
                         }
                         finish(previous, old, stored.revision)
-                        if (observed) observedLogout = null
-                        message = if (observed || over) "" else "Reviewed"
+                        message = if (over) "" else "Reviewed"
                         if (undoHide) {
                             val id = previous.target.substringAfter(':')
                             if (reader.path == "/hidden?id=$owner" &&
@@ -451,8 +398,7 @@ class Actions(private val reader: Reader) {
                         }
                     } else {
                         review = previous
-                        message = if (observed) "You signed out earlier. Review that session change."
-                            else outcome(receipt.status, previous.command)
+                        message = outcome(receipt.status, previous.command)
                     }
                     return@launch
                 }
@@ -479,7 +425,7 @@ class Actions(private val reader: Reader) {
                     } else message = "This item changed. Refresh before trying again."
                     return@launch
                 }
-                val operation = Submission("primary", choice.command, choice.target, choice.id,
+                val operation = Submission("primary", choice.command, choice.target, UUID.randomUUID().toString(),
                     UUID.randomUUID().toString(), baseline)
                 if (!current()) return@launch
                 val record = JSONObject().put("version", RECORD).put("context", operation.context)
@@ -492,37 +438,11 @@ class Actions(private val reader: Reader) {
                     return@launch
                 }
                 if (show == null) review = operation
-                if (operation.command == "signOut") {
-                    logout = operation
-                    logoutDeadline = android.os.SystemClock.elapsedRealtime() + 5000
-                }
                 val args = if (show != null) choice.args else JSONObject(choice.args.toString()).put("account", owner)
-                sent = !fills
                 val result = client.perform(operation, args, Json).await()
-                if (result.status in listOf("rejected", "cancelled")) sent = false
                 ensureCurrent()
                 if (show != null) {
                     scrolled = result.status == "confirmed"
-                    if (result.status != "dispatched") finish(operation, record, revision)
-                    return@launch
-                }
-                if (choice.proof?.seen != null && result.status !in listOf("rejected", "cancelled")) {
-                    for (attempt in 0..2) {
-                        if (attempt > 0) delay(1500)
-                        proved = try { choice.proof.seen() } catch (stopped: CancellationException) { throw stopped } catch (_: Exception) { false }
-                        ensureCurrent()
-                        if (proved) break
-                    }
-                    if (proved && result.status != "dispatched") {
-                        finish(operation, record, revision)
-                        return@launch
-                    }
-                }
-                if (choice.proof != null && fills) {
-                    // The form on the page is what counts, and nothing has left the phone yet.
-                    proved = result.status == "confirmed"
-                    if (choice.command == "prepareReply") failedReply = if (proved) "" else choice.target
-                    if (proved) { prepared = choice.target; preparedDigest = key(choice.args.text("text")) }
                     if (result.status != "dispatched") finish(operation, record, revision)
                     return@launch
                 }
@@ -547,9 +467,7 @@ class Actions(private val reader: Reader) {
                     }
                 }
                 message = if (wish != null && result.status == "confirmed") "" else outcome(result.status, operation.command)
-                if (result.status in listOf("rejected", "cancelled") && operation == logout) logout = null
                 if (choice.command == "prepareReply" && result.status != "confirmed") failedReply = choice.target
-                if (choice.proof != null && result.status in listOf("rejected", "cancelled")) finish(operation, record, revision)
                 if (result.status == "confirmed") {
                     if (choice.command == "preparePost" || choice.command == "prepareReply") {
                         failedReply = ""
@@ -573,7 +491,6 @@ class Actions(private val reader: Reader) {
                 } finally {
                     if (stamp == generation) {
                         busy = false
-                        tell(if (proved) Fate.DONE else if (sent) Fate.UNSURE else Fate.NOT_SENT)
                         if (show != null && current() && reader.account == owner) show(scrolled)
                         if (reader.path == "/hidden?id=$owner" && pendingUndo != null) decision = pendingUndo
                         next()
@@ -590,6 +507,7 @@ class Actions(private val reader: Reader) {
         else -> when (command) {
             "submit" -> "Posting isn’t confirmed. A redirect can lead to an existing story. Your draft is saved."
             "preparePost", "prepareReply" -> "Your words may not have reached the form. Nothing was sent."
+            "setVoted" -> "Your vote isn’t confirmed. Check it on Hacker News before trying again."
             "signOut" -> "Sign-out isn’t confirmed. Check your account before trying again."
             "setHidden" -> if (review?.target?.startsWith("unhide:") == true)
                 "Check the story to verify Unhide. A missing row alone cannot confirm a change."

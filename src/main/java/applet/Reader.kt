@@ -192,6 +192,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         private set
     /** Until when a verified account is the result of a sign-in the person just did, on the phone's clock. */
     private var signingIn = 0L
+    /** The person went to the site to sign out, so the end of the session is no surprise. */
+    private var signingOut = false
 
     /** The last account this process saw. An unverified moment between two pages does not change it. */
     private var known = ""
@@ -848,11 +850,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                             if (!validUser(name)) {
                                 revoke()
                                 if (signedOut) {
-                                    if (known.isNotEmpty() && !actions.leaving) lapsed = true
+                                    if (known.isNotEmpty() && !signingOut) lapsed = true
                                     known = ""
                                     meet("guest")
                                     prove(page, "")
-                                    actions.signedOutObserved()
+                                    signingOut = false
                                 }
                                 return@collect
                             }
@@ -879,6 +881,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                                         meet("user:$name")
                                         prove(page, name)
                                         lapsed = false
+                                        signingOut = false
                                         if (android.os.SystemClock.elapsedRealtime() <= signingIn) say("Signed in as $name")
                                         signingIn = 0
                                         siteLists?.onLaunch(name)
@@ -1106,6 +1109,14 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         site("/login?goto=" + android.net.Uri.encode(path.takeIf { !it.startsWith("@") }?.drop(1)?.ifEmpty { "news" } ?: "news"))
     }
 
+    /** Opens the person's own page there. The site's logout link stands at the top of it. */
+    fun signOut() {
+        if (account.isEmpty()) return
+        if (formShown) return leaveForm { signOut() }
+        site("/user?id=$account", Effect.SIGN_OUT.there)
+        signingOut = true
+    }
+
     /**
      * Opens the site itself, on the page [target] or the one behind this screen. [detail] says in its header what to
      * do there. [ended] is called when it did not come up, and tells whether the page was loaded all the same.
@@ -1114,6 +1125,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (target != null && formShown) return leaveForm { site(target, detail, ended) }
         val source = path
         signingIn = 0
+        signingOut = false
         leaving?.cancel()
         // Started at once, so that even one that is replaced right away says how it ended.
         leaving = active?.launch(start = CoroutineStart.UNDISPATCHED) {

@@ -114,13 +114,8 @@ private fun ColumnScope.Settings(reader: Reader, settings: Appearance, body: Mod
                 if (activity != null) Entry("Browser and Moksha settings", arrow = true) { MokshaSettings.show(activity) }
                 Entry("About", arrow = true) { reader.open("@settings/about") }
             }
-            if (owner.isNotEmpty()) Entry("Sign out", symbol = "Exit", tint = danger) {
-                reader.asking = Question("Sign out of $owner?", "Saved stories, categories and drafts stay on this phone.", "Sign out", harmful = true, owner = owner) {
-                    val choice = Decision("Sign out", "signOut", "session", org.json.JSONObject(), owner)
-                    if (reader.actions.busy || reader.actions.blocked) reader.say("Check the last action first.")
-                    else { reader.actions.decision = choice; reader.actions.confirm(choice) }
-                }
-            }
+            if (owner.isNotEmpty()) Entry("Sign out", "On Hacker News’s own page. Saved stories, categories and drafts stay on this phone.",
+                symbol = "Exit", tint = danger) { reader.signOut() }
         }
     }
     Sheet(choice, { choice = null }) { ChoicePage(it, reader, settings) { choice = null } }

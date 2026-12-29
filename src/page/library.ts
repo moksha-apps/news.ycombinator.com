@@ -1,6 +1,5 @@
 import type { FeedLoad, PageRecordInput } from "@nirvanacp/moksha/page";
 import { account, comment, story } from "../adapter/read.ts";
-import { FORM } from "../adapter/submit.ts";
 import { ORIGIN, validItemId, validUserName } from "../model.ts";
 import { mayBe } from "./people.ts";
 
@@ -53,16 +52,6 @@ export const loadLibrary: FeedLoad = async (key, signal, feed) => {
   const [owner, list, path, visit] = JSON.parse(key);
   if (typeof path !== "string" || path.length > 300 || typeof visit !== "string" ||
       location.origin !== ORIGIN || !validUserName(owner) || !mayBe(owner)) throw Error("Reopen Hacker News");
-  if (list === "submit") {
-    // Whether the site's form says whose it is, read beside the page that is open.
-    const answer = await fetch(new URL("/submit", ORIGIN), { signal, mode: "same-origin", redirect: "error", cache: "no-store" });
-    const page = new DOMParser().parseFromString(answer.ok ? await answer.text() : "", "text/html");
-    if (signal.aborted) return;
-    const viewer = account(page);
-    if (!page.querySelector(FORM) || viewer !== null && viewer !== owner) throw Error("Form unavailable");
-    feed.publish([{ key: "page", value: { next: "", expected: 0, newest: "0", whole: true, named: viewer !== null } }], { complete: true });
-    return;
-  }
   const url = libraryPath(path, owner, list);
   const response = await fetch(url, { signal, mode: "same-origin", redirect: "error", cache: "no-store" });
   if (!response.ok) throw Error("List unavailable");
