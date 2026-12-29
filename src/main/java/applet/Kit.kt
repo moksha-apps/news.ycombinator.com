@@ -199,7 +199,8 @@ fun Mark(symbol: String, text: String, description: String, modifier: Modifier =
         val faint = if (enabled) color else color.copy(alpha = .45f)
         Box(lift?.let { Modifier.graphicsLayer { scaleX = it.value; scaleY = it.value } } ?: Modifier) { Symbol(symbol, if (sure) faint else faint.copy(alpha = UNSURE), size, on) }
         val weight = if (on) FontWeight.Bold else FontWeight.Medium
-        if (count != null && sure) Rolling(count, text, 13.5f, faint, weight)
+        // It starts anew where its proof goes or comes back, so no digit of the other count rolls past.
+        if (count != null) key(sure) { Rolling(count, text, 13.5f, faint, weight) }
         else if (text.isNotEmpty()) Label(text, 13.5f, color = faint, weight = weight, lines = 1)
     }
 }
