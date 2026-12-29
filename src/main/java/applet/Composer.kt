@@ -281,13 +281,19 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
             }
         }
         FormatBar(end, { looks = true }, {
-            val link = context.copiedLink()
-            if (link == null) reader.say("Copy a link first, then paste it here.")
-            else {
-                val now = current.value
-                val from = now.selection.min
-                type(TextFieldValue(now.text.replaceRange(from, now.selection.max, link), TextRange(from + link.length)))
-                runCatching { focus.requestFocus() }
+            val link = context.copied()
+            val now = current.value
+            val from = now.selection.min
+            when {
+                link.isEmpty() -> reader.say("Copy a link first, then paste it here.")
+                // It goes in whole or not at all, and what is written and selected stays as it is.
+                !fullLink(link) -> reader.say("What you copied is not a full web address, so nothing was pasted.")
+                now.text.length - (now.selection.max - from) + link.length > 10000 ->
+                    reader.say("This link doesn’t fit. A reply can have 10,000 characters.")
+                else -> {
+                    type(TextFieldValue(now.text.replaceRange(from, now.selection.max, link), TextRange(from + link.length)))
+                    runCatching { focus.requestFocus() }
+                }
             }
         }) { before, after -> type(formatDraft(current.value, before, after)); runCatching { focus.requestFocus() } }
         Sheet(whole, { whole = null }) { said ->
@@ -381,12 +387,6 @@ private fun ColumnScope.Loaded(reader: Reader, owner: String, target: String,
         }
         return
     }
-    fun tidy() = reader.tidy(editor, index, target)
-    page(editor, ::tidy)
-    if (editor.failure.isNotEmpty()) Note(editor.failure, symbol = "Warning") {
-        Action("Try again", tone = Tone.PLAIN, small = true) { editor.save() }
-    }
-}
     val leaving = editor.leaving
     if (leaving != null && editor.overdue) {
         Bar(name, back = { reader.back() }, close = true)
@@ -399,13 +399,13 @@ private fun ColumnScope.Loaded(reader: Reader, owner: String, target: String,
         }
         return
     }
-
-/** The list of drafts follows what the phone has stored, also after the page is closed. */
-internal fun Reader.tidy(editor: Draft, index: DraftIndex, target: String) {
-    foreground()?.launch {
-        editor.finishWrite()
-        if (editor.ready && !editor.pending) index.update(target, editor.stored)
+    fun tidy() = reader.tidy(editor, index, target)
+    page(editor, ::tidy)
+    if (editor.failure.isNotEmpty()) Note(editor.failure, symbol = "Warning") {
+        Action("Try again", tone = Tone.PLAIN, small = true) { editor.save() }
     }
+}
+
 /** Said while storage has not answered, because until then nobody knows whether the words are gone. */
 @Composable
 internal fun Leaving(editor: Draft) =
@@ -414,7 +414,15 @@ internal fun Leaving(editor: Draft) =
         if (!editor.writing) Action("Try again", tone = Tone.PLAIN, small = true) { editor.save() }
     }
 
+/** The list of drafts follows what the phone has stored, also after the page is closed. */
+internal fun Reader.tidy(editor: Draft, index: DraftIndex, target: String) {
+    foreground()?.launch {
+        editor.finishWrite()
+        if (editor.ready && !editor.pending) index.update(target, editor.stored)
+    }
 }
+
+internal const val STILL_HERE = "Your words are still here. Throw them away if you don’t need them."
 
 /** Closing the page with words on it asks what should become of them. They are kept unless the answer is no. */
 @Composable
@@ -422,8 +430,6 @@ internal fun KeepDraft(reader: Reader, editor: Draft, written: Boolean, title: S
     SideEffect {
         val owner = reader.account
         val here = reader.path
-internal const val STILL_HERE = "Your words are still here. Throw them away if you don’t need them."
-
         fun current() = reader.account == owner && reader.path == here
         fun leave() { reader.unsaved = null; reader.back() }
         // The page stays until the phone has stored what was chosen, and a form left open on the site has its say too.
@@ -433,8 +439,9 @@ internal const val STILL_HERE = "Your words are still here. Throw them away if y
                 if (!current()) return@launch
                 val done = editor.discarded { if (current()) reader.say("This phone is slow to answer. We’ll say when it is gone.") }
                 tidy()
-                if (!current()) return@launch
-                if (done) leave() else reader.say("Couldn’t throw it away. This phone didn’t store the change.")
+                if (reader.account != owner) return@launch
+                if (!done) reader.say("Couldn’t throw it away, so it is still in your drafts.")
+                else if (current()) leave()
             } } }) { reader.foreground()?.launch {
                 val done = editor.confirmed()
                 if (!current()) return@launch
@@ -475,11 +482,25 @@ internal fun Context.copyPrivately(text: String) {
     getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
 }
 
-/** The web address that was copied last, read only when someone asks to paste it. */
-private fun Context.copiedLink(): String? {
-    val clip = getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 } ?: return null
-    val text = clip.getItemAt(0).let { it.text?.toString() ?: it.uri?.toString() }.orEmpty().trim()
-    return text.takeIf { it.length <= 2000 && Regex("https?://[^\\s/]+\\S*", RegexOption.IGNORE_CASE).matches(it) }
+/** What was copied last, read only when someone asks to paste it. */
+private fun Context.copied(): String {
+    val clip = getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 } ?: return ""
+    return clip.getItemAt(0).let { it.text?.toString() ?: it.uri?.toString() }.orEmpty().trim()
+}
+
+/** One whole web address with a host that can exist. Letters outside ASCII may stand in it, as browsers copy them. */
+internal fun fullLink(text: String): Boolean {
+    if (text.any { it.isWhitespace() || it.isISOControl() || it in "<>\"" }) return false
+    val split = Regex("(https?)://([^/?#]+)(.*)", RegexOption.IGNORE_CASE).matchEntire(text) ?: return false
+    val (scheme, authority, rest) = split.destructured
+    if ('@' in authority) return false
+    val port = authority.substringAfterLast(':', "").takeIf { ':' in authority.substringAfterLast(']') }
+    if (port != null && port.toIntOrNull() !in 1..65535) return false
+    val name = if (port == null) authority else authority.dropLast(port.length + 1)
+    val host = if (name.startsWith('[')) name else runCatching { java.net.IDN.toASCII(name) }.getOrDefault("")
+    // Browsers take these too. They only stand aside for the check, and the link stays as it was copied.
+    val tail = rest.map { if (it.code > 127 || it in "|{}[]^`") 'x' else it }.joinToString("")
+    return articleUri(scheme.lowercase() + "://" + host.replace('_', 'x') + tail) != null
 }
 
 internal fun formatDraft(value: TextFieldValue, prefix: String, suffix: String = ""): TextFieldValue {
