@@ -4,7 +4,8 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <meta-data android:name="moksha.browserEngine" android:value="webview" />
         <meta-data android:name="moksha.debugMode" android:value="false" />
-        <activity android:name="applet.MainActivity" android:launchMode="singleTop" android:exported="true">
+        <activity android:name="applet.MainActivity" android:launchMode="singleTop" android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation">
             <intent-filter>
                 <action android:name="android.intent.action.SEND"/>
                 <category android:name="android.intent.category.DEFAULT"/>

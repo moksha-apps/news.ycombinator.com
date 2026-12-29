@@ -619,6 +619,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         }.toIntArray())
         desk.searches = Desk.Searches(search, asker, words, typing, history.map { it.search })
         putInt("parts", parts)
+        putBoolean("siteForm", formShown)
         for ((key, position) in positions) if (key == restorable(key)) {
             putIntArray("scroll:$key", intArrayOf(position.firstVisibleItemIndex, position.firstVisibleItemScrollOffset))
         }
@@ -667,6 +668,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             wordsLost = true
         }
         parts = state.getInt("parts", 1)
+        formShown = state.getBoolean("siteForm")
         for (key in state.keySet().filter { it.startsWith("scroll:") }) {
             val anchor = state.getIntArray(key) ?: continue
             positions[key.removePrefix("scroll:")] = LazyListState(anchor[0], anchor[1])
@@ -700,6 +702,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 } else {
                     active?.let { foreground ->
                         if (searching) foreground.launch { lend(false) }
+                        // Nothing is typed there while it is covered, so a page without changes needs no more care.
+                        if (formShown) foreground.launch { if (people.formClean() == true && !inWebsite) formShown = false }
                         observeAccount(foreground)
                         val elsewhere = strayed
                         strayed = false
@@ -718,7 +722,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         }
         if (wordsLost) { wordsLost = false; dropSearches() }
         if (!inWebsite) observeAccount(scope)
-        read(reloadAfterRestore)
+        if (reloadAfterRestore && formShown) {
+            // The site was in front before this screen was made again. Its page is asked before another takes its place.
+            read(false)
+            scope.launch { reopen() }
+        } else read(reloadAfterRestore)
         reloadAfterRestore = false
         scope.launch {
             snapshotFlow { rows != null }.first { it }
@@ -771,6 +779,22 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private var leavingForm: Job? = null
     /** How Back goes on once the form may be left. It can also close the applet. */
     internal var backAgain: () -> Unit = { back() }
+
+    /** Loads this screen's page after the applet was closed behind the site's own page. */
+    private suspend fun reopen() {
+        val source = path
+        // The site may still be starting, and until then its page says nothing.
+        val clean = withTimeoutOrNull(8000) {
+            var answer = people.formClean()
+            while (answer == null) { delay(400); answer = people.formClean() }
+            answer
+        }
+        if (path != source || inWebsite) return
+        leaveForm {
+            read(true)
+            if (clean == true) say("Hacker News was opened again. Words you had not sent there may be gone.")
+        }
+    }
 
     /**
      * Does [act], which opens another page of the site. A form the person worked on there would be lost, so the page
@@ -1006,8 +1030,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         revealOnSite("showComment", JSONObject().put("id", id), "/item?id=$id")
     }
 
+    /** Shows the form under the comment or story that is answered here, and under no other. */
     fun showCommentForm(detail: String) {
-        if (path.startsWith("@reply:")) revealOnSite("showCommentForm", JSONObject(), null, detail)
+        val parent = path.substringAfter("@reply:", "")
+        if (parent.matches(Regex("[1-9][0-9]{0,19}")))
+            revealOnSite("showCommentForm", JSONObject().put("parent", parent), "/item?id=$parent", detail)
     }
 
     fun showRest(after: String) {

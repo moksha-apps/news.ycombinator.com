@@ -138,7 +138,15 @@ export const itemComments = list({
 export const rest = one({ root: "table.comment-tree", read: tree => threadOf(tree).rest });
 
 /** Scrolls HN's page to its comment box. */
-export const showCommentForm = (doc: Document) => scrollTo(commentForm(doc.querySelector("table.fatitem")));
+export function showCommentForm(doc: Document, args: unknown): CommandResult {
+  const { parent } = (args ?? {}) as { parent?: unknown };
+  if (typeof parent !== "string" || !validItemId(parent)) throw new Error("showCommentForm needs { parent: item id }");
+  // The page behind the applet can be about another item by now. The form itself says what it answers.
+  const form = commentForm(doc.querySelector("table.fatitem"));
+  const named = form?.querySelectorAll<HTMLInputElement>("input[name='parent']");
+  if (!form || named?.length !== 1 || named[0].value !== parent) throw new Error("This page has no form for that item");
+  return scrollTo(form);
+}
 
 /**
  * Scrolls HN's page to the first comment the applet left out: the one after the comment `after`

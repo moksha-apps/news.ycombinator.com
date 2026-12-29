@@ -103,6 +103,7 @@ open class MainActivity : ComponentActivity() {
         reader.turn = { move -> root.turn(move, results?.takeIf { reader.searching && !reader.lent } ?: view) }
         reader.forgetPages = root::forget
         reader.hidePages = root::conceal
+        turned = root::forget
         reader.backAgain = { onBackPressedDispatcher.onBackPressed() }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             private var closing = false
@@ -195,6 +196,14 @@ open class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private var turned: () -> Unit = {}
+
+    /** The site's page stays as it is when the phone is turned, with what was typed there. Pictures of pages do not fit any more. */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        turned()
     }
 
     private var incoming: Job? = null

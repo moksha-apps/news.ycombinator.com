@@ -85,7 +85,7 @@ export default definePageModule({
     },
     loadMore: () => loadMore(),
     showRest: ({ document }, args) => showRest(document, args),
-    showCommentForm: ({ document }) => showCommentForm(document),
+    showCommentForm: ({ document }, args) => showCommentForm(document, args),
     showComment: ({ document }, args) => showComment(document, args),
     setField: ({ document }, args) => {
       const result = setField(document, args);
