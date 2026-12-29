@@ -51,26 +51,33 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     var hidePages: () -> Unit = {}
 
     /**
-     * Rows as the site sent them, with whoever was verified then. Votes, flags and controls are about that person, so
-     * they show only while the same one is verified. Everyone else gets the text. Rows that came before any proof
-     * belong to the next one, unless the website was open in between.
+     * Rows as they came, with the document and the person that were proven then. Votes, flags and controls are about
+     * that person, so a row keeps them only if it names the same document and person itself, and shows them only while
+     * both are proven. Any other row loses them here for good. A later read under the proof brings them back.
      */
-    private inner class Read(private val raw: List<JSONObject>, by: String? = searcher) {
-        var owner by mutableStateOf(by)
-        private val plain by lazy { raw.map(::publicRow) }
-        val shown get() = if (owner != null && owner == searcher) raw else plain
-        init {
-            if (by == null) {
-                if (unowned.size == 32) unowned.removeAt(0)
-                unowned.add(this)
-            }
+    private inner class Read(rows: List<JSONObject>, private val by: String? = proof) {
+        private val raw = rows.map { row ->
+            val from = row.text("seenBy")
+            if (from.isNotEmpty() && from != by) stripped = true
+            if (from.isNotEmpty() && from == by) row else publicRow(row)
         }
+        private val plain by lazy { raw.map(::publicRow) }
+        val shown get() = if (by != null && by == proof) raw else plain
         /** The same rows, as an earlier part of a list that grew. */
-        fun earlier() = Read(raw.map { JSONObject(it.toString()).put("earlier", true) }, owner)
-        fun without(ids: Set<String>) = Read(raw.filter { it.text("id") !in ids }, owner)
+        fun earlier() = Read(raw.map { JSONObject(it.toString()).put("earlier", true) }, by)
+        fun without(ids: Set<String>) = Read(raw.filter { it.text("id") !in ids }, by)
         val ids get() = raw.map { it.text("id") }
     }
-    private val unowned = mutableListOf<Read>()
+    /** The document whose reader was proven last and that reader, as its rows name them. Empty without a proof. */
+    private var seen by mutableStateOf("")
+    private val proof get() = seen.takeIf { it.isNotEmpty() && searcher != null }
+    /** Rows arrived that the proof did not cover, so the next proof has to read them again. */
+    private var stripped = false
+    private var proofs by mutableIntStateOf(0)
+    private fun prove(page: String, name: String) {
+        seen = if (page.isEmpty()) "" else "$page $name"
+        if (stripped) { stripped = false; proofs++ }
+    }
     /** The colours and reading size now on screen, for the header that stays above a website. */
     internal var look: Palette? = null
 
@@ -225,6 +232,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (account.isNotEmpty()) { storyMenu = null; commentMenu = null }
         if (asking?.owner?.isNotEmpty() == true) asking = null
         account = ""
+        seen = ""
         if (picturedOwn) { picturedOwn = false; forgetPages() } else hidePages()
         actions.invalidate()
         siteLists?.revoke()
@@ -297,8 +305,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private fun meet(next: String) {
         if (desk.meet(next)) dropSearches()
         if (asker == null || asker == UNCLAIMED) asker = next
-        unowned.forEach { it.owner = next }
-        unowned.clear()
     }
 
     private fun dropSearches() {
@@ -695,7 +701,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                     if (searching) active?.launch(start = CoroutineStart.UNDISPATCHED) { lend(true) }
                     // The account can change on the website.
                     forgetKept()
-                    unowned.clear()
                     accountWatch?.cancel()
                     signedOut = false
                     revoke()
@@ -834,10 +839,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         // so the next explicit refresh can acquire a new subscription.
                         if (state is FeedState.Failed) throw state.failure
                         if (state is FeedState.Rows) {
-                            val value = state.items.singleOrNull()?.value?.opt("value")
-                            signedOut = value == false
+                            val value = state.items.singleOrNull()?.value?.optJSONObject("value")
+                            val page = value?.text("page").orEmpty()
+                            signedOut = value?.optBoolean("guest") == true
                             if (signedOut) pendingAccountRecovery = false
-                            val name = (value as? JSONObject)?.text("name").orEmpty()
+                            val name = value?.text("name").orEmpty()
                             if (account.isNotEmpty() && account != name) revoke()
                             if (!validUser(name)) {
                                 revoke()
@@ -845,6 +851,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                                     if (known.isNotEmpty() && !actions.leaving) lapsed = true
                                     known = ""
                                     meet("guest")
+                                    prove(page, "")
                                     actions.signedOutObserved()
                                 }
                                 return@collect
@@ -870,13 +877,14 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                                         known = name
                                         account = name
                                         meet("user:$name")
+                                        prove(page, name)
                                         lapsed = false
                                         if (android.os.SystemClock.elapsedRealtime() <= signingIn) say("Signed in as $name")
                                         signingIn = 0
                                         siteLists?.onLaunch(name)
                                         activityChecks?.schedule(name)
                                         actions.recover()
-                                    }
+                                    } else prove(page, name)
                                     return@collect
                                 }
                             }
@@ -1142,8 +1150,13 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         }
     }
 
+    /** Reads a feed, and reads it again under a new proof when rows had come without one. */
     private suspend fun observe(name: String, key: String, limit: Int, update: (List<JSONObject>) -> Unit) {
-        val context = if (name.startsWith("search_")) "search" else "primary"
+        if (name.startsWith("search_")) follow("search", name, key, limit, update)
+        else snapshotFlow { proofs }.collectLatest { follow("primary", name, key, limit, update) }
+    }
+
+    private suspend fun follow(context: String, name: String, key: String, limit: Int, update: (List<JSONObject>) -> Unit) {
         session.readerRows(context, name, key, limit).use { sub ->
             sub.states.collect { state ->
                 when (state) {

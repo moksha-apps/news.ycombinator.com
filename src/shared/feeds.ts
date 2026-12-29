@@ -47,9 +47,10 @@ export interface PagingValue { more: MoreLink | null }
  * An item page: its head, the number of thread parts published (`threadPartKey`) and the comments
  * they hold, the comments past the last part that stay on HN's page, and HN's "More" link.
  */
-export interface ItemValue { head: ItemHead | null; parts: number; total: number; rest: RestOfThread | null; more: MoreLink | null }
+export interface ItemValue { seenBy?: string; head: ItemHead | null; parts: number; total: number; rest: RestOfThread | null; more: MoreLink | null }
 export interface SearchMeta { pages?: number; timing?: string; total: string | null; more: MoreLink | null }
-export type SessionValue = AccountData | false;
+/** Who the top bar of the document `page` names, or that it names nobody. */
+export type SessionValue = AccountData & { page: string } | { guest: true; page: string };
 export type { CommentEntry, InfoData, SearchHit, Story, SubmitForm, UserData };
 
 /**

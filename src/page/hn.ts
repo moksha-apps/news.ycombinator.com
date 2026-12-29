@@ -2,7 +2,7 @@ import type { PageRecordInput, PageRuntime } from "@nirvanacp/moksha/page";
 import { accountProfile } from "../adapter/account.ts";
 import { feedComments, more, stories } from "../adapter/feed.ts";
 import { sections } from "../adapter/info.ts";
-import { head, threadParts } from "../adapter/item.ts";
+import { head, THREAD_BYTES, threadParts } from "../adapter/item.ts";
 import { account as mainAccount, entityPage, loginForm, moreLink, offersLogin } from "../adapter/read.ts";
 import { FORM, form } from "../adapter/submit.ts";
 import { profile } from "../adapter/user.ts";
@@ -31,14 +31,36 @@ const moreOf = (doc: Document) => {
  * and the static guidelines and FAQ have no top bar. The same evidence as the `account` reader.
  */
 function sessionOf(doc: Document): SessionValue | null {
-  if (loginForm(doc)) return false;
+  const guest = { guest: true, page: documentId(doc) } as const;
+  if (loginForm(doc)) return guest;
   const path = doc.location.pathname;
   const main = doc.querySelector("#hnmain");
   if (!main || ((path === "/submit" || path === "/r") && !main.querySelector("#me"))) return null;
   const owner = accountProfile.read(main);
-  if (owner) return owner;
-  return offersLogin(main) ? false : null;
+  if (owner) return { ...owner, page: documentId(doc) };
+  return offersLogin(main) ? guest : null;
 }
+
+const documents = new WeakMap<Document, string>();
+
+/** A name for this one document, so that the applet can tell its rows from those of the page before it. */
+function documentId(doc: Document): string {
+  let id = documents.get(doc);
+  if (!id) documents.set(doc, id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+  return id;
+}
+
+/**
+ * What a row says about where it was read: the document, and who its top bar named, which is empty for a guest.
+ * A page that does not say who is reading leaves it out, and the applet shows such rows without votes or controls.
+ */
+function origin(session: SessionValue | null): { seenBy?: string } {
+  if (session === null) return {};
+  return { seenBy: `${session.page} ${"name" in session ? session.name : ""}` };
+}
+
+const stamped = (rows: PageRecordInput[], from: object): PageRecordInput[] =>
+  rows.map(row => ({ ...row, value: { ...row.value as object, ...from } }));
 
 // Only inspect standalone site notices. A story, comment or profile can quote this wording.
 export function siteNotice(doc: Document) {
@@ -72,6 +94,7 @@ export function publishHn(page: PageRuntime, doc: Document, key: string) {
   const path = doc.location.pathname;
   const session = sessionOf(doc);
   if (session !== null) page.feed(FEEDS.session).set(session);
+  const from = origin(session);
 
   const notice = siteNotice(doc);
   if (notice) {
@@ -87,8 +110,11 @@ export function publishHn(page: PageRuntime, doc: Document, key: string) {
     const tree = doc.querySelector("table.comment-tree");
     // The thread in parts that each fit one publish, so the platform never trims a part; the
     // screen watches the first and opens the next ones as the person asks for more.
-    const thread = tree ? threadParts(tree, { max: THREAD_MAX, parts: THREAD_PARTS }) : { parts: [[]], total: 0, rest: null };
+    // Every comment also says where it was read, which the split does not count.
+    const bytes = THREAD_BYTES - THREAD_MAX * JSON.stringify(from).length;
+    const thread = tree ? threadParts(tree, { max: THREAD_MAX, parts: THREAD_PARTS, bytes }) : { parts: [[]], total: 0, rest: null };
     const value: ItemValue = {
+      ...from,
       head: table ? head.read(table) : null,
       parts: thread.parts.length,
       total: thread.total,
@@ -98,7 +124,7 @@ export function publishHn(page: PageRuntime, doc: Document, key: string) {
     page.feed(FEEDS.item, key).set(value);
     const complete = value.more === null && value.rest === null;
     thread.parts.forEach((part, index) =>
-      page.feed(FEEDS.thread, threadPartKey(key, index)).publish(part, { complete: complete && index === thread.parts.length - 1 }));
+      page.feed(FEEDS.thread, threadPartKey(key, index)).publish(stamped(part, from), { complete: complete && index === thread.parts.length - 1 }));
     return;
   }
   if (path === "/user") {
@@ -137,11 +163,12 @@ export function publishHn(page: PageRuntime, doc: Document, key: string) {
   // Signed-in lists can omit hidden stories. Only a positive login link
   // identifies a public ordering safe for the next launch.
   if (front) {
-    const publicView = session === false && !loginForm(doc);
+    const publicView = session !== null && "guest" in session && !loginForm(doc);
     page.feed(FEEDS.front, key).publish(list.map(row => ({
-      key: row.key, value: { ...row.value as object, publicView },
+      key: row.key, value: { ...row.value as object, ...from, publicView },
     })), { complete });
-  } else page.feed(FEEDS.stories, key).publish(list, { complete });
-  page.feed(FEEDS.comments, key).publish(main ? records(main.querySelectorAll(feedComments.items), feedComments.read) : [], { complete });
+  } else page.feed(FEEDS.stories, key).publish(stamped(list, from), { complete });
+  page.feed(FEEDS.comments, key).publish(
+    stamped(main ? records(main.querySelectorAll(feedComments.items), feedComments.read) : [], from), { complete });
   page.feed(FEEDS.paging, key).set(paging);
 }

@@ -3,8 +3,11 @@ package applet
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** What the site says about the person reading, next to the "can…" fields: votes, poll choices, flags and vouches. */
-private val marks = setOf("voted", "downvoted", "flagged", "vouched", "own")
+/**
+ * What the site says about the person reading, next to the "can…" fields: votes, poll choices, flags and vouches, and
+ * for whom and in which document it was read.
+ */
+private val marks = setOf("voted", "downvoted", "flagged", "vouched", "own", "seenBy")
 
 /** Runs for every field of a long discussion while the person waits for the next page. */
 private fun control(key: String) = key in marks || key.length > 3 && key.startsWith("can") && key[3] in 'A'..'Z'
@@ -19,7 +22,15 @@ internal fun previewRow(row: JSONObject): JSONObject = JSONObject().apply {
 }
 
 /** What anyone may read of a live row. The row itself when it says nothing about the person. */
-internal fun publicRow(row: JSONObject): JSONObject = if (hasControls(row)) filtered(row) as JSONObject else row
+internal fun publicRow(row: JSONObject): JSONObject {
+    if (!hasControls(row)) return row
+    return JSONObject().apply {
+        for (key in row.keys()) if (!control(key)) {
+            val value = row.get(key)
+            put(key, if (hasControls(value)) filtered(value) else value)
+        }
+    }
+}
 
 private fun hasControls(value: Any): Boolean = when (value) {
     is JSONObject -> value.keys().asSequence().any { control(it) || hasControls(value.get(it)) }
