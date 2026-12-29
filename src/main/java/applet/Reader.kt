@@ -19,6 +19,7 @@ import computer.nirvana.moksha.runtime.DebugStage
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.sdk.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
 import org.json.JSONObject
@@ -69,6 +70,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         fun without(ids: Set<String>) = Read(raw.filter { it.text("id") !in ids }, by, from)
         /** The document these rows were read in. Empty when they do not say. */
         val page get() = pageOf(from.firstOrNull().orEmpty())
+        /** The one reading of the page that all of this came from. Empty when it does not say, or says two. */
+        val reading = rows.mapTo(HashSet()) { it.text("reading") }.singleOrNull().orEmpty()
+        /** The same rows of the same reading, for the same person. There is nothing to draw again. */
+        fun repeats(other: Read) = reading.isNotEmpty() && reading == other.reading && by == other.by && from == other.from && ids == other.ids
         /** It names another document or person than [now], which is proven. */
         fun strange(now: String) = from.any { it != now }
         val ids get() = raw.map { it.text("id") }
@@ -1255,7 +1260,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         if (current) {
                             if (state.cached && (rows != null || account.isNotEmpty())) return@collect
                             val items = state.items.mapNotNull { open(it.value) }
-                            if (!state.cached && outdated(key, pageOf(items.firstNotNullOfOrNull { it.text("seenBy").ifEmpty { null } }.orEmpty()))) return@collect
+                            if (!state.cached && outdated(key, items.firstNotNullOfOrNull { row ->
+                                row.text("reading").substringBefore('.').ifEmpty { pageOf(row.text("seenBy")) }.ifEmpty { null } }.orEmpty())) return@collect
                             update(Read(items))
                             if (state.cached) {
                                 previewAge = state.ageMs
@@ -1607,63 +1613,99 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (detail == null && story != null) openingStory = JSONObject(story.toString()).put("earlier", true)
     }
 
+    /**
+     * One reading of the page delivers the story and up to twelve parts of its comments one by one. They name that
+     * reading, and only what belongs together is shown together: while comments are on the page, a newer story waits
+     * for as many comments of its own.
+     */
     private suspend fun discussion(key: String) = coroutineScope {
         partsLoaded = 0
         val restoredParts = parts.coerceIn(1, 12)
         val loaded = mutableMapOf<Int, Read>()
         var requested = 0
+        /** The newest story, until its comments are here. */
+        var waiting: Read? = null
+        /** Each new number asks for everything once more. */
+        val round = MutableStateFlow(0)
+        var timer: Job? = null
+        var timed = ""
+
+        fun open(value: Read?) {
+            waiting = null
+            openingStory = null
+            if (value == null || detailRead?.repeats(value) != true) detailRead = value
+            val head = detail?.optJSONObject("head")
+            head?.optJSONObject("story")?.let { story ->
+                val prefs = preferences ?: return@let
+                if (threadFilter.since == null) threadFilter.since = prefs.lastVisit(story.text("id"))
+                prefs.mark(story)
+            }
+            // A hiring thread is a list of posts first, unless a link points at one comment in it.
+            if (!threadFilter.settled && head != null) {
+                threadFilter.settled = true
+                if (isHiring) threadFilter.jobs = landing?.first != path
+            }
+            if (firstTextPost && (head?.optJSONArray("text")?.length() ?: 0) > 0) openArticle()
+            firstTextPost = false
+        }
+        /** What is still missing gets one more request and then a word about it, whatever arrived before. */
+        fun expect(what: String) {
+            if (what == timed) return
+            timed = what
+            timer?.cancel()
+            timer = if (what.isEmpty()) null else launch {
+                delay(7000)
+                round.value++
+                delay(8000)
+                failure = "Comments are taking longer than usual"
+            }
+        }
         fun publishLoaded() {
             // Comments can arrive first. They belong under their own story, never under the kept copy of it.
-            val head = detail?.takeIf { it !== displayed?.detail } ?: return
+            val next = waiting ?: detailRead?.takeIf { detail !== displayed?.detail } ?: return
+            val head = next.shown.first()
             val total = head.optInt("parts", 1).coerceAtLeast(1)
-            val page = detailRead?.page.orEmpty()
-            // A thread can get shorter, and a part of an earlier reading does not belong to this one.
+            // A thread can get shorter, and a part of another reading does not belong to this one.
             val contiguous = (0 until minOf(requested, total)).takeWhile { index ->
-                loaded[index]?.let { if (it.ids.isEmpty()) head.optInt("total") == 0 else it.page == page } == true
+                loaded[index]?.let { part ->
+                    if (part.ids.isEmpty()) head.optInt("total") == 0
+                    else if (next.reading.isEmpty()) part.page == next.page else part.reading == next.reading
+                } == true
             }
+            val whole = contiguous.size == minOf(requested, total)
+            expect(if (whole && waiting == null) "" else next.reading + "/" + minOf(requested, total))
             // What is on screen stays until as much of the new reading is here.
             if (contiguous.size < minOf(maxOf(restoredParts, partsLoaded), total)) return
+            if (waiting != null) open(waiting)
+            if (whole) expect("")
             partsLoaded = contiguous.size
             more = if (contiguous.size >= total) nextPage(key, head.optJSONObject("more")?.text("url")) else ""
-            place(contiguous.map { loaded.getValue(it) })
+            val shown = reads.orEmpty()
+            place(contiguous.map { index -> loaded.getValue(index).let { part -> shown.getOrNull(index)?.takeIf(part::repeats) ?: part } })
             failure = ""
         }
         launch {
-            observeRead("item_head", key) { value ->
-                openingStory = null
-                detailRead = value
-                val head = detail?.optJSONObject("head")
-                head?.optJSONObject("story")?.let { story ->
-                    val prefs = preferences ?: return@let
-                    if (threadFilter.since == null) threadFilter.since = prefs.lastVisit(story.text("id"))
-                    prefs.mark(story)
+            round.collectLatest {
+                observeRead("item_head", key) { value ->
+                    // Without comments on the page there is nothing that could belong to another reading.
+                    if (rows == null) { open(value); more = "" } else if (value != null) waiting = value
+                    publishLoaded()
                 }
-                // A hiring thread is a list of posts first, unless a link points at one comment in it.
-                if (!threadFilter.settled && head != null) {
-                    threadFilter.settled = true
-                    if (isHiring) threadFilter.jobs = landing?.first != path
-                }
-                if (firstTextPost && (head?.optJSONArray("text")?.length() ?: 0) > 0) openArticle()
-                firstTextPost = false
-                more = ""
-                publishLoaded()
             }
         }
         snapshotFlow { parts }.collect { count ->
             while (requested < count.coerceAtMost(12)) {
                 val index = requested++
                 launch {
-                    delay(15000)
-                    if (index >= partsLoaded && index < (detail?.optInt("parts") ?: 0))
-                        failure = "Comments are taking longer than usual"
-                }
-                launch {
-                    observe("item_thread", if (index == 0) key else "$key#$index", 200) { comments ->
-                        loaded[index] = comments
-                        publishLoaded()
+                    round.collectLatest {
+                        observe("item_thread", if (index == 0) key else "$key#$index", 200) { comments ->
+                            loaded[index] = comments
+                            publishLoaded()
+                        }
                     }
                 }
             }
+            publishLoaded()
         }
     }
 

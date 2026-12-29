@@ -50,6 +50,22 @@ function documentId(doc: Document): string {
   return id;
 }
 
+const readings = new WeakMap<Document, { text: string; count: number }>();
+
+/**
+ * A name for one reading of an item page. The story and each part of its comments travel apart, and a page can be read
+ * again after HN changes something in it, so they all say which reading they are from. A page that reads the same
+ * keeps its name.
+ */
+function readingId(doc: Document, content: unknown): string {
+  const text = JSON.stringify(content);
+  const last = readings.get(doc);
+  if (last?.text === text) return `${documentId(doc)}.${last.count}`;
+  const count = (last?.count ?? 0) + 1;
+  readings.set(doc, { text, count });
+  return `${documentId(doc)}.${count}`;
+}
+
 /**
  * What a row says about where it was read: the document, and who its top bar named, which is empty for a guest.
  * A page that does not say who is reading leaves it out, and the applet shows such rows without votes or controls.
@@ -111,20 +127,23 @@ export function publishHn(page: PageRuntime, doc: Document, key: string) {
     // The thread in parts that each fit one publish, so the platform never trims a part; the
     // screen watches the first and opens the next ones as the person asks for more.
     // Every comment also says where it was read, which the split does not count.
-    const bytes = THREAD_BYTES - THREAD_MAX * JSON.stringify(from).length;
+    const bytes = THREAD_BYTES - THREAD_MAX * JSON.stringify({ ...from, reading: `${documentId(doc)}.99999` }).length;
     const thread = tree ? threadParts(tree, { max: THREAD_MAX, parts: THREAD_PARTS, bytes }) : { parts: [[]], total: 0, rest: null };
     const value: ItemValue = {
       ...from,
+      reading: "",
       head: table ? head.read(table) : null,
       parts: thread.parts.length,
       total: thread.total,
       rest: thread.rest,
       more: moreOf(doc),
     };
+    const reading = readingId(doc, [value, thread.parts]);
+    value.reading = reading;
     page.feed(FEEDS.item, key).set(value);
     const complete = value.more === null && value.rest === null;
     thread.parts.forEach((part, index) =>
-      page.feed(FEEDS.thread, threadPartKey(key, index)).publish(stamped(part, from), { complete: complete && index === thread.parts.length - 1 }));
+      page.feed(FEEDS.thread, threadPartKey(key, index)).publish(stamped(part, { ...from, reading }), { complete: complete && index === thread.parts.length - 1 }));
     return;
   }
   if (path === "/user") {
