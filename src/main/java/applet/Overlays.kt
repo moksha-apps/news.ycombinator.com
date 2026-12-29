@@ -14,9 +14,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -86,10 +88,11 @@ private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>
             window?.setDimAmount(0f)
             window?.setWindowAnimations(0)
         }
-        // A second tap while it closes must not repeat the choice.
-        Box(Modifier.fillMaxSize().pointerInput(value == null) {
+        val leaving by rememberUpdatedState(value == null)
+        // While it closes, a second tap, a key or a screen reader must not repeat the choice.
+        Box(Modifier.fillMaxSize().onPreviewKeyEvent { leaving }.pointerInput(value == null) {
             if (value == null) awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
-        }) {
+        }.then(if (value == null) Modifier.clearAndSetSemantics { } else Modifier)) {
             Spacer(Modifier.fillMaxSize().drawBehind { drawRect(scrim, alpha = open.value.coerceIn(0f, 1f)) }
                 .pointerInput(Unit) { detectTapGestures { dismiss() } }.clearAndSetSemantics { })
             content(shown)
@@ -111,10 +114,11 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
         val drag = remember {
             object : NestedScrollConnection {
                 fun move(delta: Float) {
-                    if (height > 0) scope.launch { open.snapTo((open.value - delta / height).coerceIn(0f, 1f)) }
+                    if (height > 0 && current != null) scope.launch { open.snapTo((open.value - delta / height).coerceIn(0f, 1f)) }
                 }
                 /** [velocity] is in pixels a second, down the screen. */
                 fun drop(velocity: Float) {
+                    if (current == null) return
                     val rate = if (height > 0) -velocity / height else 0f
                     if (velocity > 900f || open.value < .6f && velocity > -300f) {
                         speed = rate.coerceAtMost(-.01f)
@@ -123,6 +127,8 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
                         scope.launch { withFrameNanos { }; withFrameNanos { }; if (current != null) open.animateTo(1f, Motion.settle()) }
                     } else scope.launch { open.animateTo(1f, Motion.settle(), rate) }
                 }
+                /** Something else took the touch, so nobody let go of the sheet. */
+                fun cancel() { if (current != null) scope.launch { open.animateTo(1f, Motion.settle()) } }
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                     if (source != NestedScrollSource.UserInput || available.y >= 0 || open.value >= 1f || height == 0) return Offset.Zero
                     val used = maxOf(available.y, -(1f - open.value) * height)
@@ -148,7 +154,18 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
             // A lighter top edge keeps the sheet visible on a dark page.
             .clip(shape).background(edge).padding(top = 1.dp).clip(shape).background(card)
             .pointerInput(Unit) { detectTapGestures { } }
-            .draggable(rememberDraggableState { drag.move(it) }, Orientation.Vertical, onDragStopped = { drag.drop(it) })
+            .pointerInput(Unit) {
+                val pace = VelocityTracker()
+                var distance = 0f
+                detectVerticalDragGestures(onDragStart = { distance = 0f; pace.resetTracking() },
+                    onDragEnd = { drag.drop(pace.calculateVelocity().y) }, onDragCancel = { drag.cancel() }) { change, delta ->
+                    change.consume()
+                    distance += delta
+                    // The sheet moves under the finger, so the way travelled counts and not the place on the sheet.
+                    pace.addPosition(change.uptimeMillis, Offset(0f, distance))
+                    drag.move(delta)
+                }
+            }
             .nestedScroll(drag).navigationBarsPadding().imePadding().semantics { paneTitle = "Options" }) {
             Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 9.dp, bottom = 5.dp).size(36.dp, 4.dp)
                 .background(if (palettes.current.dark) edge else Color(0xffcdbfb3), RoundedCornerShape(2.dp)))
