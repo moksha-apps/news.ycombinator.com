@@ -192,14 +192,18 @@ internal class Posting(private val reader: Reader) {
         }
     }
 
-    /** The person says that this post did not arrive. Only this attempt is closed. */
-    fun absent() {
+    /** The person says that this post did not arrive, or that it [came]. Only this attempt is closed. */
+    fun answer(came: Boolean) {
         val next = attempt ?: return
         if (!unsettled || !mine(next)) return
         val from = stage
         work(Stage.CHECKING, { from }) {
-            if (!mine(next) || !close(next)) return@work from
+            if (!mine(next) || !close(next, came)) return@work from
             attempt = null
+            if (came) {
+                next.tidy()
+                reader.say(if (next.editor.words) "What you changed since is still here." else "Cleared from your drafts.")
+            }
             Stage.WRITING
         }
     }

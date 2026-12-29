@@ -78,13 +78,15 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
     Notice(posting.stage == Posting.Stage.UNSURE, "It may have been sent as $owner, and we couldn’t tell from your submissions. Look before you send it again.", "Warning") {
         Action("Check again", tone = Tone.PLAIN, small = true) { posting.look() }
         Action("Your submissions", tone = Tone.PLAIN, small = true) { reader.site("/submitted?id=$owner") }
-        Action("It wasn’t posted", tone = Tone.PLAIN, small = true) { posting.absent() }
+        Action("It was posted", tone = Tone.PLAIN, small = true) { posting.answer(true) }
+        Action("It wasn’t posted", tone = Tone.PLAIN, small = true) { posting.answer(false) }
     }
     Notice(posting.stage == Posting.Stage.UNLISTED,
         "It isn’t among the submissions of $owner. If someone posted the link before you, Hacker News may have counted yours as an upvote.") {
         Action("Check again", tone = Tone.PLAIN, small = true) { posting.look() }
         Action("Your submissions", tone = Tone.PLAIN, small = true) { reader.site("/submitted?id=$owner") }
-        Action("It wasn’t posted", tone = Tone.PLAIN, small = true) { posting.absent() }
+        Action("It was posted", tone = Tone.PLAIN, small = true) { posting.answer(true) }
+        Action("It wasn’t posted", tone = Tone.PLAIN, small = true) { posting.answer(false) }
     }
     LazyColumn(Modifier.weight(1f).fillMaxWidth().background(page), contentPadding = PaddingValues(Gutter, 14.dp, Gutter, 24.dp + end)) {
         item("link") {

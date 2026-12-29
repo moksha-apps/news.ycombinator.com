@@ -167,6 +167,20 @@ internal class Replying(private val reader: Reader) {
         }
     }
 
+    /** The person says that it arrived. The words that were sent go with the attempt, and later ones stay. */
+    fun posted(editor: Draft, tidy: () -> Unit) {
+        val owner = reader.account.ifEmpty { return }
+        val id = editor.sent?.text("id") ?: return
+        val here = reader.path
+        search?.cancel()
+        reader.foreground()?.launch {
+            if (!editor.settle(id, true)) return@launch reader.say("Couldn’t save that on this phone, so the question about your reply stays open.")
+            tidy()
+            if (reader.account != owner || reader.path != here) return@launch
+            if (editor.words) reader.say("What you changed since is still here.") else reader.back()
+        }
+    }
+
     private fun stop() {
         job?.cancel()
         job = null
@@ -242,6 +256,7 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
             if (answers.sight != Replying.Sight.LOOKING) {
                 Action("Check again", tone = Tone.PLAIN, small = true) { answers.look(editor, parent, tidy) }
                 Action("My comments", tone = Tone.PLAIN, small = true) { reader.open("/threads?id=$owner") }
+                Action("It was posted", tone = Tone.PLAIN, small = true) { answers.posted(editor, tidy) }
                 Action("It wasn’t posted", tone = Tone.PLAIN, small = true) { answers.absent(editor) }
             }
             Action("Keep editing", tone = Tone.PLAIN, small = true) { editor.resumeEditing() }
