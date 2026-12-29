@@ -24,6 +24,8 @@ import org.json.JSONObject
 private const val STEP = 13
 private const val DEEPEST = 5
 
+private const val DEAD = "This one was hidden by the site."
+
 /** One comment, in its thread or in a list of comments. [head] is the comment its own page is about. */
 @Composable
 fun Comment(row: JSONObject, reader: Reader, head: Boolean = false) {
@@ -67,9 +69,12 @@ fun Comment(row: JSONObject, reader: Reader, head: Boolean = false) {
                 val downvoted = reader.actions.has(CommentMark.DOWNVOTE, row)
                 val words = shade(if (faded || downvoted) muted else ink, reader.signedOut || reader.stands(row))
                 // Why the person gets to see it is said only when their own settings say so.
-                if (row.text("killed") == "dead") Label("This one was hidden by the site." +
-                    if (row.text("author") == reader.account || reader.people.setting("showdead") != "yes") "" else " You see it because Show hidden posts is on.",
-                    13.5f, Modifier.padding(bottom = 6.dp), muted, height = 1.45f)
+                if (row.text("killed") == "dead") {
+                    val chosen = row.text("author") != reader.account && reader.people.setting("showdead") == "yes"
+                    Personal(chosen, Modifier.padding(bottom = 6.dp), { Label(DEAD, 13.5f, color = muted, height = 1.45f) }) {
+                        Label(if (chosen) "$DEAD You see it because Show hidden posts is on." else DEAD, 13.5f, color = muted, height = 1.45f)
+                    }
+                }
                 val parts = row.optJSONArray("parts")
                 Personal(downvoted && !faded, Modifier.fillMaxWidth(), { Rich(parts, reader, Modifier, 15.5f, color = ink) }) {
                     Rich(parts, reader, Modifier, 15.5f, color = words)
@@ -124,7 +129,7 @@ private fun Vouch(row: JSONObject, reader: Reader) {
     val vouched = reader.actions.has(CommentMark.VOUCH, row)
     if (!vouched && !row.optBoolean("canVouch")) return
     if (vouched) Label("Vouched", 13f, Modifier.padding(top = 6.dp, bottom = 10.dp).unpictured(), up, FontWeight.Bold)
-    else Action(reader.actions.words(Effect.VOUCH, row.text("id"), if (Effect.VOUCH.on) "Vouch for it" else "Vouch on Hacker News").first, Modifier.padding(top = 8.dp, bottom = 10.dp).unpictured(), small = true) { reader.actions.set(CommentMark.VOUCH, row, true) }
+    else Action(reader.actions.words(Effect.VOUCH, row.text("id"), if (Effect.VOUCH.on) "Vouch for it" else "Vouch on Hacker News", sure = reader.actions.proven(row)).first, Modifier.padding(top = 8.dp, bottom = 10.dp).unpictured(), small = true) { reader.actions.set(CommentMark.VOUCH, row, true) }
 }
 
 @Composable
@@ -174,6 +179,7 @@ internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.co
     val own = author.isNotEmpty() && author == reader.account
     val body = remember(row) { row.commentText().trim() }
     val actions = reader.actions
+    val sure = actions.proven(row)
     val left = 7200 - (System.currentTimeMillis() / 1000 - row.optLong("publishedAt"))
     fun close() { reader.commentMenu = null }
     SheetTitle(if (own) "Your comment" else author.ifBlank { "Comment" })
@@ -209,15 +215,15 @@ internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.co
         Entry("View $author", symbol = "Me") { close(); reader.user(author) }
         val downvoted = actions.has(CommentMark.DOWNVOTE, row)
         if (downvoted || row.optBoolean("canDownvote"))
-            Handoff(actions, CommentMark.DOWNVOTE.effect(!downvoted), id, if (downvoted) "Take back your downvote" else "Downvote", "Downvote") { close(); actions.set(CommentMark.DOWNVOTE, row, !downvoted) }
+            Handoff(actions, CommentMark.DOWNVOTE.effect(!downvoted), id, if (downvoted) "Take back your downvote" else "Downvote", "Downvote", sure = sure) { close(); actions.set(CommentMark.DOWNVOTE, row, !downvoted) }
         reader.preferences?.let { rules ->
             Entry("Mute $author", symbol = "Mute") {
                 close(); reader.mutePerson(author)
             }
         }
         val flagged = actions.has(CommentMark.FLAG, row)
-        if (flagged) Handoff(actions, Effect.UNFLAG_COMMENT, id, "Take back your flag", "Flag") { close(); actions.set(CommentMark.FLAG, row, false) }
-        else if (row.optBoolean("canFlagComment") || reader.path != "/item?id=$id") Handoff(actions, Effect.FLAG_COMMENT, id, "Flag", "Flag", danger) {
+        if (flagged) Handoff(actions, Effect.UNFLAG_COMMENT, id, "Take back your flag", "Flag", sure = sure) { close(); actions.set(CommentMark.FLAG, row, false) }
+        else if (row.optBoolean("canFlagComment") || reader.path != "/item?id=$id") Handoff(actions, Effect.FLAG_COMMENT, id, "Flag", "Flag", danger, sure = sure) {
             close()
             // The site's page is where it is decided then, so there is nothing to ask first.
             if (!Effect.FLAG_COMMENT.on) actions.set(CommentMark.FLAG, row, true) else reader.asking = Question("Flag this comment?", "For comments that break the guidelines.", "Flag", harmful = true) {

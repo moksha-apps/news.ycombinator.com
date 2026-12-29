@@ -140,7 +140,7 @@ internal fun HiddenStory(row: JSONObject, reader: Reader) = Column(Modifier.fill
             Label(row.text("title"), 15.5f, weight = FontWeight.Medium, height = 1.4f)
             if (row.text("domain").isNotEmpty()) Label(row.text("domain"), 13.5f, color = muted, lines = 1)
         }
-        val (line, _) = reader.actions.words(Effect.UNHIDE, row.text("id"), "Show")
+        val (line, _) = reader.actions.words(Effect.UNHIDE, row.text("id"), "Show", sure = reader.actions.proven(row))
         Action(line, symbol = if (Effect.UNHIDE.on) null else "Website",
             description = if (line != "Show") "$line: ${row.text("title")}" else "Show ${row.text("title")} again" + if (Effect.UNHIDE.on) "" else ", on Hacker News") { reader.actions.hide(row, false) }
     }

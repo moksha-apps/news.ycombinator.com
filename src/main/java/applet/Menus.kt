@@ -49,6 +49,7 @@ private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMe
     val article = row.text("articleUrl").takeIf { articleUri(it) != null }
     val actions = reader.actions
     val local = reader.path.startsWith("@") && !reader.searching
+    val sure = actions.proven(row)
     // Inside a thread the head already shows the title, the vote and the way to share.
     val inThread = reader.route == "/item" && row.text("id") == reader.threadStory?.text("id")
     SheetTitle(if (inThread) "This story" else row.text("title"))
@@ -65,8 +66,8 @@ private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMe
     if (!local) {
         val favorite = actions.favoriteOf(row)
         FavoriteEntry(actions, row, favorite, if (inThread) "Public" else "Anyone can see your favorites") { close(); actions.favorite(row, !favorite) }
-        if (row.optBoolean("canUnhide")) Handoff(actions, Effect.UNHIDE, id, "Stop hiding", "Show") { close(); actions.hide(row, false) }
-        else Handoff(actions, Effect.HIDE, id, "Hide", "Hide") { close(); actions.hide(row, true) }
+        if (row.optBoolean("canUnhide")) Handoff(actions, Effect.UNHIDE, id, "Stop hiding", "Show", sure = sure) { close(); actions.hide(row, false) }
+        else Handoff(actions, Effect.HIDE, id, "Hide", "Hide", sure = sure) { close(); actions.hide(row, true) }
     }
     if (!inThread) Entry("Share", symbol = "Share") { close(); reader.sharing = row }
     if (row.text("title").isNotBlank()) Entry("Earlier discussions", symbol = "Clock") { close(); reader.openEarlier(row) }
@@ -98,7 +99,7 @@ private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMe
             Entry(line, note, symbol = "Delete", tint = danger) { close(); reader.site("/item?id=$id", actions.caution) }
         }
     }
-    if (row.optBoolean("canFlag")) Handoff(actions, Effect.FLAG, id, "Flag", "Flag", danger) {
+    if (row.optBoolean("canFlag")) Handoff(actions, Effect.FLAG, id, "Flag", "Flag", danger, sure = sure) {
         close()
         // The site's page is where it is decided then, so there is nothing to ask first.
         if (!Effect.FLAG.on) actions.flag(row) else reader.asking = Question("Flag this story?",
@@ -106,10 +107,10 @@ private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMe
     }
 }
 
-/** A row for a change to the item [id]. While an earlier try may have worked, it offers to look and nothing else. */
+/** A row for a change to the item [id]. While an earlier try may have worked, or nothing is [sure], it offers to look and nothing else. */
 @Composable
-internal fun Handoff(actions: Actions, effect: Effect, id: String, line: String, symbol: String, tint: Color = ink, note: String = effect.note, act: () -> Unit) {
-    val (words, under) = actions.words(effect, id, line, note)
+internal fun Handoff(actions: Actions, effect: Effect, id: String, line: String, symbol: String, tint: Color = ink, note: String = effect.note, sure: Boolean = true, act: () -> Unit) {
+    val (words, under) = actions.words(effect, id, line, note, sure)
     Entry(words, under, symbol = symbol, tint = tint, action = act)
 }
 
@@ -117,7 +118,7 @@ internal fun Handoff(actions: Actions, effect: Effect, id: String, line: String,
 internal fun FavoriteEntry(actions: Actions, row: JSONObject, on: Boolean, who: String, act: () -> Unit) {
     val effect = if (on) Effect.UNFAVORITE else Effect.FAVORITE
     Handoff(actions, effect, row.text("id"), if (on) "Remove from favorites" else "Favorite on Hacker News", "Favorite",
-        note = listOf(who, effect.note).filter { it.isNotEmpty() }.joinToString(". "), act = act)
+        note = listOf(who, effect.note).filter { it.isNotEmpty() }.joinToString(". "), sure = actions.proven(row), act = act)
 }
 
 @Composable

@@ -229,7 +229,7 @@ private fun Poll(choices: JSONArray, reader: Reader) {
             val option = choices.getJSONObject(index)
             val on = option.optBoolean("voted")
             Personal(on, plain = { Choice(option, false, false) {} }) {
-                Choice(option, on, poll.isNotEmpty(), reader.actions.words(Effect.CHOOSE, poll, "Vote on Hacker News").first) { reader.actions.choose(poll) }
+                Choice(option, on, poll.isNotEmpty(), reader.actions.words(Effect.CHOOSE, poll, "Vote on Hacker News", sure = reader.threadStory?.let(reader.actions::proven) == true).first) { reader.actions.choose(poll) }
             }
         }
         Label("Voting opens this poll on Hacker News.", 13f, color = muted)

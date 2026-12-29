@@ -45,6 +45,23 @@ internal enum class Effect(private val command: String, private val target: Stri
     /** What this change to [id] is called in a record. */
     fun at(id: String) = target + id
 
+    /** The change that takes this one back. */
+    val inverse get() = when (this) {
+        UPVOTE, CHOOSE -> UNVOTE
+        UNVOTE -> UPVOTE
+        FAVORITE -> UNFAVORITE
+        UNFAVORITE -> FAVORITE
+        HIDE -> UNHIDE
+        UNHIDE -> HIDE
+        DOWNVOTE -> UNDOWN
+        UNDOWN -> DOWNVOTE
+        FLAG_COMMENT -> UNFLAG_COMMENT
+        UNFLAG_COMMENT -> FLAG_COMMENT
+        VOUCH -> UNVOUCH
+        UNVOUCH -> VOUCH
+        POST, SUBMIT, SIGN_OUT, REPLY, FLAG -> null
+    }
+
     /** What to look for on that page when an earlier try may have worked. It never says to do it again. */
     val check get() = when (this) {
         HIDE -> "Only look: un‑hide here means it’s hidden"
@@ -167,8 +184,7 @@ class Actions(private val reader: Reader) {
         val away = row.optBoolean("earlier") || reader.path.startsWith("@")
         val own = reader.account.isNotEmpty() && reader.account in listOf(row.text("submitter"), row.text("author"))
         val possible = !own && !row.jobRow && !row.optBoolean("maybeJob") && (reader.signedOut || !known || on || away || row.optBoolean("canVote"))
-        // An open try counts for what the row offers. Where the row does not know the vote, it may be either one.
-        val open = (if (!known) listOf(Effect.UPVOTE, Effect.UNVOTE) else listOf(if (on) Effect.UNVOTE else Effect.UPVOTE)).firstOrNull { review?.target == it.at(id) }
+        val open = tried(if (on) Effect.UNVOTE else Effect.UPVOTE, id)
         return Vote(on, known, shown, open != null, !known || unclear, if (!possible) null else ({
             if (!known) reader.site("/item?id=$id", when {
                 open != null -> open.check
@@ -177,7 +193,7 @@ class Actions(private val reader: Reader) {
             })
             else mark(if (on) Effect.UNVOTE else Effect.UPVOTE, Wish("vote:$id", !on, wish?.was ?: on, wish?.score ?: score, if (!on) done else if (reader.route == "/item") "Vote removed" else "Vote taken back"),
                 "vote", "setVoted", (if (on) "unvote:" else "vote:") + id, JSONObject().put("id", id).put("voted", !on),
-                if (away) "/item?id=$id" else null) { voteOf(row, done).act?.invoke() }
+                if (away) "/item?id=$id" else null, known) { voteOf(row, done).act?.invoke() }
         }))
     }
 
@@ -189,7 +205,7 @@ class Actions(private val reader: Reader) {
         val here = row.optBoolean("canFavorite") || row.optBoolean("canUnfavorite")
         mark(if (on) Effect.FAVORITE else Effect.UNFAVORITE, Wish("favorite:$id", on, !on, null, if (on) "Added to your public favorites" else "Removed from your favorites"),
             "keep favorites", "setFavorite", (if (on) "favorite:" else "unfavorite:") + id, JSONObject().put("id", id).put("undo", !on),
-            if (here) null else "/item?id=$id") { favorite(row, !on) }
+            if (here) null else "/item?id=$id", proven(row)) { favorite(row, !on) }
     }
 
     /**
@@ -223,7 +239,7 @@ class Actions(private val reader: Reader) {
             reader.signedOut -> reader.needs = "hide stories"
             held -> hold()
             // One that is not exactly the armed one ends the trial. The person can still hide it on the site.
-            !on || !effect.on || permit != armed || !offersHide(row) -> { armed = null; there(effect, id) }
+            !on || !effect.on || permit != armed || !offersHide(row) -> { armed = null; there(effect, id, proven(row)) }
             blocked || busy -> reader.say(waiting)
             else -> {
                 val wish = Wish("hide:$id", true, false, null, "Story hidden")
@@ -237,7 +253,7 @@ class Actions(private val reader: Reader) {
     fun flag(row: JSONObject) {
         val id = row.text("id")
         mark(Effect.FLAG, Wish("flag:$id", true, false, null, "Flagged"), "flag", "setFlagged", "flag:$id",
-            JSONObject().put("id", id).put("undo", false), null, null)
+            JSONObject().put("id", id).put("undo", false), null, proven(row), null)
     }
 
     /** One of the marks a reader can leave on a comment, as the screen should show it. */
@@ -249,26 +265,30 @@ class Actions(private val reader: Reader) {
         val here = !reader.path.startsWith("@") && (if (on) row.optBoolean(kind.offered) else row.optBoolean(kind.seen))
         mark(kind.effect(on), Wish(kind.on + ":" + id, on, !on, null, if (on) kind.done else kind.undone), kind.purpose, kind.command,
             (if (on) kind.on else kind.off) + ":" + id, JSONObject().put("id", id).put("undo", !on),
-            if (here) null else "/item?id=$id") { set(kind, row, !on) }
+            if (here) null else "/item?id=$id", proven(row)) { set(kind, row, !on) }
     }
 
     /** A choice in a poll is voted on at the poll's own page. */
     fun choose(poll: String) {
-        if (reader.signedOut) reader.needs = "vote" else there(Effect.CHOOSE, poll)
+        if (reader.signedOut) reader.needs = "vote" else there(Effect.CHOOSE, poll, reader.threadStory?.let(::proven) == true)
     }
 
     /** Opens the page of the item [id], where the person makes the change themselves. */
-    private fun there(effect: Effect, id: String) { reader.site("/item?id=$id", guide(effect, id)) }
+    private fun there(effect: Effect, id: String, sure: Boolean) { reader.site("/item?id=$id", guide(effect, id, sure)) }
+
+    /** What [row] offers is what the site offers this person now. Any other row can’t tell what they did before. */
+    internal fun proven(row: JSONObject) = reader.signedOut || reader.stands(row)
+
+    /** The last try that has no clear end, if it was [effect] on [id] or the way back from it. Either one says what to look for. */
+    private fun tried(effect: Effect, id: String) = review?.let { open -> listOfNotNull(effect, effect.inverse).firstOrNull { it.at(id) == open.target } }
 
     /**
-     * What the site's header says there. Where the last try at this same change has no clear end, it may have worked, so
-     * the person is told what to look for and not to do it once more. Every other change is made as usual.
+     * What the site's header says there. Where the last try at this same change, or at taking it back, has no clear end,
+     * it may have worked, so the person is told what to look for and not to do it once more. Unless the row is [sure],
+     * it may have been done long ago.
      */
-    internal fun guide(effect: Effect, id: String = "") = when {
-        review?.target == effect.at(id) -> effect.check
-        unclear -> MAYBE
-        else -> effect.there
-    }
+    internal fun guide(effect: Effect, id: String = "", sure: Boolean = true) = tried(effect, id)?.check
+        ?: if (unclear || !sure) MAYBE else effect.there
 
     /**
      * It can't be told whether something was sent before and is still open: nobody is proven at this moment, or the
@@ -277,9 +297,9 @@ class Actions(private val reader: Reader) {
     internal val unclear get() = !reader.signedOut && (reader.account.isEmpty() || unread || unsure)
 
     /** What a button for [effect] on [id] says, and what stands under it. As a rule that is [line] and [note]. */
-    internal fun words(effect: Effect, id: String, line: String, note: String = effect.note) = when {
-        review?.target == effect.at(id) -> CHECK to TRIED
-        !effect.on && unclear -> effect.look to THERE
+    internal fun words(effect: Effect, id: String, line: String, note: String = effect.note, sure: Boolean = true) = when {
+        tried(effect, id) != null -> CHECK to TRIED
+        !effect.on && (unclear || !sure) -> effect.look to THERE
         else -> line to note
     }
 
@@ -348,16 +368,16 @@ class Actions(private val reader: Reader) {
     private val waiting get() = if (blocked && !busy) "Check the last action first. It is waiting above."
         else "Another action isn’t finished yet. Nothing was sent."
 
-    private fun mark(effect: Effect, wish: Wish, purpose: String, command: String, target: String, args: JSONObject, page: String?, undo: (() -> Unit)?) {
+    private fun mark(effect: Effect, wish: Wish, purpose: String, command: String, target: String, args: JSONObject, page: String?, sure: Boolean, undo: (() -> Unit)?) {
         when {
             reader.signedOut -> { reader.needs = purpose; return }
-            !effect.on -> return there(effect, args.text("id"))
+            !effect.on -> return there(effect, args.text("id"), sure)
             reader.account.isEmpty() -> { reader.say("Still checking your account. Try again in a moment."); return }
             blocked -> { reader.say("Check the last action first. It is waiting above."); return }
         }
         val choice = Decision(wish.done, command, target, args, reader.account, wish, page, undo, effect = effect)
         // The mark is made on another page, which takes the place of a form that is open.
-        if (page != null && reader.holdsForm) return reader.leaveForm { mark(effect, wish, purpose, command, target, args, page, undo) }
+        if (page != null && reader.holdsForm) return reader.leaveForm { mark(effect, wish, purpose, command, target, args, page, sure, undo) }
         wishes[wish.key] = wish
         // Changing your mind before the first tap was sent leaves nothing to send.
         if (queue.removeAll { it.wish?.key == wish.key }) return
