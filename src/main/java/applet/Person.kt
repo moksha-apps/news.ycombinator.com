@@ -69,7 +69,7 @@ private fun PersonMenu(person: String?, reader: Reader, close: () -> Unit) = She
     val rules = reader.preferences
     val muted = name.lowercase() in rules?.muted(Mute.AUTHOR).orEmpty()
     SheetTitle(name)
-    Entry("Search what they wrote", symbol = "Search") { close(); reader.findStories(Search("author:$name", "comment", "byDate", prefix = false)) }
+    Entry("Search what they wrote", symbol = "Search") { close(); reader.findStories(Search("author:$name", "all", "byDate", prefix = false)) }
     if (rules != null && name != reader.account) {
         if (muted) Entry("Stop muting", symbol = "Alerts") { close(); rules.mute(Mute.AUTHOR, name, true); reader.say("$name isn’t muted any more") }
         else Entry("Mute on this phone", "Folds their comments. They aren’t told.", "Mute") { close(); reader.mutePerson(name) }
