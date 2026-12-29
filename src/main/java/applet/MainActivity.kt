@@ -101,6 +101,7 @@ open class MainActivity : ComponentActivity() {
         root.addView(startupSettings, FrameLayout.LayoutParams(-1, -2))
         var results: View? = null
         reader.turn = { move -> root.turn(move, results?.takeIf { reader.searching && !reader.lent } ?: view) }
+        root.turning = { reader.turning = it }
         reader.forgetPages = root::forget
         reader.hidePages = root::conceal
         turned = root::forget

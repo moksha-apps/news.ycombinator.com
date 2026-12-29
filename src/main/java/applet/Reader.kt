@@ -59,6 +59,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private var watch: Job? = null
     /** Animates the change from the page on screen to the next one. Call it before the state changes. */
     var turn: (PageMove) -> Unit = {}
+    /** One page is taking the place of another right now. */
+    internal var turning by mutableStateOf(false)
     private fun move(move: PageMove) {
         if (website != null) return
         // Search shows recent and saved searches.
@@ -188,7 +190,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private class Kept(val path: String, val owner: String, val saved: Long, val rows: List<JSONObject>, val detail: JSONObject?,
                        val results: JSONObject?, val more: String, val parts: Int, val collapsed: Map<String, Boolean>,
                        val older: List<Read>, val tail: String, val filter: DiscussionFilter)
-    private class Destination(val path: String, val readerOffset: Int, var kept: Kept? = null, var search: Search? = null)
+    private class Destination(val path: String, val readerOffset: Int, kept: Kept? = null, var search: Search? = null) {
+        var kept by mutableStateOf(kept)
+    }
     private var returning: Kept? = null
     /** The kept page on screen, until live rows replace it. */
     private var displayed: Kept? = null
@@ -333,6 +337,18 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private val history = mutableStateListOf<Destination>()
     var path by mutableStateOf("/")
         private set
+    /**
+     * The main list that everything else was opened from, or that is on screen now. It stays laid out under those pages,
+     * so going back only has to uncover it. A main list opened as a page of its own has nothing under it.
+     */
+    internal val floor: String? by derivedStateOf {
+        val first = history.firstOrNull()?.path
+        (first ?: path).takeIf { it in mainLists && (first == null && !reading || first != null && path !in mainLists) }
+    }
+    /** Another page lies over [floor]. */
+    internal val covered by derivedStateOf { floor != null && history.isNotEmpty() }
+    /** The rows of [floor] may still be shown when the page over it goes. They go with what was kept of that list. */
+    internal val floorKept by derivedStateOf { history.firstOrNull()?.kept != null }
     var surface: suspend (Boolean) -> Unit = {}
     /** Puts search, or the main layer, in front at once. */
     var raise: (Boolean) -> Unit = {}
@@ -626,7 +642,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private val positions = linkedMapOf<String, LazyListState>()
     val scroll get() = if (searching) searchPosition else placeIn(path)
     internal fun placeIn(path: String) = positions.getOrPut(path) {
-        if (positions.size >= 24) positions.remove(positions.keys.first())
+        // The list that is laid out under the other pages holds on to its place.
+        if (positions.size >= 24) positions.keys.firstOrNull { it != floor }?.let(positions::remove)
         LazyListState()
     }
     var options by mutableStateOf(false)
@@ -1742,6 +1759,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     private var landing: Pair<String, String>? = null
+    /** The page is about to stop at one comment, which can only be found among all of them. */
+    internal val lands get() = landing != null
     /** Opens the thread a comment belongs to and stops at that comment. */
     fun wholeThread(story: String, comment: String) {
         if (formShown) return leaveForm { wholeThread(story, comment) }

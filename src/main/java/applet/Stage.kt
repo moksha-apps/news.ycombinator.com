@@ -2,27 +2,27 @@ package applet
 
 import android.animation.ValueAnimator
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Picture
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
-import androidx.core.graphics.createBitmap
-import androidx.core.graphics.withScale
 import computer.nirvana.moksha.client.PageMove
 
 /**
  * Holds the live screens and turns between pages. The page being left is a picture that fades while
  * it recedes, and the live page comes in from the other side. Going back runs the same move in reverse,
- * and a back gesture pulls the page away from a small picture of the one beneath it.
+ * and a back gesture pulls the page away from the picture of the one beneath it.
  */
 internal class Stage(context: Context) : FrameLayout(context) {
     val live = FrameLayout(context)
-    private val beneath = View(context).apply { visibility = GONE }
-    private val leaving = View(context).apply { visibility = GONE }
-    private val trail = ArrayDeque<Bitmap>()
+    /** Hears when a turn starts and when it is over, so the pages can leave until then what need not happen meanwhile. */
+    var turning: (Boolean) -> Unit = {}
+    private val beneath = Print(context)
+    private val leaving = Print(context)
+    private val trail = ArrayDeque<Picture>()
     private var running: ValueAnimator? = null
     private var pull = 0f
     private val calm = PathInterpolator(.2f, 0f, 0f, 1f)
@@ -39,19 +39,18 @@ internal class Stage(context: Context) : FrameLayout(context) {
         val pulled = pull
         pull = 0f
         if (width == 0 || height == 0 || showing.width == 0 || showing.height == 0) return rest()
-        val picture = try { picture(showing, 1f) } catch (_: OutOfMemoryError) { return forget() }
+        val picture = picture(showing)
         when (move) {
             PageMove.FORWARD -> {
-                trail.addLast(shrink(picture))
+                trail.addLast(picture)
                 if (trail.size > 6) trail.removeFirst()
             }
             PageMove.BACK -> trail.removeLastOrNull()
             PageMove.SWAP -> trail.clear()
         }
-        beneath.visibility = GONE
+        beneath.picture = null
         if (!ValueAnimator.areAnimatorsEnabled()) { live.translationX = 0f; return }
-        leaving.background = android.graphics.drawable.BitmapDrawable(resources, picture)
-        leaving.visibility = VISIBLE
+        leaving.picture = picture
         val side = when (move) { PageMove.FORWARD -> 1f; PageMove.BACK -> -1f; PageMove.SWAP -> 0f }
         val from = live.translationX
         leaving.translationX = from
@@ -60,6 +59,7 @@ internal class Stage(context: Context) : FrameLayout(context) {
         live.translationX = start
         val animator = ValueAnimator.ofFloat(0f, 1f)
         running = animator
+        turning(true)
         // Under the picture of the last page, a screen reader would act on a page nobody has seen yet.
         live.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         animator.interpolator = null
@@ -91,8 +91,7 @@ internal class Stage(context: Context) : FrameLayout(context) {
         // A new gesture may start while the last one still settles.
         if (pull == 0f || running != null) {
             finish()
-            beneath.background = android.graphics.drawable.BitmapDrawable(resources, page).apply { isFilterBitmap = true }
-            beneath.visibility = VISIBLE
+            beneath.picture = page
         }
         pull = progress.coerceIn(.001f, 1f)
         live.translationX = width * .22f * pull * direction
@@ -131,7 +130,8 @@ internal class Stage(context: Context) : FrameLayout(context) {
 
     /** Takes every picture off the screen. The live page goes on moving, and the trail waits for the same account. */
     fun conceal() {
-        for (picture in listOf(leaving, beneath)) { picture.visibility = GONE; picture.background = null }
+        leaving.picture = null
+        beneath.picture = null
     }
 
     private fun finish() {
@@ -145,19 +145,29 @@ internal class Stage(context: Context) : FrameLayout(context) {
         running = null
         live.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
         live.translationX = 0f
-        leaving.visibility = GONE
-        leaving.background = null
-        beneath.visibility = GONE
-        beneath.background = null
+        leaving.picture = null
+        beneath.picture = null
+        turning(false)
     }
 
-    private fun picture(view: View, scale: Float): Bitmap =
-        createBitmap((view.width * scale).toInt(), (view.height * scale).toInt()).also { view.draw(Canvas(it)) }
+    /** Only the drawing steps are written down here. Nothing is painted until the page is shown. */
+    private fun picture(view: View) = Picture().apply {
+        view.draw(beginRecording(view.width, view.height))
+        endRecording()
+    }
 
-    private fun shrink(full: Bitmap): Bitmap {
-        val small = createBitmap((full.width / 2).coerceAtLeast(1), (full.height / 2).coerceAtLeast(1), Bitmap.Config.RGB_565)
-        Canvas(small).withScale(.5f, .5f) { drawBitmap(full, 0f, 0f, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)) }
-        return small
+    /** Shows a picture of a page. It is painted once, and then only moved and faded. */
+    private class Print(context: Context) : View(context) {
+        var picture: Picture? = null
+            set(value) {
+                if (field === value) return
+                field = value
+                setLayerType(if (value == null) LAYER_TYPE_NONE else LAYER_TYPE_HARDWARE, null)
+                visibility = if (value == null) GONE else VISIBLE
+                invalidate()
+            }
+        init { visibility = GONE }
+        override fun onDraw(canvas: Canvas) { picture?.let(canvas::drawPicture) }
     }
 
     /** Letters still reach a field that opened with the page. No other key acts on what is not there to see yet. */

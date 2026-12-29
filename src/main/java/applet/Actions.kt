@@ -736,6 +736,13 @@ internal class Vote(val on: Boolean, val known: Boolean, val score: Int?, val ac
     /** The line in a menu, and what stands under it. */
     val line get() = if (!known) "Check your vote" else if (on) "Take back your vote" else "Upvote"
     val note get() = if (known) effect.note else "Shown on Hacker News"
+
+    companion object {
+        /** Two votes that a row shows and offers in the same way. */
+        val looks = object : SnapshotMutationPolicy<Vote> {
+            override fun equivalent(a: Vote, b: Vote) = a.on == b.on && a.known == b.known && a.score == b.score && (a.act == null) == (b.act == null)
+        }
+    }
 }
 
 @Composable

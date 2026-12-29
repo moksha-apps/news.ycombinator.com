@@ -8,8 +8,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -48,25 +51,52 @@ fun News(reader: Reader, settings: Appearance) = CompositionLocalProvider(LocalP
     LaunchedEffect(reader.rows, reader.partsLoaded, reader.path) { reader.land() }
 }
 
+/**
+ * The main lists lie at the bottom and stay there, laid out and not drawn, while another page is over them. Then come
+ * the four places, that page, and the passing message over everything. The places are measured first, because each page
+ * ends where they begin.
+ */
 @Composable
 private fun Places(reader: Reader, settings: Appearance, modifier: Modifier, root: Boolean, typing: Boolean) {
-    Column(modifier.fillMaxSize()
-        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)).imePadding()) {
-        // Without the places at the foot, each page keeps its own end clear of the system's navigation bar.
-        val end = if (root || typing) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        Box(Modifier.weight(1f)) {
-            Column(Modifier.fillMaxSize()) { Screen(reader, settings, end) }
+    val under = reader.floor
+    val covered = reader.covered
+    // The keyboard slides over the places of a main list, and nothing there has to move for it.
+    val places = if (under != null && !covered) true else root && !typing
+    // Without the places at the foot, each page keeps its own end clear of the system's navigation bar.
+    val end = if (places || typing) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val above = if (places) Modifier else Modifier.imePadding()
+    Layout({
+        Box { if (under != null) Seen(!covered) { Column(Modifier.fillMaxSize()) { Feed(reader, Modifier.weight(1f).fillMaxWidth()) } } }
+        Box { if (under != null || places) Seen(places) { Navigation(reader, under.takeIf { !root } ?: reader.path) } }
+        Box { if (under == null || covered) Column(above.fillMaxSize()) { Screen(reader, settings, end) } }
+        Box(above) {
             Passing(reader.said, reader.said?.text.orEmpty(), { reader.said = null }, reader.said?.offer.orEmpty(),
                 Modifier.align(Alignment.BottomCenter).padding(bottom = end + 14.dp)) { reader.said = null; it.act() }
         }
-        if (root && !typing) Navigation(reader)
+    }, modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) { parts, room ->
+        val foot = parts[1].measure(room.copy(minWidth = room.maxWidth, minHeight = 0))
+        val short = Constraints.fixed(room.maxWidth, (room.maxHeight - foot.height).coerceAtLeast(0))
+        val whole = if (places) short else Constraints.fixed(room.maxWidth, room.maxHeight)
+        val lists = parts[0].measure(short)
+        val page = parts[2].measure(whole)
+        val message = parts[3].measure(whole)
+        layout(room.maxWidth, room.maxHeight) {
+            lists.place(0, 0)
+            foot.place(0, room.maxHeight - foot.height)
+            page.place(0, 0)
+            message.place(0, 0)
+        }
     }
 }
+
+/** What is inside stays laid out whether it is [shown] or not. Hidden, it draws nothing and answers to nothing. */
+@Composable
+private fun Seen(shown: Boolean, content: @Composable () -> Unit) =
+    Box(Modifier.drawWithContent { if (shown) drawContent() }.graphicsLayer(), propagateMinConstraints = true) { Resting({ !shown }, content) }
 
 @Composable
 private fun ColumnScope.Screen(reader: Reader, settings: Appearance, end: Dp) {
     val body = Modifier.weight(1f).fillMaxWidth()
-    if (reader.onMainList) return Feed(reader, body)
     if (reader.path.startsWith("@saved")) return SavedPages(reader, end)
     if (reader.siteNotice == null) {
         if (reader.path in listOf("/submit", "@post")) return SubmitPage(reader, end)
@@ -117,19 +147,20 @@ private fun Top(reader: Reader) {
     ListKinds(reader)
 }
 
-/** What is going on with the page or the account, directly under the header. */
+/** What is going on with the page or the account, directly under the header. While [quiet] it is another page's to say. */
 @Composable
-internal fun Status(reader: Reader) {
-    Working(reader.refreshing || reader.previewAge != null && reader.failure.isEmpty(), rail = false)
-    ActionStatus(reader)
-    Notice(reader.accountUnavailable, "Couldn’t check your account.") {
+internal fun Status(reader: Reader, quiet: Boolean = false) {
+    Working(!quiet && (reader.refreshing || reader.previewAge != null && reader.failure.isEmpty()), rail = false)
+    if (!quiet) ActionStatus(reader)
+    Notice(!quiet && reader.accountUnavailable, "Couldn’t check your account.") {
         Action("Try again", tone = Tone.PLAIN) { reader.retryAccount() }
     }
-    Notice(reader.notice.isNotEmpty(), reader.notice) {
+    val notice = if (quiet) "" else reader.notice
+    Notice(notice.isNotEmpty(), notice) {
         Action("Dismiss", tone = Tone.PLAIN) { reader.notice = "" }
         if (reader.offerReload) Action("Refresh", tone = Tone.PLAIN) { reader.refresh() }
     }
-    val arrivals = reader.arrivals
+    val arrivals = if (quiet) null else reader.arrivals
     var last by remember { mutableIntStateOf(0) }
     if (arrivals != null) last = arrivals
     LaunchedEffect(arrivals) { if (arrivals != null) { delay(2600); reader.arrivals = null } }
@@ -155,10 +186,10 @@ private fun PageOptions(reader: Reader) = Sheet(if (reader.options) reader else 
 
 /** The four places. The line above them slides to the one you are in. */
 @Composable
-private fun Navigation(reader: Reader) {
+private fun Navigation(reader: Reader, at: String) {
     val places = listOf(Triple("Stories", "Stories", reader.home.takeIf { it.startsWith("/") } ?: "/"), Triple("Search", "Search", "@search"),
         Triple("Saved", "Saved", "@saved"), Triple("Me", "You", "@me"))
-    val current = places.indexOfFirst { it.third == reader.path.substringBefore('/') && it.third.startsWith("@") }.let { if (it < 0) 0 else it }
+    val current = places.indexOfFirst { it.third == at.substringBefore('/') && it.third.startsWith("@") }.let { if (it < 0) 0 else it }
     val glide = animateFloatAsState(current.toFloat(), Motion.quick(), label = "place")
     val mark = accent
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
