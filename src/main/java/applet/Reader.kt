@@ -89,15 +89,20 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (stripped) { stripped = false; proofs++ }
     }
     private fun pageOf(stamp: String) = stamp.substringBefore(' ')
-    /** The newest document that delivered anything for a page since that page was last loaded. */
-    private var newest = "" to ""
+    /** What was accepted for one page since it was last loaded: the document, its highest reading, and those it replaced. */
+    private class Accepted(val target: String) {
+        var page = ""
+        var count = 0
+        val replaced = HashSet<String>()
+    }
+    private var accepted = Accepted("")
 
     /**
      * A page can be read twice, and what the first document says can arrive after the second one answered. The name of
      * a document starts with the moment it was read, so what an older one says is dropped here. What does not say where
      * it was read passes.
      */
-    private fun outdated(key: String, page: String): Boolean {
+    private fun outdated(key: String, reading: String): Boolean {
         val target = key.substringBefore('#')
         if (newest.first != target) newest = target to ""
         if (page.isEmpty()) return false
@@ -1269,7 +1274,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                             if (state.cached && (rows != null || account.isNotEmpty())) return@collect
                             val items = state.items.mapNotNull { open(it.value) }
                             if (!state.cached && outdated(key, items.firstNotNullOfOrNull { row ->
-                                row.text("reading").substringBefore('.').ifEmpty { pageOf(row.text("seenBy")) }.ifEmpty { null } }.orEmpty())) return@collect
+                                row.text("reading").ifEmpty { pageOf(row.text("seenBy")) }.ifEmpty { null } }.orEmpty())) return@collect
                             update(Read(items))
                             if (state.cached) {
                                 previewAge = state.ageMs
@@ -1332,8 +1337,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private fun load(load: Boolean, leftInfo: Boolean = false) {
         if (load) {
             mended = false
-            // The clock of the phone may have been set back since.
-            newest = "" to ""
+            accepted = Accepted("")
         }
         val key = if (path.startsWith("@") || route == "/item") path else tail
         val route = key.substringBefore('?')
@@ -1681,8 +1685,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             val total = head.optInt("parts", 1).coerceAtLeast(1)
             // A thread can get shorter, and a part of another reading does not belong to this one.
             val contiguous = (0 until minOf(requested, total)).takeWhile { index ->
-                loaded[index]?.let { part ->
-                    if (part.ids.isEmpty()) head.optInt("total") == 0
+                // An empty part can't say which reading it is from. The story says that there is nothing.
+                if (head.optInt("total") == 0) true
+                else loaded[index]?.let { part ->
+                    if (part.ids.isEmpty()) false
                     else if (next.reading.isEmpty()) part.page == next.page else part.reading == next.reading
                 } == true
             }
@@ -1695,7 +1701,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             partsLoaded = contiguous.size
             more = if (contiguous.size >= total) nextPage(key, head.optJSONObject("more")?.text("url")) else ""
             val shown = reads.orEmpty()
-            place(contiguous.map { index -> loaded.getValue(index).let { part -> shown.getOrNull(index)?.takeIf(part::repeats) ?: part } })
+            if (head.optInt("total") == 0) loaded.clear()
+            place(contiguous.map { index -> (loaded[index] ?: Read(emptyList())).let { part -> shown.getOrNull(index)?.takeIf(part::repeats) ?: part } })
             failure = ""
         }
         launch {
@@ -1713,7 +1720,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 launch {
                     round.collectLatest {
                         observe("item_thread", if (index == 0) key else "$key#$index", 200) { comments ->
-                            loaded[index] = comments
+                            if (comments.ids.isNotEmpty() || loaded[index] == null) loaded[index] = comments
                             publishLoaded()
                         }
                     }
