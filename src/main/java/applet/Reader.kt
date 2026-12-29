@@ -67,6 +67,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         /** The same rows, as an earlier part of a list that grew. */
         fun earlier() = Read(raw.map { JSONObject(it.toString()).put("earlier", true) }, by, from)
         fun without(ids: Set<String>) = Read(raw.filter { it.text("id") !in ids }, by, from)
+        /** The document these rows were read in. Empty when they do not say. */
+        val page get() = pageOf(from.firstOrNull().orEmpty())
         /** It names another document or person than [now], which is proven. */
         fun strange(now: String) = from.any { it != now }
         val ids get() = raw.map { it.text("id") }
@@ -80,6 +82,23 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private fun prove(page: String, name: String) {
         seen = if (page.isEmpty()) "" else "$page $name"
         if (stripped) { stripped = false; proofs++ }
+    }
+    private fun pageOf(stamp: String) = stamp.substringBefore(' ')
+    /** The newest document that delivered anything for a page since that page was last loaded. */
+    private var newest = "" to ""
+
+    /**
+     * A page can be read twice, and what the first document says can arrive after the second one answered. The name of
+     * a document starts with the moment it was read, so what an older one says is dropped here. What does not say where
+     * it was read passes.
+     */
+    private fun outdated(key: String, page: String): Boolean {
+        val target = key.substringBefore('#')
+        if (newest.first != target) newest = target to ""
+        if (page.isEmpty()) return false
+        if (page.take(8) < newest.second.take(8)) return true
+        newest = target to page
+        return false
     }
     /** The votes and controls of [row] are those of whoever is proven now, in the page that proved it. */
     internal fun stands(row: JSONObject) = row.text("seenBy").let { it.isNotEmpty() && it == proof }
@@ -1229,7 +1248,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         }
                         if (current) {
                             if (state.cached && (rows != null || account.isNotEmpty())) return@collect
-                            update(Read(state.items.mapNotNull { open(it.value) }))
+                            val items = state.items.mapNotNull { open(it.value) }
+                            if (!state.cached && outdated(key, pageOf(items.firstNotNullOfOrNull { it.text("seenBy").ifEmpty { null } }.orEmpty()))) return@collect
+                            update(Read(items))
                             if (state.cached) {
                                 previewAge = state.ageMs
                                 cachedRows = true
@@ -1289,7 +1310,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     private fun load(load: Boolean, leftInfo: Boolean = false) {
-        if (load) mended = false
+        if (load) {
+            mended = false
+            // The clock of the phone may have been set back since.
+            newest = "" to ""
+        }
         val key = if (path.startsWith("@") || route == "/item") path else tail
         val route = key.substringBefore('?')
         watch = active?.launch {
@@ -1539,7 +1564,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (rows == null) return
         if (revealComment(comment)) landing = null
         else if (parts < (detail?.optInt("parts")?.coerceIn(1, 12) ?: 1)) loadNextPart()
-        else if (partsLoaded >= parts) landing = null
+        else if (partsLoaded >= minOf(parts, detail?.optInt("parts")?.coerceIn(1, 12) ?: 1)) landing = null
     }
 
     /** Leaves the finished post for the new stories, where it stands first. Words written since are [kept] as a draft. */
@@ -1584,11 +1609,16 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         fun publishLoaded() {
             // Comments can arrive first. They belong under their own story, never under the kept copy of it.
             val head = detail?.takeIf { it !== displayed?.detail } ?: return
-            val expected = minOf(restoredParts, head.optInt("parts", 1).coerceAtLeast(1))
-            if ((0 until expected).any { it !in loaded }) return
-            val contiguous = (0 until requested).takeWhile { it in loaded }
+            val total = head.optInt("parts", 1).coerceAtLeast(1)
+            val page = detailRead?.page.orEmpty()
+            // A thread can get shorter, and a part of an earlier reading does not belong to this one.
+            val contiguous = (0 until minOf(requested, total)).takeWhile { index ->
+                loaded[index]?.let { if (it.ids.isEmpty()) head.optInt("total") == 0 else it.page == page } == true
+            }
+            // What is on screen stays until as much of the new reading is here.
+            if (contiguous.size < minOf(maxOf(restoredParts, partsLoaded), total)) return
             partsLoaded = contiguous.size
-            more = if (contiguous.size >= head.optInt("parts", 1)) nextPage(key, head.optJSONObject("more")?.text("url")) else ""
+            more = if (contiguous.size >= total) nextPage(key, head.optJSONObject("more")?.text("url")) else ""
             place(contiguous.map { loaded.getValue(it) })
             failure = ""
         }
@@ -1618,7 +1648,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 val index = requested++
                 launch {
                     delay(15000)
-                    if (index !in loaded && index < (detail?.optInt("parts") ?: 0))
+                    if (index >= partsLoaded && index < (detail?.optInt("parts") ?: 0))
                         failure = "Comments are taking longer than usual"
                 }
                 launch {

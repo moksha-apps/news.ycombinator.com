@@ -42,7 +42,7 @@ export const THREAD_PARTS = 12;
 /** The key the part `index` of the thread on the page `key` is published under; `#` never appears in a page key. */
 export const threadPartKey = (key: string, index: number) => (index === 0 ? key : `${key}#${index}`);
 
-export interface PagingValue { more: MoreLink | null }
+export interface PagingValue { seenBy?: string; more: MoreLink | null }
 /**
  * An item page: its head, the number of thread parts published (`threadPartKey`) and the comments
  * they hold, the comments past the last part that stay on HN's page, and HN's "More" link.

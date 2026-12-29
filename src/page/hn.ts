@@ -129,7 +129,7 @@ export function publishHn(page: PageRuntime, doc: Document, key: string) {
   }
   if (path === "/user") {
     const box = doc.querySelector("#bigbox");
-    page.feed(FEEDS.profile, key).set(box ? profile.read(box) : null);
+    page.feed(FEEDS.profile, key).set(box ? { ...profile.read(box), ...from } : null);
     return;
   }
   if (path === "/submitlink") {
@@ -155,7 +155,7 @@ export function publishHn(page: PageRuntime, doc: Document, key: string) {
   const main = doc.querySelector("#hnmain");
   if (!main && !loginForm(doc)) return;
   const link = doc.querySelector("a.morelink");
-  const paging: PagingValue = { more: link ? moreLink(link) : null };
+  const paging: PagingValue = { ...from, more: link ? moreLink(link) : null };
   const complete = paging.more === null;
   // Private lists and parameterized routes never share the public startup feed.
   const front = ["/", "/newest", "/best", "/ask", "/show", "/jobs", "/front"].includes(key);
