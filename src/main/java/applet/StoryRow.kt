@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
@@ -87,6 +89,31 @@ internal fun Story(row: JSONObject, reader: Reader, kept: SavedLook? = null) {
 internal fun SavedNote(text: String, modifier: Modifier = Modifier) =
     Label(text, 14f, modifier.fillMaxWidth().background(palettes.current.tint, Corner).border(1.dp, line, Corner).padding(horizontal = 12.dp, vertical = 9.dp), height = 1.4f, lines = 6)
 
+/**
+ * "example.com · 5h" in one piece, which moves to the next line as a whole. A name too long for one line is cut, never
+ * the age. Only a name long enough to come near the edge is measured.
+ */
+@Composable
+private fun whole(name: String, age: String): String {
+    val letter = with(LocalDensity.current) { 13.sp.toPx() }
+    val room = LocalWindowInfo.current.containerSize.width - with(LocalDensity.current) { (Gutter + 48.dp).toPx() }
+    val measurer = rememberTextMeasurer(0)
+    // Few letters are wider than two thirds of their height.
+    val short = if ((name.length + age.length + 3) * letter * .67f < room) name else remember(name, age, letter, room) {
+        fun width(text: String) = measurer.measure(text, TextStyle(fontSize = 13.sp, fontFamily = Rounded), softWrap = false, maxLines = 1).size.width
+        val left = room - width(" · $age")
+        if (width(name) <= left) name else {
+            var size = (name.length * left / width(name)).toInt().coerceIn(1, name.length)
+            while (size > 1 && width(name.take(size) + "…") > left) size--
+            name.take(size) + "…"
+        }
+    }
+    return listOf(short, age).filter { it.isNotBlank() }.joinToString(" · ").map {
+        // Lines also break after these, unless a word joiner follows.
+        when (it) { ' ' -> "\u00a0"; '-', '/', '?', '…' -> "$it\u2060"; else -> "$it" }
+    }.joinToString("")
+}
+
 @Composable
 private fun Title(row: JSONObject, reader: Reader) {
     val rules = reader.preferences
@@ -94,10 +121,8 @@ private fun Title(row: JSONObject, reader: Reader) {
     val read = !reader.searching && seen
     val site = row.text("domain")
     val age = row.text("age")
-    // A fact is never split. A line may end after the dot between two of them.
-    val facts = (if (reader.searching) listOf(site, row.text("submitter"), age.removeSuffix(" ago"))
-        else listOf(site.ifBlank { row.text("submitter").let { if (it.isBlank()) "" else "by $it" } }, compactAge(age)))
-        .filter { it.isNotBlank() }.joinToString("\u00a0· ") { it.replace(' ', '\u00a0') }
+    val facts = if (reader.searching) listOf(site, whole(row.text("submitter"), age.removeSuffix(" ago"))).filter { it.isNotBlank() }.joinToString("\u00a0· ")
+        else whole(site.ifBlank { row.text("submitter").let { if (it.isBlank()) "" else "by $it" } }, compactAge(age))
     val quiet = muted
     val found = palettes.current.found
     val text = buildAnnotatedString {
