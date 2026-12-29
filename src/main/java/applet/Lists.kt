@@ -149,6 +149,14 @@ internal fun infoRows(info: JSONObject): List<JSONObject>? {
 /** The list says nothing about the points of the first ten. Their profiles do, and anyone may read those. */
 internal const val LEADERS_WITHOUT_POINTS = 10
 
+/** Says where the points of the first ten come from, and never more than was read. */
+internal fun pointsRead(known: Int, all: Int, refused: Boolean, since: String) = when {
+    known == 0 -> if (refused) "The list leaves out the points of the first $all, and their profiles couldn’t be read just now." else ""
+    known < all -> "Points of $known of the first $all come from their profiles, read from $since on." +
+        if (refused) " The others couldn’t be read just now." else ""
+    else -> "Points of the first $all come from their profiles, read from $since on."
+}
+
 /** Reads the missing points while the list is on screen. */
 @Composable
 internal fun TopPoints(reader: Reader, rows: List<JSONObject>) {
@@ -167,9 +175,15 @@ internal fun Leader(row: JSONObject, reader: Reader) = Column {
     }, trail = {
         if (karma != null) Label(grouped(karma), 14.5f, Modifier.padding(end = Gutter), weight = FontWeight.Bold)
     }) { reader.user(row.text("id")) }
-    if (row.optBoolean("lastTop") && reader.people.topAt > 0) Label("Points of the first $LEADERS_WITHOUT_POINTS come from their profiles, read at " +
-        DateFormat.getTimeFormat(LocalContext.current).format(Date(reader.people.topAt)) + ".", 13.5f,
-        Modifier.padding(horizontal = Gutter, vertical = 10.dp), muted, height = 1.4f)
+    if (row.optBoolean("lastTop")) {
+        val people = reader.people
+        // The ones whose points the list itself does not give.
+        val without = reader.rows.orEmpty().filter { it.optInt("rank") in 1..LEADERS_WITHOUT_POINTS && it.text("karma").isBlank() }.map { it.text("id") }
+        val note = pointsRead(without.count(people.top::containsKey), without.size, people.topRefused,
+            DateFormat.getTimeFormat(LocalContext.current).format(Date(people.topAt)))
+        if (without.isNotEmpty() && note.isNotEmpty())
+            Label(note, 13.5f, Modifier.padding(horizontal = Gutter, vertical = 10.dp), muted, height = 1.4f)
+    }
 }
 
 @Composable

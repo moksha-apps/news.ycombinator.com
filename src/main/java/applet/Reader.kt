@@ -93,11 +93,14 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (stripped) { stripped = false; proofs++ }
     }
     private fun pageOf(stamp: String) = stamp.substringBefore(' ')
-    /** What was accepted for one page since it was last loaded: the document, its highest reading, and those it replaced. */
+    /** What was accepted for one page since it was last loaded: the document, and those it replaced. */
     private class Accepted(val target: String) {
         var page = ""
-        var count = 0
         val replaced = HashSet<String>()
+    }
+    /** The highest reading of each document. A document counts on, also when the applet leaves it and comes back. */
+    private val readings = object : LinkedHashMap<String, Int>(16, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>) = size > 60
     }
     private var accepted = Accepted("")
 
@@ -114,11 +117,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         val count = reading.substringAfter('.', "").toIntOrNull()
         val last = accepted
         if (page.isEmpty()) return false
+        if (count != null && count < (readings[page] ?: 0)) return true
         if (page in last.replaced && page != pageOf(seen)) return true
         if (page == last.page) {
-            if (count == null) return false
-            if (count < last.count) return true
-            last.count = count
+            if (count != null) readings[page] = count
             return false
         }
         if (last.page.isNotEmpty()) {
@@ -133,7 +135,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             last.replaced.add(last.page)
         }
         last.page = page
-        last.count = count ?: 0
+        if (count != null) readings[page] = count
         return false
     }
     /** The votes and controls of [row] are those of whoever is proven now, in the page that proved it. */
@@ -234,8 +236,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             ?: recent[path]?.takeIf { account.isEmpty() && now - it.saved in 0L..RECENT }?.stories
         return kept?.let(::wanted)
     }
-    /** Whose lists these are, also while the next page still has to prove it. Empty for a reader without an account. */
-    internal fun listsOf() = if (signedOut) "" else known
     /** [peek] has something for [path] that is still recent enough. */
     internal fun keeps(path: String): Boolean {
         val now = android.os.SystemClock.elapsedRealtime()
@@ -244,6 +244,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
     /** Changes with every proof, and with the loss of one. */
     internal val standing: Any get() = generation to seen
+    /** Whose lists these are, also while the next page still has to prove it. Empty for a reader without an account. */
+    internal fun listsOf() = if (signedOut) "" else known
     /** Drops the pictures of earlier pages that a back gesture would show. */
     var forgetPages: () -> Unit = {}
 

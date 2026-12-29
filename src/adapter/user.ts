@@ -91,4 +91,15 @@ function profileOf(box: Element): UserData | null {
   };
 }
 
+/** The karma on the profile of [name]. Only the cells with these two labels are read, so nothing of the account's own form. */
+export function karmaOf(page: Document, name: string): string | null {
+  const rows = [...page.querySelectorAll("#bigbox tr")].map(row => row.querySelectorAll(":scope > td"));
+  const only = (label: string) => {
+    const found = rows.filter(cells => cells.length === 2 && clean(cells[0].textContent, 20).toLowerCase() === label);
+    return found.length === 1 ? clean(found[0][1].textContent, 64) : null;
+  };
+  const karma = only("karma:");
+  return only("user:") === name && karma !== null && /^\d{1,9}$/.test(karma) ? karma : null;
+}
+
 export const profile = one({ root: "#bigbox", read: profileOf });

@@ -92,21 +92,26 @@ internal fun Story(row: JSONObject, reader: Reader, kept: SavedLook? = null) {
 internal fun SavedNote(text: String, modifier: Modifier = Modifier) =
     Label(text, 14f, modifier.fillMaxWidth().background(palettes.current.tint, Corner).border(1.dp, line, Corner).padding(horizontal = 12.dp, vertical = 9.dp), height = 1.4f, lines = 6)
 
+/** The most that [text] can take in a line, in heights of a letter. */
+private fun breadth(text: String): Float {
+    var sum = 0f
+    for (letter in text) sum += if (letter in 'a'..'z' && letter != 'm' && letter != 'w' || letter in '0'..'9' || letter in " .,-/·") .68f else if (letter < '\u0250') 1.05f else 1.4f
+    return sum
+}
+
 /**
- * "example.com · 5h" in one piece, which moves to the next line as a whole. A name too long for one line is cut, never
- * the age. Only a name long enough to come near the edge is measured.
+ * "example.com · 5h" in one piece, which moves to the next line as a whole. A name too long for a line of [room] pixels
+ * is cut, never the age. Without a [room] nothing came near the edge, so nothing is measured.
  */
 @Composable
-private fun whole(name: String, age: String): String {
+private fun whole(name: String, age: String, room: Int?): String {
     val letter = with(LocalDensity.current) { 13.sp.toPx() }
-    val room = LocalWindowInfo.current.containerSize.width - with(LocalDensity.current) { (Gutter + 48.dp).toPx() }
     val measurer = rememberTextMeasurer(0)
-    // Few letters are wider than two thirds of their height.
-    val short = if ((name.length + age.length + 3) * letter * .67f < room) name else remember(name, age, letter, room) {
+    val short = if (room == null) name else remember(name, age, letter, room) {
         fun width(text: String) = measurer.measure(text, TextStyle(fontSize = 13.sp, fontFamily = Rounded), softWrap = false, maxLines = 1).size.width
         val left = room - width(" · $age")
         if (width(name) <= left) name else {
-            var size = (name.length * left / width(name)).toInt().coerceIn(1, name.length)
+            var size = (name.length * left / width(name)).coerceIn(1, name.length)
             while (size > 1 && width(name.take(size) + "…") > left) size--
             name.take(size) + "…"
         }
@@ -117,15 +122,25 @@ private fun whole(name: String, age: String): String {
     }.joinToString("")
 }
 
+/** The width of a row is known only while it is laid out, and that costs time, so only a long name asks for it. */
 @Composable
 private fun Title(row: JSONObject, reader: Reader) {
+    val letter = with(LocalDensity.current) { 13.sp.toPx() }
+    val longest = maxOf(breadth(row.text("domain")), breadth("by " + row.text("submitter"))) + breadth(" · " + row.text("age"))
+    // Half of the window is less than any row gets.
+    if (longest * letter < LocalWindowInfo.current.containerSize.width / 2) Title(row, reader, null)
+    else BoxWithConstraints { Title(row, reader, constraints.maxWidth) }
+}
+
+@Composable
+private fun Title(row: JSONObject, reader: Reader, room: Int?) {
     val rules = reader.preferences
     val seen by remember(row, rules) { derivedStateOf { rules != null && rules.dim && rules.seen(row.text("id")) } }
     val read = !reader.searching && seen
     val site = row.text("domain")
     val age = row.text("age")
-    val facts = if (reader.searching) listOf(site, whole(row.text("submitter"), age.removeSuffix(" ago"))).filter { it.isNotBlank() }.joinToString("\u00a0· ")
-        else whole(site.ifBlank { row.text("submitter").let { if (it.isBlank()) "" else "by $it" } }, compactAge(age))
+    val facts = if (reader.searching) listOf(site, whole(row.text("submitter"), age.removeSuffix(" ago"), room)).filter { it.isNotBlank() }.joinToString("\u00a0· ")
+        else whole(site.ifBlank { row.text("submitter").let { if (it.isBlank()) "" else "by $it" } }, compactAge(age), room)
     val quiet = muted
     val found = palettes.current.found
     val text = buildAnnotatedString {

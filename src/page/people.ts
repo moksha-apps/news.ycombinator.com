@@ -1,7 +1,7 @@
 import type { FeedLoad } from "@nirvanacp/moksha/page";
 import { account, comment } from "../adapter/read.ts";
 import { head } from "../adapter/item.ts";
-import { profile } from "../adapter/user.ts";
+import { karmaOf, profile } from "../adapter/user.ts";
 import { ORIGIN, validItemId, validUserName } from "../model.ts";
 import { formClean } from "./forms.ts";
 import { documentId } from "./hn.ts";
@@ -60,11 +60,10 @@ export const loadPerson: FeedLoad = async (key, signal, feed) => {
     feed.publish([{ key: name, value }], { complete: true });
   } else if (part === "points") {
     const page = await pageOf("/user?id=" + name, signal);
-    const box = page.querySelector("#bigbox");
-    const person = box && profile.read(box);
+    const karma = karmaOf(page, name);
     if (signal.aborted) return;
-    if (!person || person.name !== name || !/^\d{1,9}$/.test(person.karma ?? "")) throw Error("Page unavailable");
-    feed.publish([{ key: name, value: { name, karma: person.karma } }], { complete: true });
+    if (karma === null) throw Error("Page unavailable");
+    feed.publish([{ key: name, value: { name, karma } }], { complete: true });
   } else if (part === "item") {
     if (!validUserName(owner) || !mayBe(owner)) throw Error("Check the current account");
     const page = await pageOf("/item?id=" + name, signal);
