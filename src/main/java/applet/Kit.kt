@@ -101,13 +101,17 @@ internal fun Modifier.unpictured() = drawWithContent { if (!picturing) drawConte
 
 /** While it is [own], a kept picture shows [plain] in the place of [content], which gives it its size. */
 @Composable
-internal fun Personal(own: Boolean, modifier: Modifier = Modifier, plain: @Composable () -> Unit, content: @Composable () -> Unit) =
+internal fun Personal(own: Boolean, modifier: Modifier = Modifier, plain: @Composable () -> Unit, content: @Composable () -> Unit) {
+    // Once made it stays, as it holds nothing about the person. Made again for many rows, it would slow the list as a new count would.
+    val made = remember { booleanArrayOf(false) }
+    if (own) made[0] = true
     Box(modifier, propagateMinConstraints = true) {
         // It lies beneath, so no finger and no screen reader finds it.
-        if (own) Box(Modifier.matchParentSize().clearAndSetSemantics {}.focusProperties { canFocus = false }
-            .drawWithContent { if (picturing) drawContent() }, propagateMinConstraints = true) { plain() }
+        if (made[0]) Box(Modifier.matchParentSize().clearAndSetSemantics {}.focusProperties { canFocus = false }
+            .drawWithContent { if (own && picturing) drawContent() }, propagateMinConstraints = true) { plain() }
         Box(Modifier.drawWithContent { if (!own || !picturing) drawContent() }, propagateMinConstraints = true) { content() }
     }
+}
 
 /** A mark fades when someone sets it. Where its proof goes, or comes back, it is there or gone at once. */
 private class Certain(var before: Boolean)
