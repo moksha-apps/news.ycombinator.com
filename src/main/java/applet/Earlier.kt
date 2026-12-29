@@ -13,6 +13,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.util.UUID
 
@@ -42,9 +44,11 @@ internal class EarlierPosts(val id: String, val title: String, val link: String)
 
 /** Stories in the archive that match, or null when it did not answer. */
 internal suspend fun Reader.postsLike(words: String, matches: (JSONObject) -> Boolean): List<JSONObject>? {
+    // The title of a post can be a draft of whoever is here, so the question goes out only while they are.
+    val owner = withTimeoutOrNull(15000) { snapshotFlow { searcher }.first { it != null } } ?: return null
     mountArchive()
     return archivePage(Search(words.take(200), prefix = false, size = 50, body = false, usernames = false, typo = false),
-        UUID.randomUUID().toString())?.filter(matches)
+        UUID.randomUUID().toString()) { searcher == owner }?.filter(matches)
 }
 
 internal fun Reader.openEarlier(story: JSONObject) {

@@ -160,6 +160,9 @@ internal fun SearchHome(reader: Reader, end: Dp) {
                     Chip(searchTypes.getValue(kind), role = Role.Button) { reader.submit(plain.copy(type = kind, query = ""), null) }
             }
         }
+        if (history?.unread == true) item("unread") {
+            Notice(true, "Some of your saved or recent searches can’t be read by this version. They are kept on this phone.", "Warning")
+        }
         if (history != null && history.recent.isNotEmpty()) {
             item("recent") {
                 Heading("Recent", action = "Clear") {
@@ -179,7 +182,7 @@ internal fun SearchHome(reader: Reader, end: Dp) {
             items(history.saved, key = { "s" + it.search.archiveKey }) { entry ->
                 Box(Modifier.animateItem(Motion.quick(), Motion.page(), Motion.quickOut())) {
                     Entry(entry.name, if (entry.fresh > 0) "${entry.fresh} new since ${sinceDay(entry.seen)}" else entry.search.brief(),
-                        symbol = if (entry.tell) "Alerts" else "Saved", tint = if (entry.fresh > 0) accent else ink,
+                        symbol = if (reader.looksFor(history, entry)) "Alerts" else "Saved", tint = if (entry.fresh > 0) accent else ink,
                         trail = { IconAction("More", "Options for ${entry.name}", muted) { menu = entry } }) { reader.submit(entry.search, null) }
                 }
             }
@@ -194,10 +197,11 @@ internal fun SearchHome(reader: Reader, end: Dp) {
         }
     }
     Sheet(menu, { menu = null }) { entry ->
+        val telling = history != null && reader.looksFor(history, entry)
         SheetTitle(entry.name)
-        Entry("Rename or change", symbol = "Edit") { menu = null; reader.desk.edit = SearchEdit(entry, entry) }
-        Entry(if (entry.tell) "Stop telling me" else "Tell me about new results", symbol = if (entry.tell) "Quiet" else "Alerts") {
-            menu = null; change { keep(entry.copy(tell = !entry.tell), entry) }
+        Entry("Rename or change", symbol = "Edit") { menu = null; reader.desk.edit = SearchEdit(entry.copy(tell = telling), entry) }
+        Entry(if (telling) "Stop telling me" else "Tell me about new results", symbol = if (telling) "Quiet" else "Alerts") {
+            menu = null; change { reader.lookFor(this, entry, !telling) }
         }
         Entry("Delete", symbol = "Delete", tint = danger) {
             menu = null
@@ -224,11 +228,13 @@ internal fun sinceDay(seconds: Long): String {
 @Composable
 private fun NewMatches(reader: Reader, history: SearchHistory) = LaunchedEffect(history) {
     delay(1500)
-    for (entry in history.saved.filter { it.tell && it.seen > 0 }) {
-        val looked = looks[entry.search.archiveKey] ?: 0
-        if (System.currentTimeMillis() - looked < 1_800_000) continue
-        val hits = reader.archivePage(entry.search.copy(sort = "byDate"), entry.seen.toString()) ?: return@LaunchedEffect
-        looks[entry.search.archiveKey] = System.currentTimeMillis()
+    for (entry in history.saved.filter { it.seen > 0 }) {
+        val place = history.owner to entry.search.archiveKey
+        val looked = looks[place] ?: 0
+        if (System.currentTimeMillis() - looked < 1_800_000 || !reader.mayLook(history, entry)) continue
+        val hits = reader.archivePage(entry.search.copy(sort = "byDate"), entry.seen.toString()) { reader.mayLook(history, entry) }
+        if (hits == null) { if (reader.mayLook(history, entry)) return@LaunchedEffect else continue }
+        looks[place] = System.currentTimeMillis()
         history.find(entry.search)?.let { now ->
             val fresh = hits.count { it.optLong("publishedAt") > now.seen }
             if (fresh != now.fresh) history.keep(now.copy(fresh = fresh), now)
@@ -236,7 +242,8 @@ private fun NewMatches(reader: Reader, history: SearchHistory) = LaunchedEffect(
         delay(600)
     }
 }
-private val looks = mutableMapOf<String, Long>()
+/** When each owner’s searches were last looked up here. */
+private val looks = mutableMapOf<Pair<String, String>, Long>()
 
 // ---- While typing ---------------------------------------------------------
 
@@ -439,8 +446,8 @@ private fun SaveSearch(reader: Reader, edit: SearchEdit, history: SearchHistory?
         reader.desk.edit = null
         if (history == null || !history.current(reader)) return@Action
         val entry = edit.entry.copy(search = next, name = edit.name.trim(), tell = edit.tell)
-        if (was != null) return@Action history.keep(entry, was)
-        history.keep(entry.copy(seen = System.currentTimeMillis() / 1000), history.find(next))
+        if (was != null) return@Action reader.lookFor(history, entry, edit.tell, was)
+        reader.lookFor(history, entry.copy(seen = System.currentTimeMillis() / 1000), edit.tell, history.find(next))
         reader.say("Search saved", "View") { reader.searchFor(reader.searchDefault) }
     }
 }

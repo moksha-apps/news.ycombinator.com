@@ -105,11 +105,16 @@ internal fun Search.title(): String {
 internal data class SavedSearch(val search: Search, val name: String, val tell: Boolean = false, val seen: Long = 0, val fresh: Int = 0)
 
 /** Recent and saved searches of one account, or of a reader without one. They never leave the phone. */
-internal class SearchHistory private constructor(context: Context, private val owner: String) {
+internal class SearchHistory private constructor(context: Context, val owner: String) {
     private val store = context.getSharedPreferences("archive-search", Context.MODE_PRIVATE)
     private val savedKey = "saved:$owner"
     private val recentKey = "recent:$owner"
     private val enabledKey = "retain:$owner"
+    /** Rows of a list that this version can’t read. They go back as they were with every change to it. */
+    private val strays = mutableMapOf<String, List<Any>>()
+    /** Something saved earlier can’t be read. It stays on the phone. */
+    var unread by mutableStateOf(false)
+        private set
     var saved by mutableStateOf(load(savedKey))
         private set
     var enabled by mutableStateOf(store.getBoolean(enabledKey, false))
@@ -128,7 +133,9 @@ internal class SearchHistory private constructor(context: Context, private val o
 
     fun clear() {
         recent = emptyList()
-        store.edit().remove(recentKey).apply()
+        strays.remove(recentKey)
+        store.edit().remove(recentKey).remove("$recentKey:unread").apply()
+        unread = strays.values.any { it.isNotEmpty() } || store.contains("$savedKey:unread")
     }
 
     fun submitted(search: Search) {
@@ -173,20 +180,35 @@ internal class SearchHistory private constructor(context: Context, private val o
                 .put("size", s.size).put("body", s.body).put("users", s.usernames).put("typo", s.typo)
                 .put("name", entry.name).put("tell", entry.tell).put("seen", entry.seen).put("fresh", entry.fresh))
         }
+        strays[key].orEmpty().forEach { rows.put(it) }
         store.edit().putString(key, rows.toString()).apply()
     }
 
     private fun load(key: String): List<SavedSearch> {
-        val rows = runCatching { JSONArray(store.getString(key, "[]")) }.getOrNull() ?: return emptyList()
+        val text = store.getString(key, null) ?: "[]"
+        val rows = runCatching { JSONArray(text) }.getOrNull()
+        if (rows == null) {
+            // The next change writes over the list, so what can’t be read moves aside first, next to any earlier one.
+            val aside = "$key:unread"
+            val earlier = store.getString(aside, null)?.let { it + "\n" }.orEmpty()
+            store.edit().putString(aside, earlier + text).remove(key).commit()
+        }
+        if (store.contains("$key:unread")) unread = true
+        if (rows == null) return emptyList()
+        val odd = mutableListOf<Any>()
+        fun <T> stray(index: Int): T? { odd += rows.get(index); return null }
         return (0 until rows.length()).mapNotNull { index ->
-            val row = rows.optJSONObject(index) ?: return@mapNotNull null
+            val row = rows.optJSONObject(index) ?: return@mapNotNull stray(index)
             val search = Search(row.text("q"), row.text("type"), row.text("sort"), row.text("period"),
                 prefix = false, start = row.optLong("start"), end = row.optLong("end"),
                 size = row.optInt("size", 20).takeIf { it in searchSizes } ?: 20, body = row.optBoolean("body", true),
                 usernames = row.optBoolean("users", true), typo = row.optBoolean("typo", true))
-            if (search.type !in searchTypes || search.sort !in searchOrders || search.period !in searchDates) return@mapNotNull null
-            SavedSearch(search, row.text("name").ifBlank { search.title() }, !row.has("tell") || row.optBoolean("tell"), row.optLong("seen"), row.optInt("fresh"))
-        }.distinctBy { it.search.archiveKey }
+            if (search.type !in searchTypes || search.sort !in searchOrders || search.period !in searchDates) return@mapNotNull stray(index)
+            SavedSearch(search, row.text("name").ifBlank { search.title() }, row.optBoolean("tell"), row.optLong("seen"), row.optInt("fresh"))
+        }.distinctBy { it.search.archiveKey }.also {
+            strays[key] = odd
+            if (odd.isNotEmpty()) unread = true
+        }
     }
 
     companion object {

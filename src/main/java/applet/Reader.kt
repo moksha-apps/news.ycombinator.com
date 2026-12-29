@@ -23,6 +23,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
 import org.json.JSONObject
 
+/** Words typed before anyone was verified, on a screen that is gone. Only the next proof can give them an owner. */
+private const val UNCLAIMED = "?"
+
 class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwner: String? = null) {
     private fun recordFailure(error: Exception) {
         val code = (error as? ClientFailure)?.code ?: return
@@ -249,24 +252,27 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     var typing
         get() = focused
         set(value) {
-            if (value && !focused) asker = searcher
+            // Words that are out of sight stay with whoever wrote them.
+            if (value && !focused && !searchHidden) asker = searcher
             focused = value
         }
     private var focused by mutableStateOf(false)
     /** What stands in the field, also before it is searched for. */
     var words by mutableStateOf("")
     internal val desk get() = drafts.desk
-    /** Who asked for the search on screen. Null when nobody was verified yet. */
+    /** Who asked for the search on screen. Null when nobody was verified yet, [UNCLAIMED] when that was before a restart. */
     private var asker by mutableStateOf<String?>(null)
     /** The search on screen was made by someone who is not verified now, so it stays out of sight. */
-    val searchHidden get() = searching && (typing || !search.idle) && asker != null && asker != searcher
-    /** Android ended the applet. The words of a search are private, so they were not in what it kept. */
+    val searchHidden get() = searching && (focused || !search.idle || words.isNotBlank()) && asker != searcher
+    /** Words may leave the phone: whoever asked for this search is the one verified right now. */
+    private val searchProven get() = searcher != null && asker == searcher
+    /** Android ended the applet. The words of a search are private, so nothing it kept can bring one back. */
     private var wordsLost = false
 
     /** The site said who is here. The searches of anyone else go, with their places in Back. */
     private fun meet(next: String) {
         if (desk.meet(next)) dropSearches()
-        if (asker == null) asker = next
+        if (asker == null || asker == UNCLAIMED) asker = next
     }
 
     private fun dropSearches() {
@@ -330,14 +336,16 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     /** One page of results, asked for once. Null when the search site did not answer in time. */
-    internal suspend fun archivePage(request: Search, visit: String? = null): List<JSONObject>? {
+    internal suspend fun archivePage(request: Search, visit: String? = null, allowed: () -> Boolean): List<JSONObject>? {
         val client = session
+        // Nothing may stand between this question and the request.
+        if (!allowed()) return null
         val answer = withTimeoutOrNull(15000) {
             client.readerRows("search", "search_hits", request.requestKey(visit), request.size + 1).use { stream ->
                 stream.states.first { it is FeedState.Failed || it is FeedState.Rows && it.complete && it.total == it.items.size }
             }
         }
-        if (answer !is FeedState.Rows || answer.cached || answer.items.firstOrNull()?.value?.has("meta") != true) return null
+        if (!allowed() || answer !is FeedState.Rows || answer.cached || answer.items.firstOrNull()?.value?.has("meta") != true) return null
         return answer.items.mapNotNull { it.value.optJSONObject("story") ?: it.value.optJSONObject("comment") }
     }
 
@@ -347,7 +355,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         extending = true
         active?.launch {
             try {
-                val found = archivePage(request.copy(page = request.page + laterPages + 1))
+                val found = archivePage(request.copy(page = request.page + laterPages + 1)) { searchProven && searching && search == request }
                 if (!searching || search != request) return@launch
                 if (found == null) say("Couldn’t load more results")
                 else {
@@ -575,8 +583,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             listOf(it.page, it.position.firstVisibleItemIndex, it.position.firstVisibleItemScrollOffset)
         }.toIntArray())
         desk.searches = Desk.Searches(search, asker, words, typing, history.map { it.search })
-        putBundle("search", search.copy(query = "").snapshot())
-        putBoolean("asked", search.query.isNotBlank())
         putInt("parts", parts)
         for ((key, position) in positions) if (key == restorable(key)) {
             putIntArray("scroll:$key", intArrayOf(position.firstVisibleItemIndex, position.firstVisibleItemScrollOffset))
@@ -618,11 +624,12 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             search = left.now
             focused = left.typing
             words = left.words
-            asker = left.asker
+            asker = left.asker ?: UNCLAIMED
             history.forEachIndexed { index, place -> place.search = left.trail[index] }
         } else {
-            search = state.getBundle("search")?.let { Search.restore(it) } ?: Search()
-            wordsLost = state.getBoolean("asked")
+            // An earlier version left the words of a search in here. Nothing says whose they were, so none are read.
+            search = Search(page = state.getIntArray("visits")?.let { it.getOrNull(it.size - 3) } ?: 0)
+            wordsLost = true
         }
         parts = state.getInt("parts", 1)
         for (key in state.keySet().filter { it.startsWith("scroll:") }) {
@@ -949,7 +956,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (profiles.size > 48) profiles.remove(profiles.keys.first())
         profile = if (next.startsWith("/user?")) profiles[next.substringAfter("id=")] else null
         if (!push && history.isEmpty() && feeds.any { it.path == next }) home = next
-        val leftInfo = route in listOf("/newsfaq.html", "/newsguidelines.html", "/formatdoc")
+        val leftInfo = route in listOf("/newsfaq.html", "/newsguidelines.html", "/formatdoc") || next == "@search" && route == "/submit"
         path = next
         options = false
         commentMenu = null
@@ -1197,10 +1204,12 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                     }
                     return@launch
                 }
-                if (key.startsWith("@") && !searching) {
+                if (key.startsWith("@")) {
+                    // A search is not sent before the site said who is here, so it waits for that answer too.
+                    val owned = key == "@post" || personal || searching
                     // Only replace documents known to lack a top bar. On resume the
                     // mounted page can contain an unsaved form or a rejection.
-                    if (load && leftInfo && (key == "@post" || personal)) {
+                    if (load && leftInfo && owned) {
                         if (inWebsite || path != key) return@launch
                         // FAQ, guidelines and formatting help have no account bar.
                         // Do not let a late signal from the previous page skip the live read.
@@ -1212,8 +1221,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                             return@launch
                         }
                     }
-                    if (load && (pendingAccountRecovery || accountUnavailable) &&
-                        (key == "@post" || personal) && account.isEmpty() && !signedOut) {
+                    if (load && (pendingAccountRecovery || accountUnavailable) && owned && account.isEmpty() && !signedOut) {
                         // Restart the fallback on re-entry if navigating away cancelled it.
                         // A quiet page may never send a second update after a failed proof.
                         // Replace only the account subscription, never reload a form or retry a write.
@@ -1223,7 +1231,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                             active?.let { observeAccount(it) }
                         }
                     }
-                    return@launch
+                    if (!searching) return@launch
                 }
                 if (searching) {
                     val request = search
@@ -1232,15 +1240,20 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                     coroutineScope {
                         launch {
                             delay(15000)
-                            if (rows == null || refreshing || previewAge != null) failure = "Search is taking longer than usual"
+                            if (!searchProven) failure = "We couldn’t check your account, so nothing was searched"
+                            else if (rows == null || refreshing || previewAge != null) failure = "Search is taking longer than usual"
                         }
-                        observe("search_hits", request.archiveKey, request.size + 1) { hits ->
-                            val meta = hits.firstOrNull()?.optJSONObject("meta") ?: return@observe
-                            results = meta
-                            previousResults = emptyList()
-                            val found = hits.mapNotNull { it.optJSONObject("story") ?: it.optJSONObject("comment") }
-                            rows = if (later.first == request.archiveKey) (found + later.second).distinctBy { it.text("id") } else found
-                            failure = ""
+                        // Losing the proof ends the request, and the next proof has to be of the same person.
+                        snapshotFlow { searchProven }.collectLatest { proven ->
+                            if (proven) observe("search_hits", request.archiveKey, request.size + 1) { hits ->
+                                val meta = hits.firstOrNull()?.optJSONObject("meta") ?: return@observe
+                                if (!searchProven) return@observe
+                                results = meta
+                                previousResults = emptyList()
+                                val found = hits.mapNotNull { it.optJSONObject("story") ?: it.optJSONObject("comment") }
+                                rows = if (later.first == request.archiveKey) (found + later.second).distinctBy { it.text("id") } else found
+                                failure = ""
+                            }
                         }
                     }
                     return@launch

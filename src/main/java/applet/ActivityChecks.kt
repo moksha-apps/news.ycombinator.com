@@ -22,6 +22,23 @@ internal fun directReplies(rows: List<JSONObject>, owner: String): List<Pair<JSO
  * Looks for answers, comments and search results the site never announces. It runs only while the
  * applet is open, and only for what the person turned on.
  */
+/**
+ * A saved search may be sent right now: its owner is verified, it is still saved, and it was told to look. With an
+ * account the switch for saved searches has to be on as well. Asked again before every single request.
+ */
+internal fun Reader.mayLook(history: SearchHistory, entry: SavedSearch) = history.current(this) && looksFor(history, entry)
+
+/** What the two switches of a saved search add up to. */
+internal fun Reader.looksFor(history: SearchHistory, entry: SavedSearch) = history.find(entry.search)?.tell == true &&
+    (history.owner == "guest" || activityChecks?.enabled(history.owner.removePrefix("user:"), "saved") == true)
+
+/** The person said yes to [entry], which also needs the switch that covers all of them. */
+internal fun Reader.lookFor(history: SearchHistory, entry: SavedSearch, on: Boolean, before: SavedSearch? = entry) {
+    if (!history.current(this)) return
+    history.keep(entry.copy(tell = on), before)
+    if (on && account.isNotEmpty() && activityChecks?.enabled(account, "saved") == false) activityChecks?.configure(account, "saved", true)
+}
+
 internal class ActivityChecks(private val reader: Reader, private val context: Context) {
     private val store = context.getSharedPreferences("activity-checks", Context.MODE_PRIVATE)
     private var work: Job? = null
@@ -183,14 +200,17 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
 
     private suspend fun onSearches(owner: String): List<ActivityNotice> {
         val history = SearchHistory.of(context, "user:$owner")
-        val watched = history.saved.filter { it.tell }
+        val watched = history.saved.filter { reader.mayLook(history, it) }
         if (watched.isNotEmpty()) reader.mountArchive()
         val found = mutableListOf<ActivityNotice>()
         for (entry in watched) {
             check(reader.account == owner)
             val search = entry.search
-            val hits = reader.archivePage(search.copy(sort = "byDate", page = 0), UUID.randomUUID().toString())
-                ?: throw LibraryError("Couldn’t check a saved search")
+            // It can be deleted or silenced while an earlier one is still being looked up.
+            if (!reader.mayLook(history, entry)) continue
+            val hits = reader.archivePage(search.copy(sort = "byDate", page = 0), UUID.randomUUID().toString()) { reader.mayLook(history, entry) }
+            if (hits == null && !reader.mayLook(history, entry)) continue
+            hits ?: throw LibraryError("Couldn’t check a saved search")
             val place = key(owner, "seen:" + search.archiveKey)
             val since = store.getLong(place, 0)
             val added = hits.count { since > 0 && it.optLong("publishedAt") > since }
@@ -198,8 +218,7 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
                 history.keep(now.copy(fresh = hits.count { it.optLong("publishedAt") > now.seen }), now)
             }
             if (added > 0) found += ActivityNotice(entry.name, if (added == 1) "1 new result" else "$added new results", "Search") {
-                reader.search = search.copy(sort = "byDate", page = 0)
-                reader.tab("@search")
+                if (history.current(reader)) reader.findStories(search.copy(sort = "byDate", page = 0))
             }
             store.edit().putLong(place, System.currentTimeMillis() / 1000).apply()
             delay(600)
