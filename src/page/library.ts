@@ -18,7 +18,7 @@ export function libraryRows(doc: Document, owner: string, list: string): PageRec
   if (account(doc) !== owner || doc.querySelectorAll("#me").length !== 1 || !doc.querySelector("#hnmain #me"))
     throw Error("Check the current account");
   const rows: PageRecordInput[] = [];
-  // Item numbers only grow, so whatever is posted later has a higher one than every row here, readable or not.
+  // Item numbers only grow, so whatever is posted later has a higher one than every row here.
   let newest = 0n;
   const seen = new Set<string>();
   const found = doc.querySelectorAll("#hnmain tr.athing");
@@ -41,10 +41,14 @@ export function libraryRows(doc: Document, owner: string, list: string): PageRec
       rows.push({ key: id, value: { id, title, submitter, score, articleUrl, publishedAt, comments } });
     }
   }
-  const more = doc.querySelector("a.morelink")?.getAttribute("href");
+  // Only a page without a link to more is the last one. A link that can't be followed leaves the end unknown.
+  const links = doc.querySelectorAll("a.morelink");
+  const more = links[0]?.getAttribute("href");
+  if (links.length > 1 || (links.length === 1 && !more)) throw Error("Check this list on Hacker News");
   const next = more ? libraryPath(more, owner, list) : null;
+  const whole = numbered && rows.length === found.length;
   if (rows.length > 100 || (rows.length === 0 && seen.size)) throw Error("Check this list on Hacker News");
-  rows.unshift({ key: "page", value: { next: next ? next.pathname + next.search : "", expected: rows.length, newest: numbered ? String(newest) : "", whole: numbered && rows.length === found.length } });
+  rows.unshift({ key: "page", value: { next: next ? next.pathname + next.search : "", expected: rows.length, newest: whole ? String(newest) : "", whole } });
   return rows;
 }
 

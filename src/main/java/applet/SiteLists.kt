@@ -10,8 +10,8 @@ import org.json.JSONObject
 import java.util.UUID
 
 /**
- * One page of a list. [newest] is the highest item number on it, or empty when a row has none, and [whole] says that
- * there are rows and every one could be read.
+ * One page of a list. [whole] says that there are rows and every one could be read. [newest] is the highest item number
+ * on it, and empty unless the page is whole.
  */
 internal data class ListBatch(val next: String, val items: List<JSONObject>, val newest: String, val whole: Boolean) {
     /** Whether everything after item [before] is on this page. The site lists the newest first. */

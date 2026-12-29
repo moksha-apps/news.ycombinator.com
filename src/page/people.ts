@@ -51,7 +51,8 @@ export const loadPerson: FeedLoad = async (key, signal, feed) => {
     if (signal.aborted) return;
     if (!page.querySelector("#hnmain")) throw Error("Page unavailable");
     const rows = [...page.querySelectorAll("#hnmain tr.athing")].map(row => comment(row));
-    const latest = rows.find(row => row?.author === name);
+    // A row that can't be read could be a newer one of theirs.
+    const latest = rows.find(row => !row || row.author === name);
     feed.publish(latest ? [{ key: latest.id, value: latest }] : [], { complete: true });
   } else throw Error("Unknown part");
 };
