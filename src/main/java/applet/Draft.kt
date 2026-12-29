@@ -38,11 +38,7 @@ class DraftStore : androidx.lifecycle.ViewModel() {
 }
 
 private val WORDS = listOf("title", "url", "text")
-/** `unchanged` is "yes" while nobody has touched the words since they were sent. Records without it say nothing. */
-private val SENT = listOf("id") + WORDS + "after" + "unchanged"
-
-/** The words were worked on after [this] attempt, even if they read the same again. */
-private fun JSONObject?.touched() = this?.let { JSONObject(it.toString()).put("unchanged", "") }
+private val SENT = listOf("id") + WORDS + "after"
 
 /** A draft with its fields in one order, so two copies can be compared as text. */
 private fun canonical(source: JSONObject) = JSONObject().apply {
@@ -144,7 +140,7 @@ class Draft(private val address: String) {
             // The question about what was handed over steps aside for new words. The attempt itself stays.
             // What an earlier version asked about has no attempt beside it, so only an answer ends that question.
             if (field in WORDS && text(field) != text) {
-                sent.touched()?.let { put("sent", it); remove("reviewed") }
+                if (sent != null) remove("reviewed")
                 edits++
             }
             put(field, text)
@@ -163,7 +159,7 @@ class Draft(private val address: String) {
     /** Keeps [attempt] with the draft. Returns whether it is stored, which comes before anything is sent. */
     internal suspend fun record(attempt: JSONObject): Boolean {
         if (!ready || conflict || sent != null || unknown) return false
-        value = canonical(JSONObject(value.toString()).put("sent", JSONObject(attempt.toString()).put("unchanged", "yes")).put("reviewed", true))
+        value = canonical(JSONObject(value.toString()).put("sent", attempt).put("reviewed", true))
         finishWrite()
         val id = attempt.text("id")
         if (!conflict && saved.isNotEmpty() && JSONObject(saved).optJSONObject("sent")?.text("id") == id) return true
@@ -178,7 +174,8 @@ class Draft(private val address: String) {
         value = canonical(JSONObject(value.toString()).apply {
             remove("sent")
             remove("reviewed")
-            if (gone && attempt.text("unchanged") == "yes") {
+            // Only the words that were sent leave. Anything that differs from them was written since.
+            if (gone && fieldsOf(this).toString() == fieldsOf(attempt).toString()) {
                 for (field in WORDS) put(field, "")
                 remove("to")
                 edits++
@@ -191,8 +188,8 @@ class Draft(private val address: String) {
     }
 
     /**
-     * Closes the attempt [id] in one write. When it is [gone] to the site its words leave with it, but only if nobody
-     * touched them since. Returns whether this very attempt was open and that is stored. If it is not, it is open again.
+     * Closes the attempt [id] in one write. When it is [gone] to the site its words leave with it, but only if they
+     * are still the ones that were sent. Returns whether this very attempt was open and that is stored. If it is not, it is open again.
      */
     internal suspend fun settle(id: String, gone: Boolean): Boolean {
         val before = value
@@ -204,7 +201,7 @@ class Draft(private val address: String) {
         if (!pending) return true
         if (sent == null) {
             value = if (value.toString() == after) before
-            else canonical(JSONObject(value.toString()).put("sent", open.touched()).put("reviewed", true))
+            else canonical(JSONObject(value.toString()).put("sent", open).put("reviewed", true))
             edits++
         }
         return false
@@ -260,7 +257,7 @@ class Draft(private val address: String) {
     private fun hold(draft: JSONObject, open: JSONObject?) {
         draft.remove("reviewed")
         draft.remove("sent")
-        if (open != null) draft.put("sent", open.touched()).put("reviewed", true)
+        if (open != null) draft.put("sent", open).put("reviewed", true)
     }
 
     fun resolve(useStored: Boolean) {
@@ -268,7 +265,7 @@ class Draft(private val address: String) {
         val open = sent ?: stored.optJSONObject("sent")
         alternative = null
         val asked = value.optBoolean("reviewed") || stored.optBoolean("reviewed")
-        value = canonical(JSONObject((if (useStored) stored else value).toString()).put("sent", open.touched()).put("reviewed", asked))
+        value = canonical(JSONObject((if (useStored) stored else value).toString()).put("sent", open).put("reviewed", asked))
         edits++
         failure = ""
         save()
