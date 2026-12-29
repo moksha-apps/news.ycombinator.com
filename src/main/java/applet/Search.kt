@@ -252,11 +252,16 @@ internal class SearchHistory private constructor(context: Context, val owner: St
      * stay. With [alone] no other one tells about new results any more. Returns whether the phone stored it.
      */
     fun keep(entry: SavedSearch, before: SavedSearch? = null, alone: Boolean = false): Boolean {
-        // Another question starts with its own first look.
-        val clean = entry.copy(search = entry.search.copy(page = 0, prefix = false, row = ""),
-            told = if (before == null || before.search.archiveKey == entry.search.archiveKey) entry.told else 0)
         // The one to change was deleted meanwhile, so there is nothing to change.
-        if (before != null && saved.none(before::same)) return false
+        val now = if (before == null) null else saved.firstOrNull(before::same) ?: return false
+        val plain = entry.copy(search = entry.search.copy(page = 0, prefix = false, row = ""))
+        val clean = when {
+            now == null -> plain
+            // Another question starts with its own first look.
+            now.search.archiveKey != entry.search.archiveKey -> plain.copy(told = 0)
+            // A check may have looked while the name was being changed. What it noted counts, not what was there before.
+            else -> plain.copy(told = now.told, seen = now.seen, fresh = now.fresh)
+        }
         // It would be taken for another row, and neither may disappear in the other.
         if (before != null && saved.any { it.same(clean) && !it.same(before) }) return false
         val rest = saved.filter { before?.same(it) == true || !it.same(clean) }

@@ -215,20 +215,29 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
 
     private fun lookAround(owner: String) = run(owner) {
         if (enabled(owner, "threads")) findAnswers(owner)
-        val found = mutableListOf<ActivityNotice>()
         try {
-            if (enabled(owner, "submitted")) found += onStories(owner)
-            if (enabled(owner, "saved")) found += onSearches(owner)
+            if (enabled(owner, "submitted")) onStories(owner)
+            if (enabled(owner, "saved")) onSearches(owner)
             check(reader.account == owner)
             store.edit().putLong(key(owner, "last"), System.currentTimeMillis()).apply()
             opened = owner
         } catch (stopped: CancellationException) { throw stopped }
         catch (_: Exception) { }
-        if (reader.account == owner) { holder = owner; notices = (found + notices).distinctBy { it.row }.take(30) }
     }
 
-    private suspend fun onStories(owner: String): List<ActivityNotice> {
-        val page = reader.siteLists?.page(owner, "submitted", "/submitted?id=$owner") ?: return emptyList()
+    /**
+     * Shows what was found, newest first. It comes with the note that it was found, so that a later look that fails or
+     * is stopped can't lose it.
+     */
+    private fun publish(owner: String, found: List<ActivityNotice>) {
+        if (found.isEmpty() || reader.account != owner) return
+        holder = owner
+        notices = (found + notices).distinctBy { it.row }.take(30)
+    }
+
+    private suspend fun onStories(owner: String) {
+        val page = reader.siteLists?.page(owner, "submitted", "/submitted?id=$owner") ?: return
+        check(reader.account == owner)
         val place = key(owner, "counts")
         val before = runCatching { JSONObject(store.text(place) ?: "{}") }.getOrDefault(JSONObject())
         val now = JSONObject()
@@ -240,10 +249,10 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
             if (added <= 0) null else ActivityNotice("story:$id", story.text("title"), if (added == 1) "1 new comment" else "$added new comments", "Discussion") { reader.item(id) }
         }
         store.edit().putString(place, now.toString()).apply()
-        return found
+        publish(owner, found)
     }
 
-    private suspend fun onSearches(owner: String): List<ActivityNotice> {
+    private suspend fun onSearches(owner: String) {
         val history = SearchHistory.of(context, "user:$owner")
         // An earlier version kept one moment for all rows that look for the same thing.
         for (entry in history.saved) {
@@ -253,7 +262,6 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
         if (!history.failed) store.edit().apply { for (entry in history.saved) remove(key(owner, "seen:" + entry.search.archiveKey)) }.apply()
         val watched = history.saved.filter { reader.mayLook(history, it) }
         if (watched.isNotEmpty()) reader.mountArchive()
-        val found = mutableListOf<ActivityNotice>()
         for (entry in watched) {
             check(reader.account == owner)
             val search = entry.search
@@ -261,7 +269,8 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
             if (!reader.mayLook(history, entry)) continue
             val asked = System.currentTimeMillis() / 1000
             val hits = reader.archivePage(search.copy(sort = "byDate", page = 0), UUID.randomUUID().toString()) { reader.mayLook(history, entry) }
-            if (hits == null && !reader.mayLook(history, entry)) continue
+            // Changed or silenced while it was looked up. The next look asks again.
+            if (!reader.mayLook(history, entry)) continue
             hits ?: throw LibraryError("Couldn’t check a saved search")
             val since = entry.told
             val added = hits.count { since > 0 && it.optLong("publishedAt") > since }
@@ -269,15 +278,14 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
             history.found(entry) { now ->
                 now.copy(fresh = hits.count { it.optLong("publishedAt") > now.seen }, told = maxOf(newest, now.told))
             }
-            if (added > 0) found += ActivityNotice("search:" + entry.row, entry.name, if (added == 1) "1 new result" else "$added new results", "Search") {
+            if (added > 0) publish(owner, listOf(ActivityNotice("search:" + entry.row, entry.name, if (added == 1) "1 new result" else "$added new results", "Search") {
                 if (history.current(reader)) {
                     val row = history.saved.firstOrNull { it.same(entry) }
                     if (row == null) reader.say("“${entry.name}” was changed or deleted since.") else reader.findStories(row.opened)
                 }
-            }
+            }))
             delay(600)
         }
-        return found
     }
 
     private fun run(owner: String, task: suspend () -> Unit) {

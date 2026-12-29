@@ -221,7 +221,7 @@ private fun ColumnScope.Telling(reader: Reader, body: Modifier, end: Dp) {
                     Entry(title, on = on, enabled = owner.isNotEmpty()) { checks.configure(owner, kind, !on) }
                 }
                 Heading("Check")
-                if (checks.unsure(owner)) Label("No time was ever chosen for these checks. They run ${often(checks.minutes(owner)).lowercase()} until you pick one.", 14f,
+                if (checks.unsure(owner)) Label("No interval is stored for these checks. They run ${often(checks.minutes(owner)).lowercase()} until you pick one.", 14f,
                     Modifier.padding(start = Gutter, end = Gutter, bottom = 8.dp), height = 1.45f)
                 val watching = checks.watching(owner)
                 val chosen = checks.minutes(owner)
