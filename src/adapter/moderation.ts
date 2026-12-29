@@ -26,7 +26,7 @@ function directionOf(link: HTMLAnchorElement, url: URL | null, label: string, op
   const un = params.get("un");
   if (label === operation) return un === null && url.pathname === "/" + operation ? "forward" : null;
   if (label !== "un" + operation) return null;
-  return un === null && url.pathname === "/un" + operation || un === "t" && url.pathname === "/" + operation ? "reverse" : null;
+  return un === "t" && url.pathname === "/" + operation ? "reverse" : null;
 }
 
 /**
@@ -54,11 +54,81 @@ function controls(row: Element, operation: Operation) {
   return direction === "reverse" ? { forward: null, reverse: match } : { forward: match, reverse: null };
 }
 
+/** What a link about hiding is called, leads to or is marked as. One of these is enough to count it. */
+function aboutHiding(link: Element, base: string) {
+  if (/^un-?hide$|^hide$/i.test((link.textContent ?? "").trim()) || link.classList.contains("hider")) return true;
+  try { return /^\/(?:un)?hide$/.test(new URL(link.getAttribute("href") ?? "", base).pathname); } catch { return false; }
+}
+
+/**
+ * The one link about hiding the story [id], exactly as the site was seen to offer it on 2026-12-29, and what it says.
+ * The front page has "hide" with the classes "clicky hider". A story's own page has "hide" or "un-hide" without a class,
+ * and the Hidden list of the account on the page has "un-hide". Any other page, form, copy or second link gives null,
+ * also the "un-hide" of the front page, which was never seen.
+ */
+export function seenHide(doc: Document, id: string): { link: HTMLAnchorElement; hidden: boolean; place: "front" | "item" | "list" } | null {
+  const { origin, pathname, search, href: base } = doc.location;
+  const names = doc.querySelectorAll("#me");
+  const owner = names[0]?.textContent?.trim();
+  if (!validItemId(id) || origin !== ORIGIN || doc.querySelector("base") || names.length !== 1 || !validUserName(owner) || !visible(names[0])) return null;
+  const place = pathname === "/" && search === "" ? "front" : pathname === "/item" && search === "?id=" + id ? "item"
+    : pathname === "/hidden" && search === "?id=" + owner ? "list" : null;
+  const rows = doc.querySelectorAll('[id="' + id + '"]');
+  const row = rows[0];
+  if (!place || rows.length !== 1 || !row.matches("tr.athing.submission") || !row.closest("#hnmain")) return null;
+  const below = row.nextElementSibling;
+  if (!below || below.matches(".athing") || below.querySelectorAll(".subtext").length !== 1) return null;
+  const links = [...row.querySelectorAll("a"), ...below.querySelectorAll("a")].filter(link => aboutHiding(link, base));
+  const link = links[0] as HTMLAnchorElement | undefined;
+  if (!link || links.length !== 1 || !link.closest(".subtext") || link.hasAttribute("onclick") || !visible(link)) return null;
+  const label = link.textContent?.trim();
+  const hidden = label === "un-hide";
+  if (!hidden && label !== "hide" || (place === "front" ? hidden : place === "list" && !hidden)) return null;
+  if ([...link.classList].sort().join(" ") !== (place === "front" ? "clicky hider" : "")) return null;
+  let url: URL;
+  try { url = new URL(link.getAttribute("href") ?? "", base); } catch { return null; }
+  const params = url.searchParams;
+  if (url.origin !== ORIGIN || url.pathname !== "/hide" || url.username || url.password || url.hash ||
+      [...params.keys()].sort().join() !== (hidden ? "auth,goto,id,un" : "auth,goto,id") || params.get("id") !== id ||
+      !params.get("auth") || !params.get("goto") || hidden && params.get("un") !== "t") return null;
+  return { link, hidden, place };
+}
+
+/** Whether the middle of this link is on the screen with nothing over it, which is where a press lands. */
+function uncovered(link: Element) {
+  if (link.closest("[inert]")) return false;
+  const box = link.getBoundingClientRect();
+  if (box.width <= 0 || box.height <= 0) return false;
+  const top = link.ownerDocument.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  return !!top && link.contains(top);
+}
+
+/** The link that hides the story [id] in place. Only the front page has one. */
+export function hideInPlace(doc: Document, id: unknown) {
+  const seen = typeof id === "string" ? seenHide(doc, id) : null;
+  return seen?.place === "front" && !seen.hidden ? seen.link : null;
+}
+
+/** Hides one story. Everything is asked again right before the press, and nothing on the front page can confirm it. */
+export function hideOnce(doc: Document, args: Record<string, unknown>, same: () => boolean): CommandSteps {
+  const link = same() ? hideInPlace(doc, args.id) : null;
+  if (!link || typeof args.receipt !== "string" || !args.receipt) throw new Error("No verified control for this story.");
+  const href = link.getAttribute("href");
+  const selector = 'tr.athing.submission[id="' + args.id + '"] + tr .subtext a.clicky.hider';
+  return {
+    steps: [{ op: "click", target: { css: selector } }],
+    guard: target => target === link && link.isConnected && link.getAttribute("href") === href && same() &&
+      hideInPlace(doc, args.id) === link && uncovered(link),
+    until: () => seenHide(doc, String(args.id))?.hidden === true,
+    deadlineMs: 4500,
+  };
+}
+
 export function moderationControls(row: Element) {
   const hide = controls(row, "hide");
   return {
     ...(hide.forward && { canHide: true }),
-    ...(hide.reverse && { canUnhide: true }),
+    ...(hide.reverse && seenHide(row.ownerDocument, row.id)?.hidden && { canUnhide: true }),
     ...(controls(row, "flag").forward && { canFlag: true }),
   };
 }

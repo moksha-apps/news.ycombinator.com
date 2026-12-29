@@ -1,7 +1,7 @@
 import { mark } from "../adapter/itemActions.ts";
 import { shownEvidence, takesBackUpvote, voteControl } from "./evidence.ts";
 import { preparePost, formEvidence, sendsOnly } from "./forms.ts";
-import { moderate } from "../adapter/moderation.ts";
+import { hideInPlace, hideOnce, moderate } from "../adapter/moderation.ts";
 import { definePageModule, value } from "@nirvanacp/moksha/page";
 import { ORIGIN } from "../model.ts";
 import { signOut } from "../adapter/account.ts";
@@ -13,6 +13,7 @@ import { searchReady } from "../adapter/search.ts";
 import { setField, submit, submitAccount, submitReady } from "../adapter/submit.ts";
 import { feedReaders, start } from "./start.ts";
 import { prepareReply } from "./reply.ts";
+import { documentId } from "./hn.ts";
 
 /**
  * What the page shows about the account: the name while signed in, `false` while signed out and
@@ -53,10 +54,11 @@ export default definePageModule({
   allowCommand(doc, name, args) {
     if (!["setFavorite", "setDownvoted", "setCommentFlagged", "setVouched", "setHidden", "setFlagged", "prepareReply", "preparePost", "setField", "setVoted", "submit", "signOut"].includes(name)) return true;
     const owner = (args as { account?: unknown } | null)?.account;
-    // Only the front page has the Hide link that the site handles in place, and it marks it. Others lead to another page.
-    if (name === "setHidden" && (args as { undo?: unknown }).undo === false) {
-      const row = doc.getElementById(String((args as { id?: unknown }).id));
-      if (doc.location.pathname !== "/" || !row?.nextElementSibling?.querySelector(".subtext a.clicky.hider")) return false;
+    // Only the front page has a Hide link that the site handles in place. It has to be the document the person saw it in.
+    // Nothing takes a Hide back from here.
+    if (name === "setHidden") {
+      const { id, undo, page } = args as { id?: unknown; undo?: unknown; page?: unknown };
+      if (undo !== false || page !== documentId(doc) || !hideInPlace(doc, id)) return false;
     }
     return typeof owner === "string" && owner.length > 0 && accountEvidence(doc) === owner;
   },
@@ -65,7 +67,9 @@ export default definePageModule({
     setDownvoted: ({ document }, args) => mark(document, args, "downvote"),
     setCommentFlagged: ({ document }, args) => mark(document, args, "flagComment"),
     setVouched: ({ document }, args) => mark(document, args, "vouch"),
-    setHidden: ({ document }, args) => moderate(document, args, "hide"),
+    // Without the name of a document this only looks, or it is refused above.
+    setHidden: ({ document }, args) => typeof args?.page !== "string" ? moderate(document, args, "hide")
+      : hideOnce(document, args, () => args.page === documentId(document) && accountEvidence(document) === args.account),
     setFlagged: ({ document }, args) => moderate(document, args, "flag"),
     preparePost: ({ document }, args) => preparePost(document, args),
     prepareReply: ({ document }, args) => prepareReply(document, args),

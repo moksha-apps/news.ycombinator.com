@@ -1,6 +1,6 @@
 import { ORIGIN, validItemId } from "../model.ts";
 import { mark, type Mark } from "../adapter/itemActions.ts";
-import { moderate } from "../adapter/moderation.ts";
+import { moderate, seenHide } from "../adapter/moderation.ts";
 import { account } from "../adapter/read.ts";
 
 /** Read the same offered action before a click and when the receipt is checked. */
@@ -35,13 +35,18 @@ export const takesBackUpvote = (link: Element) => link.textContent?.trim() === "
 
 /**
  * What the applet accepts as an answer about a mark. For a vote the page has to show the label that the press
- * requires as well, in the same row.
+ * requires as well, in the same row. For Hide only the forms count that were seen on the site: the story's own page
+ * answers either way, the Hidden list says that it is hidden, and the front page only that it is not hidden yet.
  */
 export function shownEvidence(doc: Document, args: unknown) {
   const [operation, id] = String((args as { target?: unknown } | null)?.target ?? "").split(":");
   if (operation === "vote" || operation === "unvote") {
     const vote = voteControl(doc, id);
     if (!vote || vote.direction === "un" && !takesBackUpvote(vote.link)) return null;
+  }
+  if (operation === "hide" || operation === "unhide") {
+    const seen = seenHide(doc, id);
+    if (!seen || operation === "unhide" && seen.place === "front") return null;
   }
   return toggleEvidence(doc, args);
 }

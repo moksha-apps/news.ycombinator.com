@@ -29,8 +29,8 @@ internal enum class Effect(private val command: String, private val target: Stri
     REPLY("prepareReply", "reply:", false, "Your words are copied. Paste them here"),
     FAVORITE("setFavorite", "favorite:", false, "Tap favorite to add it"),
     UNFAVORITE("setFavorite", "unfavorite:", false, "Tap un‑favorite to remove it"),
-    HIDE("setHidden", "hide:", false, "Tap hide to hide it"),
-    UNHIDE("setHidden", "unhide:", false, "Tap un‑hide to bring it back"),
+    HIDE("setHidden", "hide:", false, "It’s hidden once the link says un‑hide"),
+    UNHIDE("setHidden", "unhide:", false, "It’s back once the link says hide"),
     FLAG("setFlagged", "flag:", false, "Tap flag to flag it"),
     DOWNVOTE("setDownvoted", "downvote:", false, "Vote on the comment here"),
     UNDOWN("setDownvoted", "undown:", false, "Take back your vote here"),
@@ -55,7 +55,10 @@ private const val RECORD = 2
 
 internal data class Decision(val label: String, val command: String, val target: String, val args: JSONObject, val owner: String,
                     val wish: Wish? = null, val page: String? = null, val undo: (() -> Unit)? = null,
-                    val effect: Effect? = Effect.of(command, target))
+                    val effect: Effect? = Effect.of(command, target), val permit: Permit? = null)
+
+/** What one press may do: one change to one story, for one account, in the one document the person saw it in. */
+internal data class Permit(val owner: String, val page: String, val story: String, val effect: Effect)
 
 /**
  * A job takes no votes, so there is none to look up either. The site gives it no points, no comments and nobody who
@@ -106,6 +109,11 @@ class Actions(private val reader: Reader) {
     /** What the person last chose, shown before the site answers and taken back if it does not agree. */
     private val wishes = mutableStateMapOf<String, Wish>()
     private val queue = ArrayDeque<Decision>()
+    /** Permits that were used. One is used when its press is handed over, whatever comes of it. */
+    private val used = HashSet<Permit>()
+    /** The document the open action was sent in. Empty when that is not known. */
+    private var sentIn = ""
+
     /** An action left the site on another page than the one the list came from. */
     private var astray = false
 
@@ -148,15 +156,24 @@ class Actions(private val reader: Reader) {
     /**
      * The site has two Hide links. The one on the front page is made to work in place, and only that one may be pressed
      * here. The one on a story's own page leads away, so there and everywhere else the site opens at the story. A row
-     * that disappears from a list proves nothing.
+     * that disappears from a list proves nothing. It never waits behind another action and offers no Undo.
      */
     fun hide(row: JSONObject, on: Boolean) {
         val id = row.text("id")
         val effect = if (on) Effect.HIDE else Effect.UNHIDE
-        val offered = on && reader.path == "/" && reader.stands(row) && row.optBoolean("canHide")
-        if (effect.on && !reader.signedOut && !offered) return there(effect, id)
-        mark(effect, Wish("hide:$id", on, !on, null, if (on) "Story hidden" else "Story is back in your lists"), "hide stories", "setHidden",
-            (if (on) "hide:" else "unhide:") + id, JSONObject().put("id", id).put("undo", !on), null) { hide(row, !on) }
+        fun offered() = on && reader.path == "/" && reader.stands(row) && row.optBoolean("canHide")
+        val permit = Permit(reader.account, row.text("seenBy").substringBefore(' '), id, effect)
+        when {
+            reader.signedOut -> reader.needs = "hide stories"
+            !effect.on || !offered() || permit in used -> there(effect, id)
+            busy || blocked || queue.isNotEmpty() -> reader.say("Another action isn’t finished yet. Nothing was sent.")
+            else -> {
+                val wish = Wish("hide:$id", true, false, null, "Story hidden")
+                wishes[wish.key] = wish
+                run(Decision(wish.done, "setHidden", "hide:$id", JSONObject().put("id", id).put("undo", false).put("page", permit.page),
+                    permit.owner, wish, effect = effect, permit = permit), false, current = ::offered)
+            }
+        }
     }
 
     fun flag(row: JSONObject) {
@@ -218,10 +235,28 @@ class Actions(private val reader: Reader) {
 
     fun verifiedHidden(): Boolean {
         val operation = review ?: return false
-        if (operation.command != "setHidden" || !operation.target.startsWith("hide:") ||
-            reader.account.isEmpty() || reader.path != "/hidden?id=" + reader.account) return false
+        if (operation.command != "setHidden" || !operation.target.startsWith("hide:") || reader.account.isEmpty()) return false
         val id = operation.target.substringAfter(':')
-        return reader.rows?.singleOrNull { it.text("id") == id }?.optBoolean("canUnhide") == true
+        if (reader.path != "/hidden?id=" + reader.account) return storyOn(id)?.optBoolean("canUnhide") == true
+        return reader.rows?.singleOrNull { it.text("id") == id }?.let { reader.stands(it) && it.optBoolean("canUnhide") } == true
+    }
+
+    /** The story [id] as its own page shows it to the account that is proven now. */
+    private fun storyOn(id: String): JSONObject? {
+        val page = reader.detail ?: return null
+        val story = page.optJSONObject("head")?.optJSONObject("story") ?: return null
+        return story.takeIf { reader.path == "/item?id=$id" && it.text("id") == id && reader.stands(page) }
+    }
+
+    /**
+     * The open action can be put aside. For Hide that takes the story's own page, opened since then by the same account,
+     * because a row that is gone looks the same whether or not it worked. It never says that the action succeeded.
+     */
+    val looked: Boolean get() {
+        val operation = review ?: return false
+        if (operation.command != "setHidden") return true
+        storyOn(operation.target.substringAfter(':')) ?: return false
+        return reader.detail?.text("seenBy")?.substringBefore(' ') != sentIn
     }
 
     fun verifiedUnhidden(): Boolean {
@@ -229,9 +264,8 @@ class Actions(private val reader: Reader) {
         if (operation.command != "setHidden" || !operation.target.startsWith("unhide:") ||
             reader.account.isEmpty()) return false
         val id = operation.target.substringAfter(':')
-        val story = reader.detail?.optJSONObject("head")?.optJSONObject("story") ?: return false
-        return reader.path == "/item?id=$id" && story.text("id") == id &&
-            story.optBoolean("canHide") && !story.optBoolean("canUnhide")
+        val story = storyOn(id) ?: return false
+        return story.optBoolean("canHide") && !story.optBoolean("canUnhide")
     }
 
     fun invalidate() {
@@ -277,10 +311,12 @@ class Actions(private val reader: Reader) {
         .joinToString("") { "%02x".format(it) }
 
     fun recover() = run(null, false)
-    fun acknowledge() = run(null, true)
+    fun acknowledge() {
+        if (review == null || looked) run(null, true) else reader.say("Open the story first. Its page shows whether this worked.")
+    }
 
     fun undoVerifiedHide() {
-        if (verifiedHidden()) run(null, true, undoHide = true)
+        if (Effect.UNHIDE.on && verifiedHidden() && looked) run(null, true, undoHide = true)
     }
     internal fun confirm(choice: Decision) {
         if (choice != decision || choice.owner != reader.account) return
@@ -298,8 +334,10 @@ class Actions(private val reader: Reader) {
     ) {
         // The one place that sends anything to the page. A change that is off, or not on the list, stops here.
         // Moving the page changes nothing on the site, but only these three commands do no more than that.
-        val passes = if (show != null) choice?.command in movements && choice?.target == "scroll" else choice?.effect?.on == true
+        val passes = if (show != null) choice?.command in movements && choice?.target == "scroll"
+            else choice?.effect?.on == true && (choice.command != "setHidden" || choice.permit?.effect == choice.effect)
         if (choice != null && !passes) {
+            choice.wish?.let { wishes.remove(it.key) }
             if (show != null) return show(false)
             message = "This is done on Hacker News’s own page. Nothing was sent."
             return
@@ -329,6 +367,7 @@ class Actions(private val reader: Reader) {
                     client.markReviewed(operation)
                     ensureCurrent()
                     client.put("operations", address, JSONObject(), saved, Json)
+                    sentIn = ""
                 } catch (stopped: CancellationException) { throw stopped }
                 catch (_: Exception) {
                     ensureCurrent()
@@ -361,6 +400,7 @@ class Actions(private val reader: Reader) {
                 }
                 unreadAt = null
                 if (old != null && previous != null) {
+                    sentIn = old.text("page")
                     // What was chosen now waits for the record that is in the way, so it does not look done.
                     choice?.wish?.let {
                         wishes.remove(it.key)
@@ -450,17 +490,23 @@ class Actions(private val reader: Reader) {
                 }
                 val operation = Submission("primary", choice.command, choice.target, UUID.randomUUID().toString(),
                     UUID.randomUUID().toString(), baseline)
-                if (!current()) return@launch
+                if (!current()) {
+                    choice.wish?.let { wishes.remove(it.key) }
+                    return@launch
+                }
                 val record = JSONObject().put("version", RECORD).put("context", operation.context)
                     .put("submission", operation.submissionId).put("attempt", operation.attemptId)
                     .put("command", operation.command).put("target", operation.target).put("revision", baseline)
+                choice.permit?.let { record.put("page", it.page) }
                 val revision = client.put("operations", address, record, stored?.revision, Json)
                 ensureCurrent()
-                if (!current()) {
+                // Nothing waits between this and the press being handed over.
+                if (!current() || choice.permit?.let(used::add) == false) {
+                    choice.wish?.let { wishes.remove(it.key) }
                     client.put("operations", address, JSONObject(), revision, Json)
                     return@launch
                 }
-                if (show == null) review = operation
+                if (show == null) { review = operation; sentIn = choice.permit?.page.orEmpty() }
                 val args = if (show != null) choice.args else JSONObject(choice.args.toString()).put("account", owner)
                 val result = client.perform(operation, args, Json).await()
                 ensureCurrent()
@@ -534,7 +580,7 @@ class Actions(private val reader: Reader) {
             "signOut" -> "Sign-out isn’t confirmed. Check your account before trying again."
             "setHidden" -> if (review?.target?.startsWith("unhide:") == true)
                 "Check the story to verify Unhide. A missing row alone cannot confirm a change."
-                else "Check Hidden to verify this story. A missing row alone cannot confirm a change."
+                else "Open the story to see whether it is hidden. A missing row alone cannot confirm a change."
             else -> "Outcome unknown. Check Hacker News before trying again."
         }
     }
@@ -603,7 +649,7 @@ fun ActionStatus(reader: Reader) {
         // An open record stops every other action, so it is never without words.
         actions.message.isEmpty() -> if (actions.review == null) "" else "Check the last action on Hacker News before the next one."
         actions.verifiedUnhidden() -> "The story now offers Hide. It is no longer hidden."
-        actions.verifiedHidden() -> "This story is in your Hidden list."
+        actions.verifiedHidden() -> "Hacker News shows this story as hidden."
         reader.form?.optBoolean("rejected") == true && actions.review?.command == "submit" ->
             "Hacker News returned the form. Review the website message."
         else -> actions.message
@@ -622,16 +668,14 @@ fun ActionStatus(reader: Reader) {
                 Action("Check Hidden", tone = Tone.PLAIN) { reader.open("/hidden?id=" + reader.account) }
             }
             val target = actions.review?.target.orEmpty()
-            if (target.startsWith("unhide:") && !actions.verifiedUnhidden()) {
-                Action("Check story", tone = Tone.PLAIN) { reader.item(target.substringAfter(':')) }
-            }
             // The reply editor records the review warning before revealing this form.
             if (actions.review?.command != "prepareReply")
                 Action("Check website", tone = Tone.PLAIN) {
                     val id = target.substringAfter(':', "")
                     reader.site(if (id.matches(Regex("[1-9][0-9]{0,19}"))) "/item?id=$id" else null)
                 }
-            Action("I’ve reviewed this", tone = Tone.PLAIN) { actions.acknowledge() }
+            if (actions.looked) Action("I’ve reviewed this", tone = Tone.PLAIN) { actions.acknowledge() }
+            else Action("Open the story", tone = Tone.PLAIN) { reader.item(target.substringAfter(':')) }
         } else Action("Dismiss", tone = Tone.PLAIN) { actions.message = "" }
     }
 }
