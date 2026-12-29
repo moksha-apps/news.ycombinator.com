@@ -56,17 +56,8 @@ internal fun Feed(reader: Reader, modifier: Modifier) {
     Status(reader)
     HorizontalPager(pager, modifier, key = { main[it].path }) { index ->
         val path = main[index].path
-        if (path == reader.path) {
-            if (reader.siteNotice != null) Interruption(reader) else Listing(reader, 0.dp)
-        } else CompositionLocalProvider(LocalInert provides true) {
-            // What this list showed last, until it is the one in front.
-            LazyColumn(Modifier.fillMaxSize().background(page), reader.placeIn(path), userScrollEnabled = false) {
-                item(key = "top") { ListTop(path, reader) }
-                val rows = reader.peek(path)
-                if (rows == null) item { Loading { repeat(9) { StoryBones(it) } } }
-                else items(rows, key = { it.text("id") }) { Story(it, reader) }
-            }
-        }
+        if (path == reader.path && reader.siteNotice != null) Interruption(reader)
+        else CompositionLocalProvider(LocalInert provides remember(path) { { path != reader.path } }) { Listing(reader, 0.dp, path) }
     }
 }
 
@@ -102,11 +93,16 @@ private fun arrival(waiting: Boolean): Animatable<Float, *> {
     return shown
 }
 
+/**
+ * One list of rows. A main list beside the one in front shows what it showed last. Going from one to the other keeps
+ * what is drawn, because that happens while both are moving.
+ */
 @Composable
-internal fun Listing(reader: Reader, end: Dp) = Column(Modifier.fillMaxSize()) {
-    key(reader.path, reader.search) {
-        val scroll = reader.scroll
-        val rows by remember(reader) { derivedStateOf { reader.rows?.let(reader::displayedRows) } }
+internal fun Listing(reader: Reader, end: Dp, path: String = reader.path) = Column(Modifier.fillMaxSize()) {
+    key(path, reader.search) {
+        val front = path == reader.path
+        val scroll = if (front) reader.scroll else reader.placeIn(path)
+        val rows by remember(reader) { derivedStateOf { if (path == reader.path) reader.rows?.let(reader::displayedRows) else reader.peek(path) } }
         val waiting = rows == null
         // A list follows the row at its top by key. At the very top, new stories should show instead.
         val first = rows?.firstOrNull()?.text("id")
@@ -115,9 +111,9 @@ internal fun Listing(reader: Reader, end: Dp) = Column(Modifier.fillMaxSize()) {
             if (first != leading[0] && scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset == 0) scroll.requestScrollToItem(0)
             leading[0] = first
         }
-        val stale = waiting && reader.searching && reader.previousResults.isNotEmpty()
+        val stale = front && waiting && reader.searching && reader.previousResults.isNotEmpty()
         val arrived = arrival(waiting && !stale)
-        val grows = !reader.searching && reader.route !in listOf("/item", "/hidden", "/upvoted")
+        val grows = front && !reader.searching && reader.route !in listOf("/item", "/hidden", "/upvoted")
         if (grows) LaunchedEffect(scroll) {
             // The next page is asked for while a few rows are still below the screen.
             snapshotFlow {
@@ -127,17 +123,23 @@ internal fun Listing(reader: Reader, end: Dp) = Column(Modifier.fillMaxSize()) {
             }.collect { if (it) reader.extend() }
         }
         Box(Modifier.weight(1f).fillMaxWidth().background(page)) {
-            Pull(reader.refreshing, Modifier.fillMaxSize(), { reader.refresh() }) {
+            Pull(front && reader.refreshing, Modifier.fillMaxSize(), { reader.refresh() }) {
                 LazyColumn(Modifier.fillMaxSize(), if (waiting) rememberLazyListState() else scroll,
-                    PaddingValues(bottom = end + if (reader.route == "/item") 72.dp else 0.dp)) {
-                    if (reader.onMainList) item(key = "top") {
+                    PaddingValues(bottom = end + if (front && reader.route == "/item") 72.dp else 0.dp), userScrollEnabled = front) {
+                    if (!front || reader.onMainList) item(key = "top") {
                         Column {
-                            ListTop(reader.path, reader)
+                            ListTop(path, reader)
                             Notice(reader.signedOut, if (reader.lapsed) "Hacker News signed you out." else "Reading without an account.",
                                 if (reader.lapsed) "Lock" else "Me") {
                                 Action("Sign in", tone = Tone.PLAIN) { reader.signIn() }
                             }
                         }
+                    }
+                    if (!front) {
+                        val list = rows
+                        if (list == null) item(key = "loading") { Loading { repeat(9) { StoryBones(it) } } }
+                        else items(list, key = { it.getString("id") }, contentType = { it.has("parts") }) { Placed(it, reader, arrived) }
+                        return@LazyColumn
                     }
                     if (reader.searching && reader.typing) item(key = "suggestions") { Suggestions(reader) }
                     if (reader.searching && reader.results != null && !rows.isNullOrEmpty()) item(key = "total") { ResultLine(reader) }
@@ -154,10 +156,7 @@ internal fun Listing(reader: Reader, end: Dp) = Column(Modifier.fillMaxSize()) {
                         // Under a story's head it takes what the head leaves, on its own page the whole of it.
                         Middle(if (reader.detail == null || reader.threadStory == null || reader.onBoard) .72f else .46f) { Nothing(reader) }
                     }
-                    else items(list, key = { it.getString("id") }, contentType = { it.has("parts") }) {
-                        Box(Modifier.animateItem(Motion.quick(), Motion.page(), Motion.quickOut())
-                            .graphicsLayer { alpha = arrived.value }) { Record(it, reader) }
-                    }
+                    else items(list, key = { it.getString("id") }, contentType = { it.has("parts") }) { Placed(it, reader, arrived) }
                     if (reader.searching && list != null) item(key = "pages") { if (list.isNotEmpty()) MoreResults(reader) }
                     if (reader.route == "/item") item(key = "rest") { ThreadFooter(reader) }
                     if (reader.more.isNotEmpty() && !grows) item(key = "more") {
@@ -167,7 +166,7 @@ internal fun Listing(reader: Reader, end: Dp) = Column(Modifier.fillMaxSize()) {
                     if (grows && !list.isNullOrEmpty()) item(key = "end") { ListEnd(reader) }
                 }
             }
-            NextComment(reader, Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = end + 18.dp))
+            if (front) NextComment(reader, Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = end + 18.dp))
         }
     }
 }
@@ -184,7 +183,7 @@ private fun Centred(alone: Boolean, content: @Composable () -> Unit) {
 private fun Past(content: @Composable () -> Unit) =
     Box(Modifier.graphicsLayer { alpha = .45f }.clearAndSetSemantics { }.pointerInput(Unit) {
         awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
-    }) { CompositionLocalProvider(LocalInert provides true, content = content) }
+    }) { CompositionLocalProvider(LocalInert provides { true }, content = content) }
 
 /** The next page on its way, or the end of the list. */
 @Composable
@@ -219,6 +218,10 @@ private fun NextComment(reader: Reader, modifier: Modifier) {
         }
     }
 }
+
+@Composable
+private fun LazyItemScope.Placed(row: JSONObject, reader: Reader, arrived: Animatable<Float, *>) =
+    Box(Modifier.animateItem(Motion.quick(), Motion.page(), Motion.quickOut()).graphicsLayer { alpha = arrived.value }) { Record(row, reader) }
 
 @Composable
 private fun Record(row: JSONObject, reader: Reader) {

@@ -146,18 +146,19 @@ fun Pull(refreshing: Boolean, modifier: Modifier = Modifier, reload: () -> Unit,
     }
 }
 
-/** Rows that only show where newer ones will be. They answer to nothing. */
-val LocalInert = staticCompositionLocalOf { false }
+/** True for rows that only show where newer ones will be. It is asked when a finger lands, so a change draws nothing again. */
+val LocalInert = staticCompositionLocalOf { { false } }
 
 /** One long press for a whole row, wherever the finger lands. A control inside the row does not also act when it lifts. */
 @Composable
 fun Modifier.held(label: String, action: () -> Unit): Modifier {
-    if (LocalInert.current) return this
+    val inert = LocalInert.current
     val haptic = LocalHapticFeedback.current
     val act by rememberUpdatedState(action)
-    return semantics { onLongClick(label) { act(); true } }.pointerInput(Unit) {
+    return semantics { onLongClick(label) { if (inert()) false else { act(); true } } }.pointerInput(inert) {
         awaitEachGesture {
             val down = awaitFirstDown(false, PointerEventPass.Initial)
+            if (inert()) return@awaitEachGesture
             val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                 do {
                     val event = awaitPointerEvent(PointerEventPass.Final)
