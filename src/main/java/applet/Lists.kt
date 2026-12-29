@@ -87,7 +87,9 @@ internal fun DayBar(reader: Reader) {
                 Action("Year before", Modifier.weight(1f), small = true, enabled = month > first) { month = month.minusYears(1).coerceAtLeast(first) }
                 Action("Year after", Modifier.weight(1f), small = true, enabled = month < last) { month = month.plusYears(1).coerceAtMost(last) }
             }
-            Action("Show this day", Modifier.padding(top = 12.dp).fillMaxWidth(), Tone.MAIN) { choosing = false; show(picked) }
+                Action("Month before", Modifier.weight(1f), small = true, enabled = month > first) { month = month.minusMonths(1) }
+            // The chosen day stays chosen while other months are on screen, so then the button says which one it is.
+            Action(if (YearMonth.from(picked) == month) "Show this day" else "Show " + picked.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.UK)), Modifier.padding(top = 12.dp).fillMaxWidth(), Tone.MAIN) { choosing = false; show(picked) }
         }
     }
 }
