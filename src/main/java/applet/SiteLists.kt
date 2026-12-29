@@ -21,9 +21,12 @@ internal data class ListBatch(val next: String, val items: List<JSONObject>, val
 
 /** How far a copy of someone's lists has come. */
 internal data class Bringing(val stage: Stage, val added: Int = 0, val here: Int = 0, val failed: Int = 0, val reason: String = "") {
-    /** PARTLY is the end of the lists with stories that could not be saved. */
-    enum class Stage { RUNNING, DONE, PARTLY, STOPPED, FAILED }
+    /** PARTLY is the end of the lists with stories that could not be saved. NOWHERE means that their category is gone. */
+    enum class Stage { RUNNING, DONE, PARTLY, STOPPED, FAILED, NOWHERE }
 }
+/** The category that someone chose for the copies is gone. Another place is theirs to choose. */
+private class Nowhere : Exception()
+
 /** Stands for a category that is made when the first story arrives. */
 internal const val ARRIVALS = "new"
 private const val ARRIVALS_NAME = "From Hacker News"
@@ -114,15 +117,14 @@ internal class SiteLists(private val reader: Reader, private val store: SharedPr
         if (sources.isNotEmpty()) start(owner, sources, launch = true)
     }
 
-    /** The category that arrivals go to, made when there is none yet. */
+    /** The category that arrivals go to, made when there is none yet. Throws [Nowhere] when the chosen one is gone. */
     private suspend fun arrivals(choice: String): Set<String> {
         val library = reader.library
         if (choice.isEmpty()) return emptySet()
         library.folders.find { if (choice == ARRIVALS) it.text("name").equals(ARRIVALS_NAME, true) else it.text("id") == choice }
             ?.let { return setOf(it.text("id")) }
         if (choice == ARRIVALS) return setOf(library.folder(null, ARRIVALS_NAME, hues[1].stored))
-        // The chosen category is gone. The stories still belong in the saved list.
-        return emptySet()
+        throw Nowhere()
     }
 
     fun start(owner: String, sources: List<String>, launch: Boolean = false) {
@@ -140,6 +142,8 @@ internal class SiteLists(private val reader: Reader, private val store: SharedPr
                 tell(Bringing.Stage.RUNNING)
                 if (launch) delay(1800)
                 library.load()
+                // Nothing is read for a category that is gone.
+                for (source in sources) destination(owner, source).let { if (it != ARRIVALS) arrivals(it) }
                 for (source in sources) {
                     val prefix = key(owner, source)
                     var folder: Set<String>? = null
@@ -170,11 +174,12 @@ internal class SiteLists(private val reader: Reader, private val store: SharedPr
                             val id = story.text("id")
                             if (id in library.ids) { here++; if (left.remove(id)) keepLeft() }
                             else try {
-                                val into = folder ?: arrivals(destination(owner, source)).also { folder = it }
+                                val into = folder?.takeIf { it.all { id -> library.folders.any { known -> known.text("id") == id } } } ?: arrivals(destination(owner, source)).also { folder = it }
                                 library.save(story, null, "", into, refreshAfter = false)
                                 added++
                                 if (left.remove(id)) keepLeft()
                             } catch (cancel: CancellationException) { throw cancel }
+                            catch (gone: Nowhere) { throw gone }
                             catch (_: Exception) { failed += id; whole = false; if (left.add(id)) keepLeft() }
                             tell(Bringing.Stage.RUNNING)
                         }
@@ -196,6 +201,9 @@ internal class SiteLists(private val reader: Reader, private val store: SharedPr
             } catch (e: CancellationException) {
                 tell(Bringing.Stage.STOPPED)
                 throw e
+            } catch (_: Nowhere) {
+                tell(Bringing.Stage.NOWHERE)
+                if (launch) reader.say("New stories weren’t copied. The category you chose for them is gone.", "Choose another") { reader.open("@saved-import") }
             } catch (e: Exception) {
                 tell(Bringing.Stage.FAILED, (e as? LibraryError)?.message.orEmpty())
             } finally {

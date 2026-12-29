@@ -59,6 +59,7 @@ internal fun SavedSettings(reader: Reader, body: Modifier, end: Dp) {
 }
 
 private val sources = listOf("favorites", "upvoted")
+private val titles = listOf("favorites", "upvoted stories")
 private fun notSaved(count: Int) = if (count == 1) "1 story couldn’t be saved." else "${grouped(count)} stories couldn’t be saved."
 
 /** Copies favorites and upvoted stories from the site into the saved list. It never changes them there. */
@@ -68,11 +69,14 @@ internal fun BringOver(reader: Reader, body: Modifier, end: Dp) {
     val owner = reader.account
     val progress = lists?.progress
     var revision by remember { mutableIntStateOf(0) }
-    val place = remember(owner, revision) { if (lists == null || owner.isBlank()) "" else lists.destination(owner, "favorites") }
-    val watch = remember(owner, revision) { lists != null && owner.isNotBlank() && lists.automatic(owner, "favorites") }
-    fun set(folder: String, auto: Boolean) {
+    // Each list has its own settings, and an earlier version could leave them different.
+    fun placeOf(list: String) = if (lists == null || owner.isBlank()) "" else lists.destination(owner, list)
+    fun watches(list: String) = lists != null && owner.isNotBlank() && lists.automatic(owner, list)
+    val places = remember(owner, revision) { sources.map(::placeOf) }
+    val watched = remember(owner, revision) { sources.map(::watches) }
+    fun set(lists: List<String>, folder: (String) -> String = ::placeOf, auto: (String) -> Boolean = ::watches) {
         if (owner.isBlank()) { reader.needs = "bring over your lists"; return }
-        sources.forEach { lists?.options(owner, it, folder, auto) }
+        lists.forEach { reader.siteLists?.options(owner, it, folder(it), auto(it)) }
         revision++
     }
     fun start() { if (owner.isBlank()) reader.needs = "bring over your lists" else lists?.start(owner, sources) }
@@ -90,6 +94,14 @@ internal fun BringOver(reader: Reader, body: Modifier, end: Dp) {
                 Label("You can leave this screen. It carries on while the applet is open and picks up where it stopped.", 15f, color = muted, height = 1.45f)
             }
             Foot(Modifier.padding(bottom = end)) { Action("Stop", Modifier.fillMaxWidth()) { lists.stop() } }
+        }
+        Bringing.Stage.NOWHERE -> LazyColumn(body.background(page)) {
+            item {
+                Empty(Art.PEAK, "That category is gone", "Nothing more was copied. Choose where the stories should go, then start again.") {
+                    Action("Choose a place", tone = Tone.MAIN) { lists.forget() }
+                    Action("Leave it") { lists.forget(); reader.back() }
+                }
+            }
         }
         Bringing.Stage.FAILED, Bringing.Stage.STOPPED, Bringing.Stage.PARTLY -> LazyColumn(body.background(page)) {
             item {
@@ -115,12 +127,23 @@ internal fun BringOver(reader: Reader, body: Modifier, end: Dp) {
             LazyColumn(body.background(page)) {
                 if (missing > 0) item("missing") { Note(notSaved(missing) + " Carry on to try again.", symbol = "Warning") }
                 item {
-                    Group("Put them in") {
-                        Entry("No category", chosen = place.isEmpty()) { set("", watch) }
-                        Entry("A new category", "Named “From Hacker News”", chosen = place.isNotEmpty()) { set(ARRIVALS, watch) }
+                    val together = places.distinct().size == 1
+                    for ((index, place) in (if (together) places.take(1) else places).withIndex()) {
+                        val which = if (together) sources else listOf(sources[index])
+                        Group(if (together) "Put them in" else "Put ${titles[index]} in") {
+                            Entry("No category", chosen = place.isEmpty()) { set(which, { "" }) }
+                            Entry("A new category", "Named “From Hacker News”", chosen = place == ARRIVALS) { set(which, { ARRIVALS }) }
+                            if (place.isNotEmpty() && place != ARRIVALS) {
+                                // An earlier version let someone choose one of their own.
+                                val own = reader.library.folders.find { it.text("id") == place }
+                                Entry(own?.text("name") ?: "A category that is gone", if (own == null) "Choose another. Nothing is copied until then" else "", chosen = true) {}
+                            }
+                        }
                     }
-                    Group("And after that") {
-                        Entry("Check for new ones when the applet opens", on = watch) { set(place, !watch) }
+                    Group("Copy new ones when the applet opens") {
+                        sources.forEachIndexed { index, list ->
+                            Entry(titles[index].replaceFirstChar { it.uppercase() }, on = watched[index]) { set(listOf(list), auto = { !watched[index] }) }
+                        }
                     }
                     Label("The copies stay on this phone, also after you sign out. Nothing changes on Hacker News.", 13.5f,
                         Modifier.padding(horizontal = Gutter, vertical = 14.dp), muted, height = 1.45f)
