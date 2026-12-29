@@ -1,6 +1,11 @@
 package applet
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -8,11 +13,22 @@ import org.json.JSONObject
 internal class DraftIndex(context: Context, private val namespace: String) {
     private val store = context.getSharedPreferences("draft-index", Context.MODE_PRIVATE)
     private val target = Regex("post|reply:[1-9][0-9]{0,19}")
-    fun entries() = store.names(namespace).filter { it.matches(target) }
-    fun update(name: String, present: Boolean) {
-        if (!name.matches(target)) return
-        val records = entries().toMutableSet()
-        if (if (present) records.add(name) else records.remove(name)) store.edit().putStringSet(namespace, records).apply()
+    fun entries(): Set<String> = store.names(namespace).filter { it.matches(target) }.toSet()
+
+    /** Whether the phone has stored now that [name] is on the list, or no longer is. */
+    suspend fun update(name: String, present: Boolean): Boolean {
+        if (!name.matches(target)) return false
+        // Every draft writes for itself, and each write replaces the whole list.
+        val stored = withContext(Dispatchers.IO) { synchronized(one) { store.edit().putStringSet(namespace, if (present) entries() + name else entries() - name).commit() } }
+        changes++
+        return stored
+    }
+
+    companion object {
+        private val one = Any()
+        /** Goes up with every change to a list, for the pages that show one. */
+        var changes by mutableIntStateOf(0)
+            private set
     }
 }
 

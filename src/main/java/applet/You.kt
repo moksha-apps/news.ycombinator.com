@@ -38,7 +38,7 @@ private fun ColumnScope.You(reader: Reader, body: Modifier, end: Dp) {
     LaunchedEffect(owner) { people.read() }
     Bar(owner.ifEmpty { "You" }, big = true) { IconAction("Settings", "Settings") { reader.open("@settings") } }
     Status(reader)
-    val drafts = remember(reader.path, owner) { DraftIndex(context, reader.actions.draftKey(owner.ifEmpty { GUEST_AUTHOR }, "index")).entries().size }
+    val drafts = remember(reader.path, owner, DraftIndex.changes) { reader.draftList(context, owner.ifEmpty { GUEST_AUTHOR }).entries().size }
     val known = owner.isNotEmpty()
     // Whoever is signed out, or not proven yet, has no lists of their own to open.
     LazyColumn(body.background(page), reader.scroll, PaddingValues(bottom = end + 24.dp)) {
@@ -219,21 +219,23 @@ private fun ColumnScope.Drafts(reader: Reader, body: Modifier, end: Dp) {
     val context = LocalContext.current
     val owner = if (reader.signedOut && reader.account.isEmpty()) GUEST_AUTHOR else reader.account
     val account = reader.account
-    val index = remember(owner) { DraftIndex(context, reader.actions.draftKey(owner, "index")) }
-    var names by remember(owner) { mutableStateOf(if (owner.isEmpty()) emptyList() else index.entries().sortedDescending()) }
+    val index = remember(owner) { reader.draftList(context, owner) }
+    val names = remember(owner, DraftIndex.changes) { if (owner.isEmpty()) emptyList() else index.entries().sortedDescending() }
+    // An earlier version could store a post without its name. There is one per person, so it can be looked up here.
+    LaunchedEffect(owner) {
+        if (owner.isNotEmpty() && "post" !in names) reader.draft(owner, "post", index).load()
+    }
     Bar("Drafts", detail = if (names.isEmpty()) "" else "Kept on this phone", back = { reader.back() })
     Status(reader)
     LazyColumn(body.background(page), reader.scroll, PaddingValues(bottom = end + 24.dp)) {
         items(names, key = { it }) { name ->
-            val draft = remember(owner, name) { reader.draft(reader.actions.draftKey(owner, name)) }
+            val draft = remember(owner, name) { reader.draft(owner, name, index) }
             LaunchedEffect(draft) { draft.load() }
             val value = draft.value
             // Without words the row stands for an attempt that may have reached the site. Only its page can close it.
             val leaving = draft.leaving
             val shown = leaving ?: if (draft.words) value else draft.sent ?: value
             val words = listOf("title", "text", "url").map { shown.text(it).trim() }.filter { it.isNotEmpty() }
-            // An emptied draft can still be on the list until its editor is opened again.
-            LaunchedEffect(draft.ready, draft.kept, leaving) { if (draft.ready && !draft.kept && leaving == null) { reader.tidy(draft, index, name); names = names - name } }
             Column(Modifier.animateItem(Motion.quick(), Motion.page(), Motion.quickOut())) {
                 val post = name == "post"
                 val title = if (post) { if (draft.words || leaving != null) "Unfinished post" else "Your last post" } else shown.text("to").ifEmpty { value.text("to") }.let { if (it.isEmpty()) "Reply" else "Reply to $it" }
@@ -256,16 +258,7 @@ private fun ColumnScope.Drafts(reader: Reader, body: Modifier, end: Dp) {
                             val done = draft.discarded { if (reader.account == account) reader.say("This phone is slow to answer. We’ll say when it is gone.") }
                             val same = reader.account == account
                             if (!done) return@launch if (same) reader.say("Couldn’t delete it, so it is still here.") else Unit
-                            reader.tidy(draft, index, name)
-                            if (same) reader.say("Draft deleted", "Undo") {
-                                // Words written since then are not swept away.
-                                if (draft.words) reader.say("You have started a new one, so the old one stays deleted.")
-                                else {
-                                    draft.restore(before)
-                                    index.update(name, true)
-                                    names = (names + name).distinct().sortedDescending()
-                                }
-                            }
+                            if (same) reader.thrownAway(owner, name, index, before)
                         }
                     }
                 }

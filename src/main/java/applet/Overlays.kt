@@ -44,9 +44,11 @@ fun <T : Any> Passing(value: T?, text: String, close: () -> Unit, offer: String,
     val leave by rememberUpdatedState(close)
     LaunchedEffect(value) {
         if (value == null) return@LaunchedEffect
+        // A step to take needs longer than words to read.
+        val time = if (offer.isEmpty()) 5000 else 8000
         val manager = context.getSystemService(AccessibilityManager::class.java)
-        delay(if (Build.VERSION.SDK_INT >= 29) manager.getRecommendedTimeoutMillis(5000,
-            AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS).toLong() else 5000L)
+        delay(if (Build.VERSION.SDK_INT >= 29) manager.getRecommendedTimeoutMillis(time,
+            AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS).toLong() else time.toLong())
         leave()
     }
     key(proof) { AnimatedVisibility(value != null, modifier, slideInVertically(Motion.quick()) { it / 2 } + fadeIn(Motion.quick()),

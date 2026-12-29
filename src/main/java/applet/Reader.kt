@@ -38,6 +38,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     fun draft(address: String): Draft = drafts.editor(address)
+    /** The draft of [owner] for [target], which keeps its own name in [index]. */
+    internal fun draft(owner: String, target: String, index: DraftIndex) =
+        draft(actions.draftKey(owner, target)).also { it.listIn(index, target) }
 
     private lateinit var session: Session
     private var active: CoroutineScope? = null

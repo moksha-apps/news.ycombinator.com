@@ -42,12 +42,12 @@ internal class Posting(private val reader: Reader) {
 
     /** The words of one tap. [after] is the newest submission there was before it, or empty when that is not known. */
     private class Attempt(val id: String, val owner: String, val fields: JSONObject, val after: String, val editor: Draft,
-                          val edits: Int, val copy: (String) -> Unit, val tidy: () -> Unit) {
+                          val edits: Int, val copy: (String) -> Unit) {
         val post = wordsOf(fields)
         val record get() = JSONObject(fields.toString()).put("id", id).put("after", after)
         /** The words on the page are still the ones that were tapped. */
         val same get() = editor.edits == edits && !editor.conflict
-        fun since(newest: String) = Attempt(id, owner, fields, newest, editor, edits, copy, tidy)
+        fun since(newest: String) = Attempt(id, owner, fields, newest, editor, edits, copy)
     }
     private var attempt by mutableStateOf<Attempt?>(null)
     private var job: Job? = null
@@ -62,13 +62,12 @@ internal class Posting(private val reader: Reader) {
     val asks get() = attempt.let { it != null && reader.actions.review?.submissionId == it.id }
     /**
      * Only a tap calls this. [anyway] is the tap after the warning about a link that was posted before, and it counts
-     * for that link alone. [copy] puts text where the person can paste it on the site, and [tidy] brings the list of
-     * drafts up to date.
+     * for that link alone. [copy] puts text where the person can paste it on the site.
      */
-    fun submit(editor: Draft, anyway: Boolean = false, copy: (String) -> Unit, tidy: () -> Unit) {
+    fun submit(editor: Draft, anyway: Boolean = false, copy: (String) -> Unit) {
         val owner = reader.account
         if (busy || !open || editor.leaving != null || owner.isEmpty() || anyway && twin == null) return
-        val next = Attempt(UUID.randomUUID().toString(), owner, fieldsOf(editor.value), "", editor, editor.edits, copy, tidy)
+        val next = Attempt(UUID.randomUUID().toString(), owner, fieldsOf(editor.value), "", editor, editor.edits, copy)
         val allowed = if (anyway) warned else ""
         twin = null
         warned = ""
@@ -149,12 +148,12 @@ internal class Posting(private val reader: Reader) {
     }
 
     /** Brings back an attempt whose end nobody knows, after the page or the whole applet was closed. */
-    fun resume(editor: Draft, copy: (String) -> Unit, tidy: () -> Unit) {
+    fun resume(editor: Draft, copy: (String) -> Unit) {
         val owner = reader.account
         if (owed && unsettled && mayFinish) return lookSoon()
         val sent = editor.sent ?: return
         if (stage != Stage.WRITING || owner.isEmpty()) return
-        attempt = Attempt(sent.text("id"), owner, fieldsOf(sent), sent.text("after"), editor, editor.edits, copy, tidy)
+        attempt = Attempt(sent.text("id"), owner, fieldsOf(sent), sent.text("after"), editor, editor.edits, copy)
         stage = Stage.UNSURE
         look()
     }
@@ -201,7 +200,6 @@ internal class Posting(private val reader: Reader) {
             if (!mine(next) || !close(next, came)) return@work from
             attempt = null
             if (came) {
-                next.tidy()
                 reader.say(if (next.editor.words) STILL_HERE else "Cleared from your drafts.")
             }
             Stage.WRITING
@@ -334,7 +332,6 @@ internal class Posting(private val reader: Reader) {
         // One write closes the attempt and clears the words that were sent. Anything written since stays.
         if (!close(next, true)) return Stage.UNSURE
         attempt = null
-        next.tidy()
         reader.submitted(id, next.editor.words)
         return Stage.WRITING
     }

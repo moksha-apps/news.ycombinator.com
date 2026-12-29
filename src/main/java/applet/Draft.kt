@@ -83,7 +83,36 @@ class Draft(private val address: String) {
     /** The title another app gave with its link, as long as this draft is in memory. */
     var shared = ""
     val conflict get() = alternative != null
-    val pending get() = ready && (saved != value.toString() || writer?.isActive == true || conflict)
+    val pending get() = ready && (saved != value.toString() || writer?.isActive == true || conflict || hidden)
+
+    private var index: DraftIndex? = null
+    private var name = ""
+    /** The phone has stored that this draft is on the list of drafts. */
+    private var listed by mutableStateOf(false)
+    /** The words are stored, but the list of drafts would not lead to them. */
+    private val hidden get() = index != null && stored && !listed
+
+    /** From now on [list] names this draft as [target] for as long as there is something in it. */
+    internal fun listIn(list: DraftIndex, target: String) {
+        if (index != null) return
+        listed = target in list.entries()
+        name = target
+        index = list
+        if (hidden) save()
+    }
+
+    private suspend fun list(present: Boolean): Boolean {
+        listed = index?.update(name, present) == true && present
+        return listed == present
+    }
+
+    /** The words someone chose to keep, or found here. Closing the page asks about others only. */
+    private var agreed by mutableStateOf("")
+    /** There is something here that nobody has decided about, or that the phone hasn't stored. */
+    val undecided get() = fieldsOf(value).toString() != agreed || saved != value.toString() || writing || conflict || hidden
+
+    /** The person keeps the words that stand here. */
+    internal fun agree() { agreed = fieldsOf(value).toString() }
 
     fun bind(session: Session, lifetime: CoroutineScope) {
         client = session
@@ -183,8 +212,11 @@ class Draft(private val address: String) {
             val source = record?.value ?: JSONObject()
             value = canonical(source)
             saved = value.toString()
+            agreed = fieldsOf(value).toString()
             ready = true
             failure = ""
+            // A list that was not stored in time, or names a draft that is empty by now, is put right.
+            if (index != null && listed != stored) save()
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { failure = "Couldn’t read the draft. Reopen to try again." }
     }
@@ -292,11 +324,15 @@ class Draft(private val address: String) {
         if (author.isNotEmpty() && value.text("to") != author) edit("to", author)
     }
 
-    /** Puts [earlier] words back, or other ones in. An attempt that is open now stays as it is. */
-    fun restore(earlier: JSONObject) {
+    /**
+     * Puts [earlier] words back, or other ones in. An attempt that is open now stays as it is. Words the person had
+     * already [decided] to keep are not asked about again.
+     */
+    fun restore(earlier: JSONObject, decided: Boolean = false) {
         if (!ready || leaving != null) return
         val asked = unknown || earlier.optBoolean("reviewed") && earlier.optJSONObject("sent") == null
         value = canonical(JSONObject(earlier.toString()).also { hold(it, sent); if (asked) it.put("reviewed", true) })
+        if (decided) agreed = fieldsOf(value).toString()
         edits++
         save()
     }
@@ -360,7 +396,14 @@ class Draft(private val address: String) {
             try {
                 if (inFlight != null) reconcile(session)
                 var retried = false
-                while (!conflict && saved != value.toString()) {
+                while (!conflict && (saved != value.toString() || index != null && listed != stored)) {
+                    if (saved == value.toString()) {
+                        // A name too many costs the list of drafts one look. A missing one hides somebody's words.
+                        if (!list(stored) && stored) throw IllegalStateException("The list of drafts was not stored")
+                        continue
+                    }
+                    // The name comes first, so the process can end anywhere after it and the words are still found.
+                    if (index != null && kept(value) && !listed && !list(true)) throw IllegalStateException("The list of drafts was not stored")
                     val copy = value
                     inFlight = copy.toString()
                     try {

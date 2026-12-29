@@ -102,7 +102,7 @@ internal class Replying(private val reader: Reader) {
     }
 
     /** Looks for the open attempt among the person's comments. It opens no page, and it ends within a limit. */
-    fun look(editor: Draft, parent: String, tidy: () -> Unit) {
+    fun look(editor: Draft, parent: String) {
         val scope = reader.foreground() ?: return
         val owner = reader.account
         val attempt = editor.sent ?: return
@@ -125,7 +125,6 @@ internal class Replying(private val reader: Reader) {
                         reader.say("Couldn’t save that on this phone, so the question about your reply stays open.")
                         return@launch
                     }
-                    tidy()
                     if (reader.path == "@reply:$parent") reader.answered(match.text("storyId").ifEmpty { parent }, match.text("id"), editor.words)
                 }
             } finally { if (search === coroutineContext.job) sight = end }
@@ -166,14 +165,13 @@ internal class Replying(private val reader: Reader) {
     }
 
     /** The person says that it arrived. The words that were sent go with the attempt, and later ones stay. */
-    fun posted(editor: Draft, tidy: () -> Unit) {
+    fun posted(editor: Draft) {
         val owner = reader.account.ifEmpty { return }
         val id = editor.sent?.text("id") ?: return
         val here = reader.path
         search?.cancel()
         reader.foreground()?.launch {
             if (!editor.settle(id, true)) return@launch reader.say("Couldn’t save that on this phone, so the question about your reply stays open.")
-            tidy()
             if (reader.account != owner || reader.path != here) return@launch
             if (editor.words) reader.say(STILL_HERE) else reader.back()
         }
@@ -213,7 +211,7 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
             else -> WritingBones(false)
         }
     }
-    Writing(reader, owner, "reply:$parent") { editor, tidy ->
+    Writing(reader, owner, "reply:$parent") { editor ->
         val answers = reader.answers
         val text = editor.shown.text("text")
         // From the tap that throws the words away until storage has answered, nothing here can be written or sent.
@@ -221,9 +219,9 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         val sent = editor.sent
         val asks = open && sent != null && editor.value.optBoolean("reviewed") && !answers.handing
         val unknown = open && editor.unknown
-        LaunchedEffect(sent?.text("id"), answers.handing) { if (sent != null && !answers.handing) answers.look(editor, parent, tidy) }
+        LaunchedEffect(sent?.text("id"), answers.handing) { if (sent != null && !answers.handing) answers.look(editor, parent) }
         LaunchedEffect(comment != null) { if (comment != null) editor.address(comment.text("author")) }
-        KeepDraft(reader, editor, open && text.isNotBlank(), "Keep this reply?", "You can finish it later from You › Drafts.", tidy)
+        KeepDraft(reader, editor, "reply:$parent", open && text.isNotBlank(), "Keep this reply?", "You can finish it later from You › Drafts.")
         val current = rememberTyped(text)
         fun type(next: TextFieldValue) {
             if (editor.leaving != null) return
@@ -261,9 +259,9 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
             Replying.Sight.ABSENT -> "It isn’t among the comments of $owner. Your reply is safe here."
         }, if (answers.sight == Replying.Sight.LOOKING) "Clock" else "Info") {
             if (answers.sight != Replying.Sight.LOOKING) {
-                Action("Check again", tone = Tone.PLAIN, small = true) { answers.look(editor, parent, tidy) }
+                Action("Check again", tone = Tone.PLAIN, small = true) { answers.look(editor, parent) }
                 Action("My comments", tone = Tone.PLAIN, small = true) { reader.open("/threads?id=$owner") }
-                Action("It was posted", tone = Tone.PLAIN, small = true) { answers.posted(editor, tidy) }
+                Action("It was posted", tone = Tone.PLAIN, small = true) { answers.posted(editor) }
                 Action("It wasn’t posted", tone = Tone.PLAIN, small = true) { answers.absent(editor) }
             }
             Action("Keep editing", tone = Tone.PLAIN, small = true) { editor.resumeEditing() }
@@ -346,23 +344,19 @@ private fun TextLooks(text: String?, reader: Reader, close: () -> Unit) = Sheet(
 // ---- What both kinds of writing share --------------------------------------
 
 /**
- * Loads the draft of [target] and keeps the list of drafts true. [page] is shown once the draft is here. It gets one
- * way to throw the words away and one to bring the list up to date.
+ * Loads the draft of [target]. [page] is shown once it is here.
  */
 @Composable
 internal fun ColumnScope.Writing(reader: Reader, owner: String, target: String,
-                                 page: @Composable ColumnScope.(Draft, () -> Unit) -> Unit) =
+                                 page: @Composable ColumnScope.(Draft) -> Unit) =
     key(owner, target) { Loaded(reader, owner, target, page) }
 
 @Composable
 private fun ColumnScope.Loaded(reader: Reader, owner: String, target: String,
-                               page: @Composable ColumnScope.(Draft, () -> Unit) -> Unit) {
+                               page: @Composable ColumnScope.(Draft) -> Unit) {
     val context = LocalContext.current
-    val address = reader.actions.draftKey(owner, target)
-    val editor = remember(address) { reader.draft(address) }
-    val index = remember(owner) { DraftIndex(context, reader.actions.draftKey(owner, "index")) }
+    val editor = remember(owner, target) { reader.draft(owner, target, reader.draftList(context, owner)) }
     LaunchedEffect(editor) { editor.load() }
-    LaunchedEffect(editor.saved) { if (editor.ready && editor.saved.isNotEmpty()) index.update(target, editor.stored) }
     val name = if (target == "post") "Submit" else "Reply"
     if (!editor.ready) {
         Bar(name, back = { reader.back() }, close = true)
@@ -400,8 +394,11 @@ private fun ColumnScope.Loaded(reader: Reader, owner: String, target: String,
         }
         return
     }
-    fun tidy() = reader.tidy(editor, index, target)
-    page(editor, ::tidy)
+    page(editor)
+    // Storage is quick as a rule. Only a wait someone would notice is worth a line.
+    var slow by remember(editor) { mutableStateOf(false) }
+    LaunchedEffect(editor.writing) { slow = false; if (editor.writing) { delay(700); slow = true } }
+    if (slow && editor.writing && leaving == null) Note("Saving on this phone. The last words are not stored yet.", symbol = "Clock")
     if (editor.failure.isNotEmpty()) Note(editor.failure, symbol = "Warning") {
         Action("Try again", tone = Tone.PLAIN, small = true) { editor.save() }
     }
@@ -415,39 +412,62 @@ internal fun Leaving(editor: Draft) =
         if (!editor.writing) Action("Try again", tone = Tone.PLAIN, small = true) { editor.save() }
     }
 
-/** The list of drafts follows what the phone has stored, also after the page is closed. */
-internal fun Reader.tidy(editor: Draft, index: DraftIndex, target: String) {
-    foreground()?.launch {
-        editor.finishWrite()
-        if (editor.ready && !editor.pending) index.update(target, editor.stored)
+/** The names of what [owner] has started here. */
+internal fun Reader.draftList(context: Context, owner: String) = DraftIndex(context, actions.draftKey(owner, "index"))
+
+/** Says that the words [before] are gone, with a way back. [who] is the account they belong to, empty for a guest. */
+internal fun Reader.thrownAway(owner: String, target: String, index: DraftIndex, before: JSONObject) {
+    val who = account
+    fun again() {
+        foreground()?.launch {
+            val draft = draft(owner, target, index)
+            draft.load()
+            if (account != who) return@launch
+            when {
+                !draft.ready || draft.leaving != null -> return@launch say("Couldn’t bring it back.", "Try again", ::again)
+                // Words written since then are not swept away.
+                draft.words || draft.conflict -> return@launch say("You have started a new one, so the old one stays away.")
+            }
+            draft.restore(before, true)
+            val done = draft.confirmed()
+            if (account != who) return@launch
+            if (done) say("Draft brought back", "View") { open("@$target") }
+            else say("It is back, but this phone hasn’t stored it yet.", "View") { open("@$target") }
+        }
     }
+    say("Draft thrown away", "Undo", ::again)
 }
 
 internal const val STILL_HERE = "Your words are still here. Throw them away if you don’t need them."
 
-/** Closing the page with words on it asks what should become of them. They are kept unless the answer is no. */
+/** Closing the page with new words on it asks what should become of them. They are kept unless the answer is no. */
 @Composable
-internal fun KeepDraft(reader: Reader, editor: Draft, written: Boolean, title: String, text: String, tidy: () -> Unit) {
+internal fun KeepDraft(reader: Reader, editor: Draft, target: String, written: Boolean, title: String, text: String) {
+    val context = LocalContext.current
+    // Words that were kept before and are still the same leave without a question.
+    val asks = written && editor.undecided
     SideEffect {
         val owner = reader.account
         val here = reader.path
         fun current() = reader.account == owner && reader.path == here
         fun leave() { reader.unsaved = null; reader.back() }
         // The page stays until the phone has stored what was chosen, and a form left open on the site has its say too.
-        reader.unsaved = if (!written) null else Question(title, text, "Keep draft", "", other = "Throw away", loses = true,
+        reader.unsaved = if (!asks) null else Question(title, text, "Keep draft", "", other = "Throw away", loses = true,
             owner = owner,
             otherwise = { reader.leaveForm { reader.foreground()?.launch {
                 if (!current()) return@launch
+                val before = editor.value
                 val done = editor.discarded { if (current()) reader.say("This phone is slow to answer. We’ll say when it is gone.") }
-                tidy()
                 if (reader.account != owner) return@launch
-                if (!done) reader.say("Couldn’t throw it away, so it is still in your drafts.")
-                else if (current()) leave()
+                if (!done) return@launch reader.say("Couldn’t throw it away, so it is still in your drafts.")
+                if (current()) leave()
+                val who = owner.ifEmpty { GUEST_AUTHOR }
+                reader.thrownAway(who, target, reader.draftList(context, who), before)
             } } }) { reader.foreground()?.launch {
                 val done = editor.confirmed()
                 if (!current()) return@launch
                 if (!done) reader.say("This phone hasn’t stored the draft. Copy it before you leave.")
-                else reader.leaveForm { leave(); reader.say("Draft kept", "View") { reader.open("@drafts") } }
+                else reader.leaveForm { editor.agree(); leave(); reader.say("Draft kept", "View") { reader.open("@drafts") } }
             } }
     }
     DisposableEffect(Unit) { onDispose { reader.unsaved = null } }

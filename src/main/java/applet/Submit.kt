@@ -45,11 +45,11 @@ internal fun ColumnScope.SubmitPage(reader: Reader, end: Dp) {
             else -> WritingBones(true)
         }
     }
-    Writing(reader, owner, "post") { editor, tidy -> PostForm(reader, editor, guest, owner, end, tidy) }
+    Writing(reader, owner, "post") { editor -> PostForm(reader, editor, guest, owner, end) }
 }
 
 @Composable
-private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, owner: String, end: Dp, tidy: () -> Unit) {
+private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, owner: String, end: Dp) {
     val posting = reader.posting
     val title = editor.shown.text("title")
     val url = editor.shown.text("url")
@@ -62,10 +62,10 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
     val offered = title.isNotEmpty() && remember { editor.shared } == title
     val context = LocalContext.current
     fun send(anyway: Boolean = false) {
-        if (guest) reader.needs = "submit" else posting.submit(editor, anyway, context::copyPrivately, tidy)
+        if (guest) reader.needs = "submit" else posting.submit(editor, anyway, context::copyPrivately)
     }
-    LaunchedEffect(editor, posting.stage, editor.sent != null) { if (!guest) posting.resume(editor, context::copyPrivately, tidy) }
-    KeepDraft(reader, editor, open && listOf(title, url, text).any { it.isNotBlank() } && !posting.busy, "Keep this for later?", "It goes in You › Drafts.", tidy)
+    LaunchedEffect(editor, posting.stage, editor.sent != null) { if (!guest) posting.resume(editor, context::copyPrivately) }
+    KeepDraft(reader, editor, "post", open && listOf(title, url, text).any { it.isNotBlank() } && !posting.busy, "Keep this for later?", "It goes in You › Drafts.")
     Bar("Submit", back = { reader.back() }, close = true) {
         Action(when (posting.stage) {
             Posting.Stage.CHECKING, Posting.Stage.LOOKING -> "Checking…"
@@ -158,7 +158,7 @@ internal fun SharedSheet(reader: Reader) = Sheet(reader.sharedPost, { reader.sha
     Column(Modifier.padding(horizontal = Gutter, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
         Action("Submit this link", Modifier.fillMaxWidth(), Tone.MAIN, enabled = owner.isNotEmpty()) {
             reader.sharedPost = null
-            reader.beginPost(shared, owner, DraftIndex(context, reader.actions.draftKey(owner, "index")))
+            reader.beginPost(shared, owner, reader.draftList(context, owner))
         }
         Action("See if it’s been posted", Modifier.fillMaxWidth()) { reader.sharedPost = null; reader.findStories(shared.url) }
         Action("Just save it", Modifier.fillMaxWidth(), Tone.PLAIN) { reader.sharedPost = null; reader.posting.saveShared(shared.url) }
@@ -173,7 +173,7 @@ private fun Reader.beginPost(shared: SharedPost, owner: String, index: DraftInde
 private suspend fun Reader.fillPost(shared: SharedPost, owner: String, index: DraftIndex) {
     // A guest has a draft of their own, and so has everyone who signs in.
     fun here() = (if (signedOut && account.isEmpty()) GUEST_AUTHOR else account) == owner
-    val editor = draft(actions.draftKey(owner, "post"))
+    val editor = draft(owner, "post", index)
     editor.load()
     val old = editor.value
     val then = editor.edits
@@ -186,7 +186,6 @@ private suspend fun Reader.fillPost(shared: SharedPost, owner: String, index: Dr
             if (titled) put("title", shared.title)
         })
         if (titled) editor.shared = shared.title
-        index.update("post", true)
         if (path != "@post") open("@post")
     }
     val written = listOf("title", "url", "text").filter { old.text(it).isNotBlank() }
