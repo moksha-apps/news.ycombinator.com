@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.Collections
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.Dispatchers
@@ -40,12 +41,15 @@ internal class DraftIndex(private val context: Context, private val namespace: S
 
     fun entries(): Set<String> = (store.names(namespace) + spare.names(namespace)).filter { it.matches(target) }.toSet()
 
+    /** The list, or what the second copy says when it has one, did not reach the phone's storage. */
+    private val behind get() = late.isNotEmpty() || spare.contains(namespace) && spare.names(namespace) != store.names(namespace)
+
     /** Finds the names that are missing. Nothing is written when both copies are whole and agree. */
     suspend fun mend(): Mended {
         val whole = withContext(Dispatchers.IO) { !damaged(store, FILE) && !damaged(spare, SPARE) }
         val found = found()
         val known = found.isEmpty() || store.flag(checked) && found == store.names(FOUND)
-        return if (whole && known && store.names(namespace).containsAll(spare.names(namespace))) Mended.YES else write { it }.first
+        return if (whole && known && !behind) Mended.YES else write { it }.first
     }
 
     /** Whether the phone has stored now that [name] is on the list, or no longer is. */
@@ -66,7 +70,7 @@ internal class DraftIndex(private val context: Context, private val namespace: S
             if (first.state != Mended.YES) {
                 // The damaged list stays as it is. The other copy can still name what is written now.
                 val names = spare.names(namespace)
-                return@withContext mended to (!tornSpare && (change(names) == names || spare.edit().putStringSet(namespace, change(names)).commit()))
+                return@withContext mended to (!tornSpare && (change(names) == names && SPARE !in late || spare.edit().putStringSet(namespace, change(names)).kept(SPARE)))
             }
             val own = store.names(namespace)
             val found = found() + first.names + second.names
@@ -75,7 +79,7 @@ internal class DraftIndex(private val context: Context, private val namespace: S
                 .filter { it !in own && it.matches(target) }
             val next = change(own + if (again.isEmpty()) again else withContext(caller) { again.filter { holds(it) } })
             var stored = true
-            if (torn || fresh || next != own || found.isNotEmpty() && !store.flag(checked)) {
+            if (torn || fresh || next != own || FILE in late || found.isNotEmpty() && !store.flag(checked)) {
                 val edit = store.edit()
                 // Whose names these are was lost with the file. Everyone else who writes here looks them up too.
                 if (fresh) {
@@ -83,9 +87,10 @@ internal class DraftIndex(private val context: Context, private val namespace: S
                     edit.putStringSet(FOUND, found)
                 }
                 if (found.isNotEmpty()) edit.putBoolean(checked, true)
-                stored = edit.putStringSet(namespace, next).commit()
+                stored = edit.putStringSet(namespace, next).kept(FILE)
             }
             // A damaged second copy that could not be set aside may know a name that nothing else does.
+            // The list is whole without the second one. When that isn't stored, the next write or [mend] stores it.
             if (stored && second.state == Mended.YES) copy()
             (if (stored) mended else Mended.NO) to stored
         } }
@@ -100,8 +105,11 @@ internal class DraftIndex(private val context: Context, private val namespace: S
     private fun copy() {
         val edit = spare.edit().putStringSet(namespace, store.names(namespace))
         for ((key, value) in store.all) if (key != namespace && value is Set<*>) edit.putStringSet(key, store.names(key) + spare.names(key))
-        edit.commit()
+        edit.kept(SPARE)
     }
+
+    /** Stores this, and remembers when it failed. The platform goes on showing what it could not store. */
+    private fun SharedPreferences.Editor.kept(name: String) = commit().also { if (it) late -= name else late += name }
 
     private fun file(name: String) = File(context.dataDir, "shared_prefs/$name.xml")
 
@@ -132,16 +140,17 @@ internal class DraftIndex(private val context: Context, private val namespace: S
     /** Keeps the damaged file [name] under another name, and says every draft that can be read in it. */
     private fun aside(name: String): Kept = try {
         val file = file(name)
-        val others = context.filesDir.listFiles { it: File -> it.name.startsWith("$FILE-damaged-") }.orEmpty()
+        val others = context.filesDir.listFiles { it: File -> it.name.startsWith("$FILE-damaged-") }
         if (!file.exists()) Kept()
         else if (file.length() > ROOM) Kept(Mended.FULL)
         else {
             val damaged = file.readBytes()
             val kept = File(context.filesDir, "$FILE-damaged-" + MessageDigest.getInstance("SHA-256").digest(damaged).take(6).joinToString("") { "%02x".format(it) })
             val there = kept.length() == damaged.size.toLong() && kept.readBytes().contentEquals(damaged)
-            // What an interrupted copy left is of a file that is still in its place.
-            others.filter { it.name.endsWith(".new") }.forEach { it.delete() }
-            if (!there && others.filter { !it.name.endsWith(".new") }.sumOf { it.length() } + damaged.size > ROOM) Kept(Mended.FULL)
+            // What an interrupted copy left is of a file that is still in its place. It takes room until it is gone.
+            val taken = others?.filterNot { it.name.endsWith(".new") && it.delete() }?.sumOf { it.length() }
+            if (!there && taken == null) Kept(Mended.NO)
+            else if (!there && taken!! + damaged.size > ROOM) Kept(Mended.FULL)
             else {
                 if (!there) {
                     val copy = File(context.filesDir, kept.name + ".new")
@@ -161,6 +170,8 @@ internal class DraftIndex(private val context: Context, private val namespace: S
         /** How many bytes of damaged files are kept at most, all together. A thousand drafts take a twentieth of it. */
         private const val ROOM = 1L shl 20
         private val one = Mutex()
+        /** The files whose last write failed. */
+        private val late: MutableSet<String> = Collections.synchronizedSet(HashSet())
         /** Goes up with every change to a list, for the pages that show one. */
         var changes by mutableIntStateOf(0)
             private set
