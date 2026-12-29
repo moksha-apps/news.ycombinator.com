@@ -85,7 +85,7 @@ internal fun SearchTop(reader: Reader) {
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             AnimatedVisibility(!home, enter = expandHorizontally(Motion.quick()) + fadeIn(Motion.quick()),
                 exit = shrinkHorizontally(Motion.quick()) + fadeOut(Motion.quickOut())) {
-                Row { Spacer(Modifier.width(4.dp)); IconAction("Back") { reader.back() } }
+                Leaving(!home) { Row { Spacer(Modifier.width(4.dp)); IconAction("Back") { reader.back() } } }
             }
             // There is nothing to do with a search before the first answer.
             val more = !home && !reader.typing && (reader.results != null || reader.failure.isNotEmpty())
@@ -94,7 +94,7 @@ internal fun SearchTop(reader: Reader) {
                 .caret(field).onFocusChanged { if (it.isFocused) reader.typing = true }, "Search",
                 submit = { reader.submit(reader.search.copy(query = words), history) }, clear = { reader.clearSearch() }) { words = fitting(words, it, 200) }
             AnimatedVisibility(more, enter = expandHorizontally(Motion.quick()) + fadeIn(Motion.quick()),
-                exit = shrinkHorizontally(Motion.quick()) + fadeOut(Motion.quickOut())) { IconAction("More", "This search") { sheet = "This search" } }
+                exit = shrinkHorizontally(Motion.quick()) + fadeOut(Motion.quickOut())) { Leaving(more) { IconAction("More", "This search") { sheet = "This search" } } }
         }
         if (!home) Divider()
         Reveal(!home && !reader.typing) {

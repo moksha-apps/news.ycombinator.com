@@ -379,7 +379,7 @@ fun Wrong(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun Reveal(shown: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) =
     AnimatedVisibility(shown, modifier, expandVertically(Motion.quick()) + fadeIn(Motion.quick()),
-        shrinkVertically(Motion.quick()) + fadeOut(Motion.quickOut())) { content() }
+        shrinkVertically(Motion.quick()) + fadeOut(Motion.quickOut())) { Leaving(shown, content) }
 
 // ---- Groups and rows ------------------------------------------------------
 

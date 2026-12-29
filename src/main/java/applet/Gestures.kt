@@ -13,14 +13,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
@@ -149,6 +152,40 @@ fun Pull(refreshing: Boolean, modifier: Modifier = Modifier, reload: () -> Unit,
 /** True for rows that only show where newer ones will be. It is asked when a finger lands, so a change draws nothing again. */
 val LocalInert = staticCompositionLocalOf { { false } }
 
+/**
+ * What is on its way in or out, or only stands beside the page. While it is [inert] it takes no focus, no key and no
+ * new touch, and one that began before does nothing when it lifts. A drag still moves the page around it, and a touch
+ * that became one ([moving]) keeps its end. A screen reader is told apart, where the page is drawn.
+ */
+@Composable
+internal fun Modifier.still(moving: () -> Boolean = { false }, inert: () -> Boolean): Modifier {
+    val asked by rememberUpdatedState(inert)
+    val dragged by rememberUpdatedState(moving)
+    val focus = LocalFocusManager.current
+    val holds = remember { booleanArrayOf(false) }
+    LaunchedEffect(Unit) { snapshotFlow { asked() }.collect { if (it && holds[0]) focus.clearFocus() } }
+    return onFocusChanged { holds[0] = it.hasFocus }.focusProperties { onEnter = { if (asked()) cancelFocusChange() } }.focusGroup()
+        .onPreviewKeyEvent { asked() }.pointerInput(Unit) {
+            awaitPointerEventScope {
+                val begun = HashSet<PointerId>()
+                while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach {
+                    if (it.changedToDown()) { if (asked()) it.consume() else begun.add(it.id) }
+                    else if (!it.pressed && begun.remove(it.id) && asked() && !dragged()) it.consume()
+                }
+            }
+        }
+}
+
+/** What is inside while [shown] says so. On its way out it is only a picture, for a finger, a key and a screen reader. */
+@Composable
+internal fun Leaving(shown: Boolean, content: @Composable () -> Unit) {
+    val on by rememberUpdatedState(shown)
+    Box(Modifier.still { !on }.then(if (shown) Modifier else Modifier.clearAndSetSemantics { }), propagateMinConstraints = true) {
+        val inert = remember { { !on } }
+        CompositionLocalProvider(LocalInert provides inert, content = content)
+    }
+}
+
 /** One long press for a whole row, wherever the finger lands. A control inside the row does not also act when it lifts. */
 @Composable
 fun Modifier.held(label: String, action: () -> Unit): Modifier {
@@ -165,7 +202,8 @@ fun Modifier.held(label: String, action: () -> Unit): Modifier {
                 } while (event.changes.size == 1 && event.changes[0].let {
                     it.pressed && !(it.previousPressed && it.isConsumed) && (it.position - down.position).getDistance() < viewConfiguration.touchSlop })
             }
-            if (ended == null) {
+            // The page may have moved on during the press.
+            if (ended == null && !inert()) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 act()
                 do {
@@ -199,11 +237,13 @@ fun Swipeable(modifier: Modifier = Modifier, right: Swipe? = null, left: Swipe? 
         val pace = VelocityTracker()
         fun settle(act: Boolean) {
             val side = if (distance > 0) toRight else toLeft
-            if (act && kotlin.math.abs(distance) >= threshold) side?.action?.invoke()
+            if (act && !inert() && kotlin.math.abs(distance) >= threshold) side?.action?.invoke()
             distance = 0f
             scope.launch { place.animateTo(0f, Motion.settle(), pace.calculateVelocity().x) }
         }
         fun drag(change: PointerInputChange, delta: Float) {
+            // The row lost its place in front. It goes back and does nothing.
+            if (inert()) { distance = 0f; return }
             change.consume()
             pace.addPosition(change.uptimeMillis, change.position)
             val before = kotlin.math.abs(distance)

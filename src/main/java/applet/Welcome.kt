@@ -21,7 +21,7 @@ internal fun FirstOpen(reader: Reader) {
     // Someone who is signed in already has nothing to choose.
     LaunchedEffect(reader.account) { if (reader.account.isNotEmpty()) reader.welcomed() }
     AnimatedVisibility(reader.welcoming, enter = EnterTransition.None,
-        exit = fadeOut(Motion.pageOut()) + slideOutVertically(Motion.pageOut()) { -it / 12 }) { Welcome(reader) }
+        exit = fadeOut(Motion.pageOut()) + slideOutVertically(Motion.pageOut()) { -it / 12 }) { Leaving(reader.welcoming) { Welcome(reader) } }
 }
 
 @Composable

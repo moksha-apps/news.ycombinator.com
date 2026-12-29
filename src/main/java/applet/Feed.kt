@@ -17,9 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.changedToDown
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -63,7 +60,7 @@ internal fun Feed(reader: Reader, modifier: Modifier) {
         val near by remember(index) { derivedStateOf { abs(pager.currentPage + pager.currentPageOffsetFraction - index) < 1f } }
         val ready = near || prepared(reader, pager, index, near)
         if (path == reader.path && reader.siteNotice != null) Interruption(reader)
-        else if (ready) Beside({ path != reader.path }) { Listing(reader, 0.dp, path, near) { pager.isScrollInProgress } }
+        else if (ready) Beside({ path != reader.path }, { pager.isScrollInProgress }) { Listing(reader, 0.dp, path, near) { pager.isScrollInProgress } }
         else Spacer(Modifier.fillMaxSize())
     }
 }
@@ -89,20 +86,13 @@ private class Drawn(var rows: List<JSONObject>? = null, var owner: String = "")
 
 /**
  * A list that a swipe brings into view only shows what is there. Until it is the one in front it takes no taps and has
- * nothing for a screen reader. A drag still turns the page.
+ * nothing for the keyboard or a screen reader. A drag still turns the page.
  */
 @Composable
-private fun Beside(beside: () -> Boolean, content: @Composable () -> Unit) {
+private fun Beside(beside: () -> Boolean, moving: () -> Boolean, content: @Composable () -> Unit) {
     val asked by rememberUpdatedState(beside)
     val inert = remember { { asked() } }
-    Box(Modifier.pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                if (inert()) event.changes.forEach { if (it.changedToDown()) it.consume() }
-            }
-        }
-    }.then(if (beside()) Modifier.clearAndSetSemantics { } else Modifier)) {
+    Box(Modifier.still(moving, inert).then(if (beside()) Modifier.clearAndSetSemantics { } else Modifier)) {
         CompositionLocalProvider(LocalInert provides inert, content = content)
     }
 }
@@ -178,13 +168,15 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: 
         }
         Box(Modifier.weight(1f).fillMaxWidth().background(page)) {
             Pull(front && reader.refreshing, Modifier.fillMaxSize(), { reader.refresh() }) {
-                LazyColumn(Modifier.fillMaxSize(), if (waiting) rememberLazyListState() else scroll,
+                LazyColumn(Modifier.fillMaxSize().still(inert = faint), if (waiting) rememberLazyListState() else scroll,
                     PaddingValues(bottom = end + if (front && reader.route == "/item") 72.dp else 0.dp), userScrollEnabled = front) {
                     if (!front || reader.onMainList) item(key = "top") {
                         Column {
                             ListTop(path, reader)
                             Notice(reader.signedOut, if (reader.lapsed) "Hacker News signed you out." else "Reading without an account.",
                                 if (reader.lapsed) "Lock" else "Me") {
+        // Rows that are still fading in are not there to be tapped.
+        val faint = remember(arrived) { { arrived.value < .5f } }
                                 Action("Sign in", tone = Tone.PLAIN) { reader.signIn() }
                             }
                         }
@@ -236,9 +228,7 @@ private fun Centred(alone: Boolean, content: @Composable () -> Unit) {
 /** Results of the search before this one. They show where the new ones will be, nothing more. */
 @Composable
 private fun Past(content: @Composable () -> Unit) =
-    Box(Modifier.graphicsLayer { alpha = .45f }.clearAndSetSemantics { }.pointerInput(Unit) {
-        awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
-    }) { CompositionLocalProvider(LocalInert provides { true }, content = content) }
+    Box(Modifier.graphicsLayer { alpha = .45f }.clearAndSetSemantics { }.still { true }) { CompositionLocalProvider(LocalInert provides { true }, content = content) }
 
 /** The next page on its way, or the end of the list. */
 @Composable
@@ -267,9 +257,11 @@ private fun NextComment(reader: Reader, modifier: Modifier) {
     }
     AnimatedVisibility(useful, modifier, enter = fadeIn(Motion.quick()) + scaleIn(Motion.quick(), .8f),
         exit = fadeOut(Motion.quickOut()) + scaleOut(Motion.quickOut(), .8f)) {
-        Box(Modifier.size(48.dp).clip(Corner).background(accent).clickable(role = Role.Button) { reader.nextRoot() }
-            .semantics { contentDescription = "Next top comment" }, contentAlignment = Alignment.Center) {
-            Symbol("Down", onAccent, 24)
+        Leaving(useful) {
+            Box(Modifier.size(48.dp).clip(Corner).background(accent).clickable(role = Role.Button) { reader.nextRoot() }
+                .semantics { contentDescription = "Next top comment" }, contentAlignment = Alignment.Center) {
+                Symbol("Down", onAccent, 24)
+            }
         }
     }
 }

@@ -65,11 +65,11 @@ fun <T : Any> Passing(value: T?, text: String, close: () -> Unit, offer: String,
 
 /**
  * The window under a sheet or a question. It keeps the last value on screen until [open] has run back to zero, unless
- * the account is no longer verified. Then it is gone at once.
+ * the account is no longer verified. Then it is gone at once. It takes no answer before [from] of it is there to see.
  */
 @Composable
 private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>, enter: AnimationSpec<Float>, close: () -> Unit,
-                           speed: () -> Float = { 0f }, content: @Composable BoxScope.(T) -> Unit) {
+                           speed: () -> Float = { 0f }, from: Float = 0f, content: @Composable BoxScope.(T) -> Unit) {
     var last by remember(LocalProof.current) { mutableStateOf(value) }
     LaunchedEffect(value) {
         if (value != null) {
@@ -91,10 +91,11 @@ private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>
             window?.setWindowAnimations(0)
         }
         val leaving by rememberUpdatedState(value == null)
+        val early by remember { derivedStateOf { open.value < from } }
         // While it closes, a second tap, a key or a screen reader must not repeat the choice.
-        Box(Modifier.fillMaxSize().onPreviewKeyEvent { leaving }.pointerInput(value == null) {
-            if (value == null) awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
-        }.then(if (value == null) Modifier.clearAndSetSemantics { } else Modifier)) {
+        Box(Modifier.fillMaxSize().onPreviewKeyEvent { leaving || early }.pointerInput(Unit) {
+            awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { if (leaving || early) it.consume() } }
+        }.then(if (value == null || early) Modifier.clearAndSetSemantics { } else Modifier)) {
             Spacer(Modifier.fillMaxSize().drawBehind { drawRect(scrim, alpha = open.value.coerceIn(0f, 1f)) }
                 .pointerInput(Unit) { detectTapGestures { dismiss() } }.clearAndSetSemantics { })
             content(shown)
@@ -222,7 +223,7 @@ class Question(val title: String, val text: String, val yes: String, val no: Str
 @Composable
 fun Asking(value: Question?, close: () -> Unit) {
     val open = remember { Animatable(0f) }
-    Over(value, open, Motion.quick(), close) { question ->
+    Over(value, open, Motion.quick(), close, from = .5f) { question ->
         Column(Modifier.align(Alignment.Center).systemBarsPadding().padding(24.dp).widthIn(max = 420.dp).fillMaxWidth()
             .graphicsLayer {
                 alpha = open.value

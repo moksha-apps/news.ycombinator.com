@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.PathInterpolator
@@ -59,6 +60,8 @@ internal class Stage(context: Context) : FrameLayout(context) {
         live.translationX = start
         val animator = ValueAnimator.ofFloat(0f, 1f)
         running = animator
+        // Under the picture of the last page, a screen reader would act on a page nobody has seen yet.
+        live.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         animator.interpolator = null
         animator.duration = when (move) {
             PageMove.FORWARD -> Motion.PAGE
@@ -140,6 +143,7 @@ internal class Stage(context: Context) : FrameLayout(context) {
 
     private fun rest() {
         running = null
+        live.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
         live.translationX = 0f
         leaving.visibility = GONE
         leaving.background = null
@@ -156,6 +160,12 @@ internal class Stage(context: Context) : FrameLayout(context) {
         return small
     }
 
+    /** Letters still reach a field that opened with the page. No other key acts on what is not there to see yet. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (running == null || event.keyCode == KeyEvent.KEYCODE_BACK || event.isSystem) return super.dispatchKeyEvent(event)
+        val written = event.isPrintingKey || event.keyCode == KeyEvent.KEYCODE_SPACE || event.keyCode == KeyEvent.KEYCODE_DEL
+        return !(written && findFocus()?.onCheckIsTextEditor() == true) || super.dispatchKeyEvent(event)
+    }
     override fun onInterceptTouchEvent(event: MotionEvent) = running != null || super.onInterceptTouchEvent(event)
     override fun onTouchEvent(event: MotionEvent) = running != null || super.onTouchEvent(event)
 }

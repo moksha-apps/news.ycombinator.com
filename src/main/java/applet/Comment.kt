@@ -61,7 +61,8 @@ fun Comment(row: JSONObject, reader: Reader, head: Boolean = false) {
         }
         AnimatedVisibility(!closed, enter = expandVertically(Motion.quick()) + fadeIn(Motion.quick()),
             exit = shrinkVertically(Motion.quick()) + fadeOut(Motion.quickOut())) {
-            Column(Modifier.fillMaxWidth().padding(start = inset, end = 14.dp)) {
+            // While it folds away it is only a picture.
+            Column((if (closed) Modifier.still { true }.clearAndSetSemantics { } else Modifier).fillMaxWidth().padding(start = inset, end = 14.dp)) {
                 val faded = row.optBoolean("faded") || row.text("killed").isNotEmpty() || reader.actions.has(CommentMark.DOWNVOTE, row)
                 val words by animateColorAsState(if (faded) muted else ink, Motion.quick(), label = "words")
                 // Why the person gets to see it is said only when their own settings say so.
