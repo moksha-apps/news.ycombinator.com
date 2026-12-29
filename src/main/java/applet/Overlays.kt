@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
@@ -81,7 +82,8 @@ private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>
         } else open.snapTo(0f)
     }
     val shown = value ?: last ?: return
-    val dismiss by rememberUpdatedState(close)
+    // A sheet on its way out is closed already. Whatever closes it a second time could close what comes next.
+    val dismiss by rememberUpdatedState(if (value == null) ({}) else close)
     Dialog({ dismiss() }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect {
@@ -113,6 +115,10 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
         var height by remember { mutableIntStateOf(0) }
         val drag = remember {
             object : NestedScrollConnection {
+                /** A finger is on the sheet. */
+                var touched = false
+                /** The last touch was taken away and not lifted. */
+                var taken = false
                 fun move(delta: Float) {
                     if (height > 0 && current != null) scope.launch { open.snapTo((open.value - delta / height).coerceIn(0f, 1f)) }
                 }
@@ -142,7 +148,7 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
                 }
                 override suspend fun onPreFling(available: Velocity): Velocity {
                     if (open.value >= 1f) return Velocity.Zero
-                    drop(available.y)
+                    if (touched || taken) cancel() else drop(available.y)
                     return available
                 }
             }
@@ -154,6 +160,25 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
             // A lighter top edge keeps the sheet visible on a dark page.
             .clip(shape).background(edge).padding(top = 1.dp).clip(shape).background(card)
             .pointerInput(Unit) { detectTapGestures { } }
+            .pointerInput(Unit) {
+                // A list inside the sheet reports a fling of zero both when the finger lifts and when it loses the touch.
+                awaitEachGesture {
+                    awaitFirstDown(false, PointerEventPass.Initial)
+                    drag.touched = true
+                    drag.taken = false
+                    var lifted = false
+                    try {
+                        do {
+                            // A touch that the system ends arrives here as used up already.
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            lifted = event.changes.all { it.changedToUp() }
+                        } while (event.changes.any { it.pressed })
+                    } finally {
+                        drag.touched = false
+                        if (!lifted) { drag.taken = true; drag.cancel() }
+                    }
+                }
+            }
             .pointerInput(Unit) {
                 val pace = VelocityTracker()
                 var distance = 0f
