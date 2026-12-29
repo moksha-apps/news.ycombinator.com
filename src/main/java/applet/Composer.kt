@@ -310,7 +310,7 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
 @Composable
 private fun Quoted(comment: JSONObject, open: () -> Unit) =
     Column(Modifier.padding(start = Gutter, end = Gutter, top = 12.dp).fillMaxWidth().clip(Corner).background(palettes.current.tint)
-        .border(1.dp, edge, Corner).clickable(role = Role.Button, onClickLabel = "Read all of it", onClick = open)
+        .border(1.dp, edge, Corner).opener().clickable(role = Role.Button, onClickLabel = "Read all of it", onClick = open)
         .padding(horizontal = 14.dp, vertical = 12.dp), Arrangement.spacedBy(3.dp)) {
         Label(comment.text("author"), 13.5f, weight = FontWeight.Bold, lines = 1)
         Label(comment.commentText().trim(), 14.5f, lines = 3, height = 1.5f)

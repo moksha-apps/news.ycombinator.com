@@ -24,6 +24,8 @@ import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -73,7 +75,8 @@ fun <T : Any> Passing(value: T?, text: String, close: () -> Unit, offer: String,
 /**
  * The window under a sheet or a question. It keeps the last value on screen until [open] has run back to zero, unless
  * the account is no longer verified. Then it is gone at once. What it holds takes no answer before it is [ready]. The
- * shade and Back close it at any time. [content] puts the modifier it is given on whatever can be pressed.
+ * shade and Back close it at any time. Only the second half of a double tap on what opened it does nothing. [content]
+ * puts the modifier it is given on whatever can be pressed.
  */
 @Composable
 private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>, enter: AnimationSpec<Float>, close: () -> Unit,
@@ -89,6 +92,8 @@ private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>
             last = null
         } else open.snapTo(0f)
     }
+    val tap = remember { arrayOfNulls<Tap>(1) }
+    DisposableEffect(value) { tap[0] = if (value == null) null else openingTap(); onDispose { } }
     val shown = value ?: last ?: return
     // A sheet on its way out is closed already. Whatever closes it a second time could close what comes next.
     val dismiss by rememberUpdatedState(if (value == null) ({}) else close)
@@ -100,9 +105,24 @@ private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>
         }
         val leaving by rememberUpdatedState(value == null)
         val early by remember { derivedStateOf { !ready() } }
+        val here = remember { arrayOfNulls<LayoutCoordinates>(1) }
         // While it closes, a second tap, a key or a screen reader must not repeat the choice.
-        Box(Modifier.fillMaxSize().onPreviewKeyEvent { (leaving || early) && it.key != Key.Back && it.key != Key.Escape }.pointerInput(Unit) {
-            awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { if (leaving) it.consume() } }
+        Box(Modifier.fillMaxSize().onPreviewKeyEvent { (leaving || early) && it.key != Key.Back && it.key != Key.Escape }.onPlaced { here[0] = it }.pointerInput(Unit) {
+            awaitPointerEventScope {
+                var second = false
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.all { it.changedToDownIgnoreConsumed() }) {
+                        // Only the first touch can be it, wherever it lands.
+                        val opened = tap[0]
+                        tap[0] = null
+                        second = opened != null && event.changes.all { change ->
+                            here[0]?.takeIf { it.isAttached }?.let { opened.again(it.localToScreen(change.position), change.uptimeMillis, viewConfiguration.doubleTapTimeoutMillis) } == true
+                        }
+                    }
+                    if (leaving || second) event.changes.forEach { it.consume() }
+                }
+            }
         }.then(if (value == null) Modifier.clearAndSetSemantics { } else Modifier)) {
             Spacer(Modifier.fillMaxSize().drawBehind { drawRect(scrim, alpha = open.value.coerceIn(0f, 1f)) }
                 .pointerInput(Unit) { detectTapGestures { dismiss() } }.clearAndSetSemantics { })

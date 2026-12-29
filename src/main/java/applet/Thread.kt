@@ -243,7 +243,7 @@ private fun Choice(option: JSONObject, on: Boolean, enabled: Boolean, label: Str
     val rim = shade(if (on) up else edge, sure)
     val fill = if (palettes.current.dark) card else androidx.compose.ui.graphics.Color.White
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corner).background(fill).border(1.dp, rim, Corner)
-        .clickable(enabled, role = Role.Button, onClickLabel = label, onClick = choose)
+        .opener().clickable(enabled, role = Role.Button, onClickLabel = label, onClick = choose)
         .semantics { if (sure) selected = on }.padding(horizontal = 14.dp, vertical = 8.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Symbol("Vote", tint, 18)

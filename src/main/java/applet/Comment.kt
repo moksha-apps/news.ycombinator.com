@@ -146,7 +146,7 @@ private fun Answers(row: JSONObject, reader: Reader) {
 private fun Small(text: String, symbol: String, on: Boolean = false, enabled: Boolean = true, description: String = text, sure: Boolean = true, action: () -> Unit) {
     val tint = shade(if (on) up else muted, sure)
     val lift = animateFloatAsState(if (on) 1f else 0f, if (sure) Motion.pop() else snap(), label = "lift")
-    Row(Modifier.heightIn(min = 44.dp).clip(Corner).clickable(enabled, role = Role.Button, onClick = action)
+    Row(Modifier.heightIn(min = 44.dp).clip(Corner).opener().clickable(enabled, role = Role.Button, onClick = action)
         .semantics { if (description != text) contentDescription = description }.padding(horizontal = 10.dp),
         Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
         Box(Modifier.graphicsLayer { translationY = -2.dp.toPx() * lift.value }) { Symbol(symbol, tint, 17) }

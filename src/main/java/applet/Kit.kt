@@ -158,7 +158,7 @@ fun Action(text: String, modifier: Modifier = Modifier, tone: Tone = Tone.SOFT, 
     }
     Row(modifier.defaultMinSize(minWidth = 48.dp, minHeight = if (small) 44.dp else 46.dp).clip(Corner).background(fill)
         .border(1.dp, border, Corner)
-        .clickable(enabled = enabled, role = Role.Button, onClick = action)
+        .opener().clickable(enabled = enabled, role = Role.Button, onClick = action)
         .semantics { if (description != text) contentDescription = description }
         .padding(horizontal = if (tone == Tone.PLAIN) 10.dp else if (small || LocalDensity.current.fontScale > 1.5f) 14.dp else 20.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -171,7 +171,7 @@ fun Action(text: String, modifier: Modifier = Modifier, tone: Tone = Tone.SOFT, 
 @Composable
 fun IconAction(symbol: String, description: String = symbol, color: Color = ink, filled: Boolean = false,
                enabled: Boolean = true, action: () -> Unit) {
-    Box(Modifier.size(44.dp).clickable(null, RoundPress, enabled, role = Role.Button, onClick = action)
+    Box(Modifier.size(44.dp).opener().clickable(null, RoundPress, enabled, role = Role.Button, onClick = action)
         .semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
         Symbol(symbol, if (enabled) color else color.copy(alpha = .4f), 22, filled)
     }
@@ -202,7 +202,7 @@ fun Mark(symbol: String, text: String, description: String, modifier: Modifier =
         lift = size
     }
     Row(modifier.heightIn(min = 44.dp)
-        .clickable(null, RoundPress, enabled, role = Role.Button, onClick = action)
+        .opener().clickable(null, RoundPress, enabled, role = Role.Button, onClick = action)
         .semantics(mergeDescendants = true) { contentDescription = description; if (on) selected = true },
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         val faint = if (enabled) color else color.copy(alpha = .45f)
@@ -221,7 +221,7 @@ fun Chip(text: String, chosen: Boolean = false, menu: Boolean = false, role: Rol
     val tint by animateColorAsState(if (chosen) onAccent else ink, Motion.quick(), label = "tint")
     // The visible chip is 36 dp. The touch target around it is 44 dp.
     val source = remember { MutableInteractionSource() }
-    Box(Modifier.heightIn(min = 44.dp).selectable(chosen, source, null, role = role, onClick = action)
+    Box(Modifier.heightIn(min = 44.dp).opener().selectable(chosen, source, null, role = role, onClick = action)
         .semantics { if (description != text) contentDescription = description }, contentAlignment = Alignment.Center) {
         Row(Modifier.heightIn(min = 36.dp).clip(Corner).background(fill).border(1.dp, border, Corner)
             .indication(source, LocalIndication.current).padding(start = 13.dp, end = if (menu || remove) 9.dp else 13.dp),
@@ -484,10 +484,10 @@ fun Entry(title: String, detail: String = "", symbol: String? = null, tint: Colo
           lead: (@Composable () -> Unit)? = null, trail: (@Composable () -> Unit)? = null, action: (() -> Unit)? = null) {
     val touch = when {
         action == null -> Modifier
-        on != null -> Modifier.toggleable(on, enabled, Role.Switch) { action() }
-        picked != null -> Modifier.toggleable(picked, enabled, Role.Checkbox) { action() }
-        chosen != null -> Modifier.selectable(chosen, enabled, Role.RadioButton, onClick = action)
-        else -> Modifier.clickable(enabled, role = Role.Button, onClick = action)
+        on != null -> Modifier.opener().toggleable(on, enabled, Role.Switch) { action() }
+        picked != null -> Modifier.opener().toggleable(picked, enabled, Role.Checkbox) { action() }
+        chosen != null -> Modifier.opener().selectable(chosen, enabled, Role.RadioButton, onClick = action)
+        else -> Modifier.opener().clickable(enabled, role = Role.Button, onClick = action)
     }
     val tall = if (trail == null) 12.dp else if (lead != null) 10.dp else 2.dp
     // In a sheet that is still opening the rows get their words one after the other.

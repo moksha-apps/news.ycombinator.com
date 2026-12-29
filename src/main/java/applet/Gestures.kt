@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
@@ -23,6 +24,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -278,6 +282,42 @@ fun Modifier.held(label: String, action: () -> Unit): Modifier {
             }
         }
     }
+}
+
+/** A finger's press of a control: where that control was on the screen, and when the finger went up. */
+internal class Tap(private val bounds: Rect, private val up: Long) {
+    /** Another finger at [place] on the screen at [time] is the second half of a double tap on the same control. */
+    fun again(place: Offset, time: Long, limit: Long) = time - up in 0..limit && bounds.contains(place)
+}
+private var tapped: Tap? = null
+
+/** The press that just opened what asks. Only the first to ask gets it. */
+internal fun openingTap() = tapped.also { tapped = null }
+
+/**
+ * Goes before the click of a control that can open a sheet or a question, so that a double tap on it does not close or
+ * press what the first tap opened. A long press, a key and a screen reader leave nothing here.
+ */
+internal fun Modifier.opener() = this then Opener
+private data object Opener : ModifierNodeElement<OpenerNode>() {
+    override fun create() = OpenerNode()
+    override fun update(node: OpenerNode) {}
+}
+private class OpenerNode : Modifier.Node(), PointerInputModifierNode {
+    private var lifts = false
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+        val change = pointerEvent.changes.singleOrNull()
+        if (pass == PointerEventPass.Initial) lifts = change?.changedToUp() == true
+        // The click inside has used the finger by now, and what it opens is not on screen before the next frame.
+        else if (pass == PointerEventPass.Main && lifts && change?.isConsumed == true && isAttached) {
+            val place = requireLayoutCoordinates()
+            val tap = Tap(Rect(place.localToScreen(Offset.Zero), place.size.toSize()), change.uptimeMillis)
+            tapped = tap
+            // What opens later than that was opened by something else.
+            coroutineScope.launch { try { repeat(3) { withFrameNanos { } } } finally { if (tapped === tap) tapped = null } }
+        }
+    }
+    override fun onCancelPointerInput() { lifts = false }
 }
 
 /** A sideways action on a row. The row follows the finger and the icon behind it lights up when letting go will act. */
