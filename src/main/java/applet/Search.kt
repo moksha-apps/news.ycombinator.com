@@ -131,15 +131,20 @@ internal class SearchHistory private constructor(context: Context, val owner: St
     /** True while these belong to whoever is verified now. A menu or a message may outlive that. */
     fun current(reader: Reader) = owner == reader.searcher
 
+    /** Changes that the phone did not store. */
+    private val owed = linkedMapOf<String, SharedPreferences.Editor.() -> Unit>()
+
     fun setRetention(on: Boolean) {
         enabled = on
         if (!on) clear()
-        put { putBoolean(enabledKey, on) }
+        put(enabledKey) { putBoolean(enabledKey, on) }
     }
 
-    /** Every change goes through here, so one that the phone does not store is told. */
-    private fun put(change: SharedPreferences.Editor.() -> Unit): Boolean {
-        val stored = store.edit().apply(change).commit()
+    /** Every change to [key] goes through here. One that is not stored is told, and goes along with the next until it is. */
+    private fun put(key: String, change: SharedPreferences.Editor.() -> Unit): Boolean {
+        owed[key] = change
+        val stored = store.edit().apply { owed.values.forEach { it() } }.commit()
+        if (stored) owed.clear()
         failed = !stored || held.isNotEmpty()
         return stored
     }
@@ -147,7 +152,7 @@ internal class SearchHistory private constructor(context: Context, val owner: St
     /** Stores what is shown once more. */
     fun retry() {
         for (key in held.toList()) store.getString(key, null)?.let { if (aside(key, it)) held -= key }
-        put { putBoolean(enabledKey, enabled) }
+        put(enabledKey) { putBoolean(enabledKey, enabled) }
         if (enabled) writeRecent()
         writeSaved()
     }
@@ -156,7 +161,7 @@ internal class SearchHistory private constructor(context: Context, val owner: St
         recent = emptyList()
         strays.remove(recentKey)
         held -= recentKey
-        put { remove(recentKey).remove("$recentKey:unread") }
+        put(recentKey) { remove(recentKey).remove("$recentKey:unread") }
         unread = strays.values.any { it.isNotEmpty() } || store.contains("$savedKey:unread")
     }
 
@@ -208,7 +213,7 @@ internal class SearchHistory private constructor(context: Context, val owner: St
                 .put("name", entry.name).put("tell", entry.tell).put("seen", entry.seen).put("fresh", entry.fresh))
         }
         strays[key].orEmpty().forEach { rows.put(it) }
-        return put { putString(key, rows.toString()) }
+        return put(key) { putString(key, rows.toString()) }
     }
 
     /** Moves [text] out of the way, next to any earlier one. If that can’t be stored, it stays where it was. */
