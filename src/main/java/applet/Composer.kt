@@ -177,7 +177,7 @@ internal class Replying(private val reader: Reader) {
             if (!editor.settle(id, true)) return@launch reader.say("Couldn’t save that on this phone, so the question about your reply stays open.")
             tidy()
             if (reader.account != owner || reader.path != here) return@launch
-            if (editor.words) reader.say("What you changed since is still here.") else reader.back()
+            if (editor.words) reader.say(STILL_HERE) else reader.back()
         }
     }
 
@@ -249,7 +249,7 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
                 if (reader.account == owner) {
                     // Nothing says which words were posted then, so what stands here now is never thrown away.
                     editor.resumeEditing()
-                    reader.say("Your words are still here. Discard them if you don’t need them.")
+                    reader.say(STILL_HERE)
                 }
             }
             Action("It wasn’t posted", tone = Tone.PLAIN, small = true) { answers.absent(editor) }
@@ -387,6 +387,18 @@ private fun ColumnScope.Loaded(reader: Reader, owner: String, target: String,
         Action("Try again", tone = Tone.PLAIN, small = true) { editor.save() }
     }
 }
+    val leaving = editor.leaving
+    if (leaving != null && editor.overdue) {
+        Bar(name, back = { reader.back() }, close = true)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Leaving(editor)
+            Group("Your words") {
+                Label(listOf("title", "url", "text").map { leaving.text(it) }.filter(String::isNotBlank).joinToString("\n"),
+                    15f, Modifier.padding(horizontal = Gutter, vertical = 8.dp), height = 1.5f)
+            }
+        }
+        return
+    }
 
 /** The list of drafts follows what the phone has stored, also after the page is closed. */
 internal fun Reader.tidy(editor: Draft, index: DraftIndex, target: String) {
@@ -394,6 +406,14 @@ internal fun Reader.tidy(editor: Draft, index: DraftIndex, target: String) {
         editor.finishWrite()
         if (editor.ready && !editor.pending) index.update(target, editor.stored)
     }
+/** Said while storage has not answered, because until then nobody knows whether the words are gone. */
+@Composable
+internal fun Leaving(editor: Draft) =
+    Note(if (editor.writing) "Throwing it away. This phone hasn’t answered yet." else "This phone didn’t answer, so we can’t tell if it is gone.",
+        symbol = if (editor.writing) "Clock" else "Warning") {
+        if (!editor.writing) Action("Try again", tone = Tone.PLAIN, small = true) { editor.save() }
+    }
+
 }
 
 /** Closing the page with words on it asks what should become of them. They are kept unless the answer is no. */
@@ -402,6 +422,8 @@ internal fun KeepDraft(reader: Reader, editor: Draft, written: Boolean, title: S
     SideEffect {
         val owner = reader.account
         val here = reader.path
+internal const val STILL_HERE = "Your words are still here. Throw them away if you don’t need them."
+
         fun current() = reader.account == owner && reader.path == here
         fun leave() { reader.unsaved = null; reader.back() }
         // The page stays until the phone has stored what was chosen, and a form left open on the site has its say too.
@@ -409,14 +431,14 @@ internal fun KeepDraft(reader: Reader, editor: Draft, written: Boolean, title: S
             owner = owner,
             otherwise = { reader.leaveForm { reader.foreground()?.launch {
                 if (!current()) return@launch
-                val done = editor.discarded()
+                val done = editor.discarded { if (current()) reader.say("This phone is slow to answer. We’ll say when it is gone.") }
                 tidy()
                 if (!current()) return@launch
                 if (done) leave() else reader.say("Couldn’t throw it away. This phone didn’t store the change.")
             } } }) { reader.foreground()?.launch {
                 val done = editor.confirmed()
                 if (!current()) return@launch
-                if (!done) reader.say("Couldn’t keep the draft. Copy it before you leave.")
+                if (!done) reader.say("This phone hasn’t stored the draft. Copy it before you leave.")
                 else reader.leaveForm { leave(); reader.say("Draft kept", "View") { reader.open("@drafts") } }
             } }
     }

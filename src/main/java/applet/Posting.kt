@@ -202,7 +202,7 @@ internal class Posting(private val reader: Reader) {
             attempt = null
             if (came) {
                 next.tidy()
-                reader.say(if (next.editor.words) "What you changed since is still here." else "Cleared from your drafts.")
+                reader.say(if (next.editor.words) STILL_HERE else "Cleared from your drafts.")
             }
             Stage.WRITING
         }

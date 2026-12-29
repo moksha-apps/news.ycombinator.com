@@ -229,43 +229,42 @@ private fun ColumnScope.Drafts(reader: Reader, body: Modifier, end: Dp) {
             LaunchedEffect(draft) { draft.load() }
             val value = draft.value
             // Without words the row stands for an attempt that may have reached the site. Only its page can close it.
-            val shown = if (draft.words) value else draft.sent ?: value
+            val leaving = draft.leaving
+            val shown = leaving ?: if (draft.words) value else draft.sent ?: value
             val words = listOf("title", "text", "url").map { shown.text(it).trim() }.filter { it.isNotEmpty() }
             // An emptied draft can still be on the list until its editor is opened again.
-            LaunchedEffect(draft.ready, draft.kept) { if (draft.ready && !draft.kept) { reader.tidy(draft, index, name); names = names - name } }
+            LaunchedEffect(draft.ready, draft.kept, leaving) { if (draft.ready && !draft.kept && leaving == null) { reader.tidy(draft, index, name); names = names - name } }
             Column(Modifier.animateItem(Motion.quick(), Motion.page(), Motion.quickOut())) {
                 val post = name == "post"
-                val title = if (post) { if (draft.words) "Unfinished post" else "Your last post" } else value.text("to").let { if (it.isEmpty()) "Reply" else "Reply to $it" }
+                val title = if (post) { if (draft.words || leaving != null) "Unfinished post" else "Your last post" } else shown.text("to").ifEmpty { value.text("to") }.let { if (it.isEmpty()) "Reply" else "Reply to $it" }
                 Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Go on writing") { reader.open("@$name") }
                     .padding(start = Gutter, end = 4.dp, top = 12.dp, bottom = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                     Symbol(if (post) "Guide" else "Reply", muted, 20)
                     Column(Modifier.weight(1f)) {
                         Label(title, 15.5f, weight = FontWeight.Medium, lines = 1)
-                        if (draft.failure.isNotEmpty()) Label(draft.failure, 14f, color = danger)
+                        if (leaving != null && draft.overdue) Leaving(draft)
+                        else if (leaving == null && draft.failure.isNotEmpty()) Label(draft.failure, 14f, color = danger)
                         else if (!draft.ready) Bone(.7f, size = 14)
                         else {
                             Label(words.joinToString(" "), 14f, color = muted, lines = 2, height = 1.45f)
                             if (draft.sent != null || draft.unknown) Label("May have been sent. Open it to check.", 13.5f, Modifier.padding(top = 2.dp), color = accent, height = 1.45f)
                         }
                     }
-                    if (draft.words) IconAction("Delete", "Delete this draft", muted, enabled = draft.ready && !draft.conflict) {
+                    if (draft.words && leaving == null) IconAction("Delete", "Delete this draft", muted, enabled = draft.ready && !draft.conflict) {
                         val before = draft.value
-                        fun back() {
-                            index.update(name, true)
-                            names = (names + name).distinct().sortedDescending()
-                        }
                         reader.foreground()?.launch {
-                            val done = draft.discarded()
+                            val done = draft.discarded { if (reader.account == account) reader.say("This phone is slow to answer. We’ll say when it is gone.") }
                             val same = reader.account == account
-                            if (!done) {
-                                back()
-                                return@launch if (same) reader.say("Couldn’t delete it. This phone didn’t store the change.") else Unit
-                            }
+                            if (!done) return@launch if (same) reader.say("Couldn’t delete it, so it is still here.") else Unit
                             reader.tidy(draft, index, name)
                             if (same) reader.say("Draft deleted", "Undo") {
                                 // Words written since then are not swept away.
                                 if (draft.words) reader.say("You have started a new one, so the old one stays deleted.")
-                                else { draft.restore(before); back() }
+                                else {
+                                    draft.restore(before)
+                                    index.update(name, true)
+                                    names = (names + name).distinct().sortedDescending()
+                                }
                             }
                         }
                     }
