@@ -183,7 +183,7 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: 
         })
         if (grows) LaunchedEffect(scroll) {
             snapshotFlow {
-                !(tabbed && reader.covered) && reader.mayExtend && scroll.firstVisibleItemIndex > 0 &&
+                !(tabbed && reader.covered) && reader.mayExtend && !reader.tiring && scroll.firstVisibleItemIndex > 0 &&
                     scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.key.let { last.isNotEmpty() && (it == "end" || it in last) }
             }.collect { if (it) reader.extend() }
         }
@@ -336,14 +336,14 @@ private fun End(reader: Reader, empty: Boolean) {
     if (reader.goesOn) {
         if (reader.failure.isNotEmpty()) return
         if (if (reader.extending) reader.late else reader.repeated) return Again(reader) { reader.again() }
-        // Scrolling brings the next page, but only once something has gone off the top. Until then it is asked for by hand.
+        // Scrolling brings the next page, unless the last ones brought nothing, and only once something has gone off the top. Until then it is asked for by hand.
         val scroll = reader.scroll
         val still by remember(scroll) { derivedStateOf { scroll.firstVisibleItemIndex == 0 } }
-        return if (!reader.extending && (empty || still))
+        return if (!reader.extending && (empty || still || reader.tiring))
             Action("Load more", Modifier.fillMaxWidth().padding(Gutter), enabled = reader.mayExtend) { reader.extend() }
         else Loading(now = true) { StoryBones(0); StoryBones(1) }
     }
-    if (empty) return
+    if (empty || reader.unsaid) return
     val index = main.indexOfFirst { it.path == reader.path }
     if (index < 0 || reader.previewAge != null || reader.refreshing || reader.listPage == 1) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {

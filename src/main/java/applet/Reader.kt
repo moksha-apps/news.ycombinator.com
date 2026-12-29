@@ -34,6 +34,8 @@ private const val UNCLAIMED = "?"
 /** How long a page that was left may stand in for the live one, and a public list read without an account. */
 private const val KEPT = 900_000L
 private const val RECENT = 300_000L
+/** After this many next pages in a row without a new row, the person has to ask for the next one. */
+private const val BARREN = 2
 
 class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwner: String? = null) {
     private fun recordFailure(error: Exception) {
@@ -286,7 +288,29 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     /** The site named a page as the next one that is in the list already. Going there would never end. */
     var repeated by mutableStateOf(false)
         private set
+    /** The page on screen has said itself what comes after it. Until then [more] may be what an earlier reading said. */
+    private var linked = false
+    /** What an earlier reading said was put aside, so it can't be told yet whether this is the end. */
+    internal var unsaid by mutableStateOf(false)
+        private set
+    private fun unlink() {
+        if (linked) return
+        more = ""
+        unsaid = true
+    }
+    /** How many pages in a row brought nothing that was not in the list already. */
+    private var barren by mutableIntStateOf(0)
+    /** The next page is no longer asked for by itself. The person can still ask for it. */
+    internal val tiring get() = barren >= BARREN
+    private fun grow(page: Read) {
+        val fresh = page.without(older.flatMapTo(HashSet()) { it.ids })
+        if (extending) barren = if (fresh.ids.isEmpty()) barren + 1 else 0
+        unlink()
+        place(older + fresh)
+    }
     private fun follow(key: String, link: String?) {
+        linked = true
+        unsaid = false
         val next = nextPage(key, link)
         repeated = next.isNotEmpty() && pageName(next).let { it == pageName(key) || it in passed }
         more = if (repeated || '?' !in next) "" else next
@@ -1525,6 +1549,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         extending = false
         late = false
         repeated = false
+        more = ""
+        unsaid = retain
+        barren = 0
         passed = emptySet()
         arrivals = null
         before = if (retain) rows.orEmpty().mapTo(HashSet()) { it.text("id") } else emptySet()
@@ -1537,7 +1564,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             // Keep the Reader offset, but reload account-dependent vote controls.
             detail = null
             rows = null
-            more = ""
             if (!restoreKept()) restorePublicFeed()
         }
         failure = ""
@@ -1545,6 +1571,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     private fun load(load: Boolean, leftInfo: Boolean = false) {
+        linked = false
         if (load) {
             mended = false
             strayed = false
@@ -1714,6 +1741,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                                 }
                                 observe(if (listsComments) "list_comments" else "list_stories", key, 60) {
                                     if (current()) {
+                                        unlink()
                                         place(listOf(it))
                                         failure = ""
                                     }
@@ -1734,7 +1762,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         else -> "list_stories"
                     }
                     observe(feed, key, 60) { page ->
-                        place(older + page.without(older.flatMapTo(HashSet()) { it.ids }))
+                        grow(page)
                         extending = false
                         late = false
                         failure = ""
