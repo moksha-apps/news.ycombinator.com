@@ -451,9 +451,11 @@ internal fun HiddenSearch(reader: Reader) {
     var late by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(4000); late = true }
     if (!late && !reader.accountUnavailable) Loading { repeat(9) { StoryBones(it) } }
-    else Middle {
-        Empty(Art.ARCH, "Your search is hidden", "It shows again once Hacker News says you are the one signed in.") {
-            Action("Start a new search", tone = Tone.MAIN) { reader.newSearch() }
+    else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Middle {
+            Empty(Art.ARCH, "Your search is hidden", "It shows again once Hacker News says you are the one signed in.") {
+                Action("Start a new search", tone = Tone.MAIN) { reader.newSearch() }
+            }
         }
     }
 }

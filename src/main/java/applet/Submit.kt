@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -85,7 +86,8 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
             Posting.Stage.CHECKING, Posting.Stage.LOOKING -> "Checking…"
             Posting.Stage.SENDING -> "Sending…"
             Posting.Stage.OPENING -> "Opening…"
-            else -> if (there) "Finish on Hacker News" else "Submit"
+            // The full name of the site leaves no room for the title in large text. The line under the form has it.
+            else -> if (!there) "Submit" else if (LocalDensity.current.fontScale > 1.3f) "Finish on site" else "Finish on Hacker News"
         }, Modifier.padding(end = 12.dp), Tone.MAIN, enabled = ready, small = true) { send() }
     }
     // What a post came to has its own words here. Everything else is said the usual way.

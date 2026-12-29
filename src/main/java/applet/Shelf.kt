@@ -135,7 +135,7 @@ internal class Shelf(private val reader: Reader) {
             val now = library.find(form.story.getString("id"))
             form.record = now
             throw LibraryError(if (now == null) "This changed a moment ago. Save it again." else
-                "This story was saved in the meantime" + now.savedNote().let { if (it.isBlank()) "." else ", with the note “${it.brief()}”." } +
+                "This story was saved in the meantime" + now.savedNote().let { if (it.isBlank()) "." else ", with the note “${it.brief().trimEnd('.')}”." } +
                     " Save again to replace its note and categories.")
         }
         show(null)
@@ -178,7 +178,7 @@ internal class Shelf(private val reader: Reader) {
                     ?: throw LibraryError("This story isn’t saved any more, so the note has no place. Copy it if you need it.")
                 form.seen = now
                 if (now.savedNote() != seen.savedNote()) throw LibraryError((if (now.savedNote().isBlank()) "The note was deleted in the meantime."
-                    else "The note changed in the meantime. It now says “${now.savedNote().brief()}”.") + " Save again to replace it.")
+                    else "The note changed in the meantime. It now says “${now.savedNote().brief().trimEnd('.')}”.") + " Save again to replace it.")
                 put(now)
             }
             show(null)

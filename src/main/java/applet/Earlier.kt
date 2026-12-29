@@ -1,6 +1,8 @@
 package applet
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -55,9 +57,11 @@ internal fun Reader.openEarlier(story: JSONObject) {
 internal fun EarlierDiscussions(reader: Reader, end: Dp) {
     val id = reader.path.substringAfter(':')
     // Another thread's list may have taken its place meanwhile, or the applet was closed.
-    val posts = reader.earlier?.takeIf { it.id == id } ?: return Middle {
-        Empty(Art.STILL, "This list was closed", "Open it again from the story’s menu.") {
-            Action("Open the story", tone = Tone.MAIN) { reader.item(id) }
+    val posts = reader.earlier?.takeIf { it.id == id } ?: return Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Middle {
+            Empty(Art.STILL, "This list was closed", "Open it again from the story’s menu.") {
+                Action("Open the story", tone = Tone.MAIN) { reader.item(id) }
+            }
         }
     }
     var attempt by remember(posts) { mutableIntStateOf(0) }
