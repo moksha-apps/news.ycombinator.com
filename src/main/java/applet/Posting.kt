@@ -61,8 +61,13 @@ internal class Posting(private val reader: Reader) {
     }
     private var attempt by mutableStateOf<Attempt?>(null)
     private var job: Job? = null
-    /** Whether the last step belongs to the account that is verified now. */
-    val mayFinish get() = attempt.let { it != null && it.owner == reader.account }
+    /** Whether the attempt belongs to the account that is verified now. Nothing is said or done about it otherwise. */
+    val mayFinish get() = attempt.let { it != null && mine(it) }
+    private fun mine(next: Attempt) = next.owner.isNotEmpty() && next.owner == reader.account
+    /** Something here waits until it is known who is signed in. */
+    val waiting get() = attempt != null
+    /** A look at the submissions that could not start yet, because nobody was verified. */
+    private var owed = false
     /** The action that needs a review is this post, and the page already asks about it. */
     val asks get() = attempt.let { it != null && reader.actions.review?.submissionId == it.id }
     /** Whether the words of the last step hold some that the site's own link cannot carry. */
@@ -115,7 +120,7 @@ internal class Posting(private val reader: Reader) {
             val link = tapped.post.text("url")
             val (posted, newest) = coroutineScope {
                 val other = async { if (link.isEmpty() || link == allowed) null else withTimeoutOrNull(4000) { earlier(link) } }
-                val before = async { reader.siteLists?.proof(owner, "submitted", 4000)?.newest }
+                val before = async { reader.siteLists?.proof(owner, "submitted", 4000) }
                 val form = async { learn(owner) }
                 form.await()
                 other.await() to before.await()
@@ -127,15 +132,15 @@ internal class Posting(private val reader: Reader) {
                 twin = posted
                 return@work Stage.WRITING
             }
-            val next = tapped.since(newest.orEmpty())
+            val next = tapped.since(newest?.newest.orEmpty())
             attempt = next
             when (unnamed) {
                 true -> return@work handOver(next)
                 null -> return@work Stage.HANDOVER
                 else -> Unit
             }
-            // The applet sends only what it can look for afterwards.
-            if (next.after.isEmpty()) return@work Stage.FAILED
+            // The applet sends only what it can look for afterwards. A list it can't make sense of leaves the site's page.
+            if (next.after.isEmpty()) return@work if (newest == null) Stage.FAILED else Stage.HANDOVER
             stage = Stage.SENDING
             val form = reader.submitForm() ?: return@work Stage.FAILED
             val name = form.text("owner")
@@ -155,12 +160,12 @@ internal class Posting(private val reader: Reader) {
             val fate = actions.carry(owner, "submit", "submit", next.post, next.id, still = { next.same }) { look(next).id != null }
             actions.prepared = ""
             if (fate == Fate.NOT_SENT) {
+                if (!close(next)) return@work Stage.UNSURE
                 launched = false
-                close(next)
                 return@work if (next.same) Stage.FAILED else changed(next)
             }
             if (fate != Fate.DONE && reader.submitForm(load = false)?.optBoolean("rejected") == true)
-                return@work Stage.RETURNED.also { close(next) }
+                return@work if (close(next)) Stage.RETURNED else Stage.UNSURE
             look(next).id?.let { arrived(next, it) } ?: Stage.UNSURE.also { fresh = true }
         }
     }
@@ -174,20 +179,28 @@ internal class Posting(private val reader: Reader) {
             return Stage.FAILED
         }
         if (reader.account != next.owner || !next.same) {
-            next.editor.settle(next.id, false)
+            // Nothing was opened. If that can't be stored, the question stays with the draft.
+            if (!close(next)) return Stage.UNSURE
             return if (reader.account != next.owner) Stage.FAILED else changed(next)
         }
         val text = next.post.text("text")
         if (text.isNotEmpty()) next.copy(text)
+        // Said before the site is asked, so an answer that comes at once is not lost, and never for longer than this.
+        stage = Stage.OPENING
+        with {
+            delay(20000)
+            if (attempt === next && stage == Stage.OPENING) { stage = Stage.UNSURE; lookSoon() }
+        }
         reader.site("/submitlink?u=" + Uri.encode(next.post.text("url")) + "&t=" + Uri.encode(next.post.text("title")),
             if (text.isEmpty()) "Check it and tap submit" else "Your text is copied. Paste it there.") { loaded ->
             if (attempt === next && stage == Stage.OPENING) {
                 stage = Stage.UNSURE
                 // The form never came up, so nothing can have been sent from it.
-                if (loaded) look() else work(Stage.CHECKING, { Stage.UNSURE }) { close(next); Stage.FAILED }
+                if (loaded) lookSoon()
+                else work(Stage.CHECKING, { Stage.UNSURE }) { if (named(next.owner, 5000) && close(next)) Stage.FAILED else Stage.UNSURE }
             }
         }
-        return Stage.OPENING
+        return stage
     }
 
     /** The button of the page that explains the last step. */
@@ -203,6 +216,7 @@ internal class Posting(private val reader: Reader) {
     /** Brings back an attempt whose end nobody knows, after the page or the whole applet was closed. */
     fun resume(editor: Draft, copy: (String) -> Unit, tidy: () -> Unit) {
         val owner = reader.account
+        if (owed && unsettled && mayFinish) return lookSoon()
         val sent = editor.sent ?: return
         if (stage != Stage.WRITING || owner.isEmpty()) return
         attempt = Attempt(sent.text("id"), owner, fieldsOf(sent), sent.text("after"), editor, editor.edits, copy, tidy)
@@ -213,7 +227,13 @@ internal class Posting(private val reader: Reader) {
     /** The website closed. If the last step was taken there, the submissions show it. */
     fun returned() {
         if (stage == Stage.OPENING) stage = Stage.UNSURE
-        if (unsettled) look()
+        if (unsettled) lookSoon()
+    }
+
+    /** Looks now, or as soon as the one who wrote the post is verified again. */
+    private fun lookSoon() {
+        owed = !mayFinish
+        if (!owed) look()
     }
 
     /** Back to the site's page as it was left. */
@@ -222,7 +242,7 @@ internal class Posting(private val reader: Reader) {
         if (owner == null || reader.account == owner) return reader.site()
         with {
             // The page names nobody. It is only shown again to the one who was on it.
-            if (reader.siteLists?.proof(owner, "submitted", 5000) != null) reader.site()
+            if (reader.siteLists?.proof(owner, "submitted", 5000) != null && attempt?.owner == owner) reader.site()
             else reader.say("Couldn’t check who is signed in. Try again.")
         }
     }
@@ -230,7 +250,7 @@ internal class Posting(private val reader: Reader) {
     /** Looks for the post among the person's submissions. It opens no page, and it ends within a limit. */
     fun look() {
         val next = attempt ?: return
-        if (busy) return
+        if (busy || !mine(next)) return
         fresh = false
         work(Stage.LOOKING, { Stage.UNSURE }) {
             val seen = look(next)
@@ -241,14 +261,13 @@ internal class Posting(private val reader: Reader) {
     /** The person says that this post did not arrive. Only this attempt is closed. */
     fun absent() {
         val next = attempt ?: return
-        if (!unsettled) return
+        if (!unsettled || !mine(next)) return
         val from = stage
         work(Stage.CHECKING, { from }) {
-            close(next)
+            if (!mine(next) || !close(next)) return@work from
             attempt = null
             Stage.WRITING
         }
-        if (reader.account.isEmpty()) write(next.owner)
     }
 
     /** Back to the text, on a page of the site that shows who is signed in. An open attempt stays open. */
@@ -275,6 +294,7 @@ internal class Posting(private val reader: Reader) {
         twin = null
         attempt = null
         fresh = false
+        owed = false
     }
 
     /** Someone else is signed in, or nobody. The draft and its open attempt stay stored with the one who wrote them. */
@@ -288,6 +308,7 @@ internal class Posting(private val reader: Reader) {
         coming = false
         attempt = null
         fresh = false
+        owed = false
     }
 
     private fun work(first: Stage, stopped: () -> Stage, step: suspend () -> Stage) {
@@ -303,7 +324,7 @@ internal class Posting(private val reader: Reader) {
                 // A job that was dropped has nothing more to say.
                 if (job === coroutineContext.job) {
                     stage = end ?: stopped()
-                    if (reader.path != "@post") when (stage) {
+                    if (reader.path != "@post" && mayFinish) when (stage) {
                         Stage.UNSURE, Stage.UNLISTED -> reader.say("Your post may not have been sent", "Look") { reader.open("@post") }
                         Stage.HANDOVER, Stage.RETURNED, Stage.FAILED -> reader.say("Your post was not sent", "Look") { reader.open("@post") }
                         else -> Unit
@@ -321,7 +342,7 @@ internal class Posting(private val reader: Reader) {
     /** Saved holds stories from Hacker News, so a link is saved through the story that has it. */
     fun saveShared(link: String) = with {
         reader.say("Looking for it on Hacker News…")
-        val story = earlier(link)
+        val story = earlier(link, ::exactLink)
         if (story != null) reader.keep(story)
         else reader.say("Nobody has posted this link, so there is no story to save.", "Submit it") { reader.sharedPost = SharedPost(link, "") }
     }
@@ -341,43 +362,54 @@ internal class Posting(private val reader: Reader) {
         if (first.id != null || !first.whole) first else { delay(1500); seek(next) }
     } ?: Sight(null, false)
 
-    /** The exact link proves it. Without one, a title is not enough and the text has to match. */
+    /**
+     * Only one submission with the same link, title and text proves it, in a list that could be read back to where it
+     * stood before. The site may change a title or a link, so anything else that is new leaves the question open.
+     */
     private suspend fun seek(next: Attempt): Sight {
         val before = next.after.toBigIntegerOrNull() ?: return Sight(null, false)
         val list = reader.siteLists?.proof(next.owner, "submitted") ?: return Sight(null, false)
         val later = list.items.filter { it.text("submitter") == next.owner && (it.text("id").toBigIntegerOrNull() ?: before) > before }
         val link = next.post.text("url")
         val title = next.post.text("title")
-        var whole = list.whole
-        if (link.isNotEmpty()) later.firstOrNull { exactLink(link, it.text("articleUrl")) }?.let { return Sight(it.text("id"), true) }
-        else for (story in later.filter { it.text("title").trim() == title }.take(3)) {
-            val page = reader.people.item(next.owner, story.text("id"))
-            if (page == null) whole = false
-            else if (page.optJSONObject("story")?.text("submitter") == next.owner && publishedAs(next.post.text("text"), page.optJSONArray("text")))
-                return Sight(story.text("id"), true)
+        if (!list.covers(before)) return Sight(null, false)
+        if (later.isEmpty()) return Sight(null, true)
+        val close = later.filter {
+            it.text("title").trim() == title && if (link.isEmpty()) it.text("articleUrl").isEmpty() else exactLink(link, it.text("articleUrl"))
         }
-        return Sight(null, whole)
+        val story = close.singleOrNull() ?: return Sight(null, false)
+        val page = reader.people.item(next.owner, story.text("id"))
+        val same = page?.optJSONObject("story")?.let { it.text("id") == story.text("id") && it.text("submitter") == next.owner && it.text("title").trim() == title } == true &&
+            publishedAs(next.post.text("text"), page.optJSONArray("text"))
+        return Sight(story.text("id").takeIf { same }, same)
     }
 
-    /** Takes this attempt off the draft and off the record of actions. The words stay. */
-    private suspend fun close(next: Attempt) {
-        next.editor.settle(next.id, false)
-        reader.actions.clear(next.id)
+    /**
+     * Takes this attempt off the draft and then off the record of actions. The words stay unless they are [gone] to
+     * the site. When the phone can't store it, the attempt stays open everywhere and the person is told.
+     */
+    private suspend fun close(next: Attempt, gone: Boolean = false): Boolean {
+        if (!next.editor.settle(next.id, gone)) {
+            reader.say("Couldn’t save that on this phone, so the question about your post stays open.")
+            return false
+        }
+        withTimeoutOrNull(5000) { reader.actions.clear(next.id) }
+        return true
     }
 
     private suspend fun arrived(next: Attempt, id: String): Stage {
+        if (!named(next.owner, 8000)) return Stage.UNSURE.also { owed = true }
         // One write closes the attempt and clears the words that were sent. Anything written since stays.
-        next.editor.settle(next.id, true)
+        if (!close(next, true)) return Stage.UNSURE
         attempt = null
         next.tidy()
-        withTimeoutOrNull(5000) { reader.actions.clear(next.id) }
         reader.submitted(id, next.editor.words)
         return Stage.WRITING
     }
 
     /** A story with the same link, looked up in the archive. No answer in time does not hold the post back. */
-    private suspend fun earlier(link: String): JSONObject? =
-        reader.postsLike(link) { sameLink(link, it.text("articleUrl")) }?.maxByOrNull { it.optLong("publishedAt") }
+    private suspend fun earlier(link: String, same: (String, String) -> Boolean = ::sameLink): JSONObject? =
+        reader.postsLike(link) { same(link, it.text("articleUrl")) }?.maxByOrNull { it.optLong("publishedAt") }
 }
 
 /**

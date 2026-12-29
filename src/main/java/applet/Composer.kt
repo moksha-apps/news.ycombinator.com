@@ -57,6 +57,7 @@ internal class Replying(private val reader: Reader) {
         if (handing || owner.isEmpty() || actions.review != null || reader.path != here) return
         // The last attempt has no known end. Its question comes first.
         if (editor.sent != null) return editor.remind()
+        if (editor.unknown) return
         val text = editor.value.text("text")
         val edits = editor.edits
         fun mine() = reader.account == owner && reader.path == here
@@ -80,7 +81,11 @@ internal class Replying(private val reader: Reader) {
                 if (!same() || !mine()) return@launch
                 val attempt = JSONObject().put("id", UUID.randomUUID().toString()).put("text", text).put("after", newest.orEmpty())
                 if (!editor.record(attempt)) return@launch
-                if (!same() || !mine()) { editor.settle(attempt.text("id"), false); return@launch }
+                if (!same() || !mine()) {
+                    // Nothing was opened. If that can't be stored, the question stays with the reply.
+                    if (!editor.settle(attempt.text("id"), false)) told = true
+                    return@launch
+                }
                 told = true
                 sight = Sight.LOOKING
                 copy(text)
@@ -114,11 +119,14 @@ internal class Replying(private val reader: Reader) {
                     // The site can take a moment to list a comment.
                     if (first.second || first.first.isNotEmpty()) first else { delay(1500); seek(owner, parent, attempt) }
                 }
-                val match = found?.first?.singleOrNull()
+                val match = found?.first?.singleOrNull()?.takeIf { !found.second }
                 if (match == null) { if (found != null && found.first.isEmpty() && !found.second) end = Sight.ABSENT }
                 else if (reader.account == owner) {
                     // One write closes the attempt and clears the words that were sent. Anything written since stays.
-                    editor.settle(attempt.text("id"), true)
+                    if (!editor.settle(attempt.text("id"), true)) {
+                        reader.say("Couldn’t save that on this phone, so the question about your reply stays open.")
+                        return@launch
+                    }
                     tidy()
                     if (reader.path == "@reply:$parent") reader.answered(match.text("storyId").ifEmpty { parent }, match.text("id"), editor.words)
                 }
@@ -135,7 +143,7 @@ internal class Replying(private val reader: Reader) {
         val list = reader.siteLists?.proof(owner, "threads") ?: return nothing
         val later = list.items.filter { it.text("author") == owner && (it.text("id").toBigIntegerOrNull() ?: before) > before }
         // A row that does not name what it answers could be this one.
-        var unclear = !list.whole || later.any { it.text("parent").isEmpty() }
+        var unclear = !list.covers(before) || later.any { it.text("parent").isEmpty() }
         val under = later.filter { it.text("parent") == parent }
         if (under.size > 5) unclear = true
         val matches = under.take(5).filter { row ->
@@ -144,14 +152,19 @@ internal class Replying(private val reader: Reader) {
             comment != null && comment.text("parent").let { it.isEmpty() || it == parent } &&
                 replyCandidate(listOf(JSONObject(comment.toString()).put("depth", 0)), owner, attempt.text("text")) == row.text("id")
         }
+        // The site may show the words another way. A new answer to the same comment leaves the question open.
+        if (matches.isEmpty() && under.isNotEmpty()) unclear = true
         return matches to unclear
     }
 
     /** The person says that it did not arrive. Only this attempt is closed, and the words stay. */
     fun absent(editor: Draft) {
-        val id = editor.sent?.text("id") ?: return
+        if (reader.account.isEmpty()) return
+        val id = editor.sent?.text("id") ?: return editor.resumeEditing()
         search?.cancel()
-        reader.foreground()?.launch { editor.settle(id, false) }
+        reader.foreground()?.launch {
+            if (!editor.settle(id, false)) reader.say("Couldn’t save that on this phone, so the question about your reply stays open.")
+        }
     }
 
     private fun stop() {
@@ -193,6 +206,7 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         val text = editor.value.text("text")
         val sent = editor.sent
         val asks = sent != null && editor.value.optBoolean("reviewed") && !answers.handing
+        val unknown = editor.unknown
         LaunchedEffect(sent?.text("id"), answers.handing) { if (sent != null && !answers.handing) answers.look(editor, parent, tidy) }
         LaunchedEffect(comment != null) { if (comment != null) editor.address(comment.text("author")) }
         KeepDraft(reader, text.isNotBlank(), "Keep this reply?", "You can finish it later from You › Drafts.", forget)
@@ -210,15 +224,20 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         val context = LocalContext.current
         Bar(title, back = { reader.back() }, close = true) {
             Action(if (answers.handing) "Opening…" else "Copy and open", Modifier.padding(end = 12.dp), Tone.MAIN,
-                enabled = text.isNotBlank() && !answers.handing && reader.actions.review == null && !asks, small = true) { answers.hand(editor, parent, context::copyPrivately) }
+                enabled = text.isNotBlank() && !answers.handing && reader.actions.review == null && !asks && !unknown, small = true) { answers.hand(editor, parent, context::copyPrivately) }
         }
         Notice(answers.failed, "Not sent. Your reply is safe here.", "Warning") {
             Action("Try again", tone = Tone.PLAIN, small = true) { answers.hand(editor, parent, context::copyPrivately) }
         }
+        Notice(unknown, "This reply was opened on Hacker News earlier. We can’t tell if it was posted as $owner. Look at your comments first.", "Info") {
+            Action("My comments", tone = Tone.PLAIN, small = true) { reader.open("/threads?id=$owner") }
+            Action("It was posted", tone = Tone.PLAIN, small = true) { if (reader.account == owner) { forget(); reader.back() } }
+            Action("It wasn’t posted", tone = Tone.PLAIN, small = true) { answers.absent(editor) }
+        }
         Notice(asks, when (answers.sight) {
             Replying.Sight.LOOKING -> "Looking for it among your comments…"
-            Replying.Sight.UNKNOWN -> "We can’t tell if this was posted. Look at your comments before you send it again."
-            Replying.Sight.ABSENT -> "It isn’t among your comments. Your reply is safe here."
+            Replying.Sight.UNKNOWN -> "We can’t tell if this was posted as $owner. Look at your comments before you send it again."
+            Replying.Sight.ABSENT -> "It isn’t among the comments of $owner. Your reply is safe here."
         }, if (answers.sight == Replying.Sight.LOOKING) "Clock" else "Info") {
             if (answers.sight != Replying.Sight.LOOKING) {
                 Action("Check again", tone = Tone.PLAIN, small = true) { answers.look(editor, parent, tidy) }

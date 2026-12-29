@@ -22,10 +22,13 @@ export function libraryRows(doc: Document, owner: string, list: string): PageRec
   // Item numbers only grow, so whatever is posted later has a higher one than every row here, readable or not.
   let newest = 0n;
   const seen = new Set<string>();
-  for (const row of doc.querySelectorAll("#hnmain tr.athing")) {
-    if (!row.id || seen.has(row.id)) continue;
+  const found = doc.querySelectorAll("#hnmain tr.athing");
+  // A row without its own number could be anything, also the newest one.
+  let numbered = found.length > 0;
+  for (const row of found) {
+    if (!validItemId(row.id) || seen.has(row.id)) { numbered = false; continue; }
     seen.add(row.id);
-    if (validItemId(row.id) && BigInt(row.id) > newest) newest = BigInt(row.id);
+    if (BigInt(row.id) > newest) newest = BigInt(row.id);
     if (list === "threads") {
       const reply = comment(row);
       if (reply) rows.push({ key: reply.id, value: {
@@ -42,7 +45,7 @@ export function libraryRows(doc: Document, owner: string, list: string): PageRec
   const more = doc.querySelector("a.morelink")?.getAttribute("href");
   const next = more ? libraryPath(more, owner, list) : null;
   if (rows.length > 100 || (rows.length === 0 && seen.size)) throw Error("Check this list on Hacker News");
-  rows.unshift({ key: "page", value: { next: next ? next.pathname + next.search : "", expected: rows.length, newest: String(newest), whole: rows.length === seen.size } });
+  rows.unshift({ key: "page", value: { next: next ? next.pathname + next.search : "", expected: rows.length, newest: numbered ? String(newest) : "", whole: numbered && rows.length === found.length } });
   return rows;
 }
 

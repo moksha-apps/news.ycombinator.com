@@ -9,8 +9,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-/** One page of a list. [newest] is the highest item number on it, and [whole] says that every row could be read. */
-internal data class ListBatch(val next: String, val items: List<JSONObject>, val newest: String, val whole: Boolean)
+/**
+ * One page of a list. [newest] is the highest item number on it, or empty when a row has none, and [whole] says that
+ * there are rows and every one could be read.
+ */
+internal data class ListBatch(val next: String, val items: List<JSONObject>, val newest: String, val whole: Boolean) {
+    /** Whether everything after item [before] is on this page. The site lists the newest first. */
+    fun covers(before: java.math.BigInteger) =
+        whole && (next.isEmpty() || items.any { row -> row.text("id").toBigIntegerOrNull()?.let { it <= before } == true })
+}
 
 /** How far a copy of someone's lists has come. */
 internal data class Bringing(val stage: Stage, val added: Int = 0, val here: Int = 0, val failed: Int = 0, val reason: String = "") {

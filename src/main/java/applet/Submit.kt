@@ -32,25 +32,11 @@ internal fun ColumnScope.SubmitPage(reader: Reader, end: Dp) {
         Status(reader)
         return when {
             posting.busy || posting.coming -> Working(true, rail = false)
-            posting.stage == Posting.Stage.RETURNED -> Alone {
-                Empty(Art.PEAK, "Hacker News sent the form back", "Your post is safe here. Their page says what was wrong.") {
-                    Action("See why", tone = Tone.MAIN) { posting.reopen() }
-                    Action("Back to your post") { posting.write() }
-                }
-            }
-            posting.unsettled -> Alone {
-                val looked = posting.stage == Posting.Stage.UNLISTED
-                Empty(Art.ARCH, "Did you send it?", (if (looked) "It isn’t among your submissions. If someone posted the link before you, Hacker News may have counted yours as an upvote."
-                    else "We couldn’t tell from your submissions.") + " Your draft is safe here.") {
-                    Action("Check again", tone = Tone.MAIN) { posting.look() }
-                    Action("Back to Hacker News") { posting.reopen() }
-                    Action("It wasn’t posted") { posting.absent() }
-                    Action("Back to your post") { posting.write() }
-                }
-            }
-            posting.stage == Posting.Stage.HANDOVER -> Alone {
-                Empty(Art.ARCH, "Nothing was sent yet", "We need to check your account again first. Your draft is safe here.") {
-                    Action("Back to your post", tone = Tone.MAIN) { posting.write() }
+            // What happened to a post is said only to the one who wrote it.
+            posting.waiting -> Alone {
+                Empty(Art.ARCH, "Who is signed in?", "This page of Hacker News doesn’t say. What you wrote is kept on this phone.") {
+                    Action("Check the account", tone = Tone.MAIN) { posting.write() }
+                    Action("Open Hacker News") { posting.reopen() }
                 }
             }
             reader.accountUnavailable -> SignInFirst(reader, "/login?goto=submit")
@@ -92,17 +78,17 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
     }
     // What a post came to has its own words here. Everything else is said the usual way.
     if (posting.stage == Posting.Stage.WRITING || reader.actions.review != null && !posting.busy && !posting.asks) Status(reader)
-    Notice(posting.stage == Posting.Stage.FAILED, "Not sent. Your post is safe here. Try again.", "Warning")
-    Notice(posting.stage == Posting.Stage.RETURNED, "Hacker News sent the form back. Your post is safe here.", "Warning") {
+    Notice(posting.stage == Posting.Stage.FAILED, "Not sent as $owner. Your post is safe here. Try again.", "Warning")
+    Notice(posting.stage == Posting.Stage.RETURNED, "Hacker News sent the form back to $owner. Your post is safe here.", "Warning") {
         Action("See why", tone = Tone.PLAIN, small = true) { posting.reopen() }
     }
-    Notice(posting.stage == Posting.Stage.UNSURE, "It may have been sent, and we couldn’t tell from your submissions. Look before you send it again.", "Warning") {
+    Notice(posting.stage == Posting.Stage.UNSURE, "It may have been sent as $owner, and we couldn’t tell from your submissions. Look before you send it again.", "Warning") {
         Action("Check again", tone = Tone.PLAIN, small = true) { posting.look() }
         Action("Your submissions", tone = Tone.PLAIN, small = true) { reader.site("/submitted?id=$owner") }
         Action("It wasn’t posted", tone = Tone.PLAIN, small = true) { posting.absent() }
     }
     Notice(posting.stage == Posting.Stage.UNLISTED,
-        "It isn’t among your submissions. If someone posted the link before you, Hacker News may have counted yours as an upvote.") {
+        "It isn’t among the submissions of $owner. If someone posted the link before you, Hacker News may have counted yours as an upvote.") {
         Action("Check again", tone = Tone.PLAIN, small = true) { posting.look() }
         Action("Your submissions", tone = Tone.PLAIN, small = true) { reader.site("/submitted?id=$owner") }
         Action("It wasn’t posted", tone = Tone.PLAIN, small = true) { posting.absent() }
@@ -168,7 +154,7 @@ private fun ColumnScope.LastStep(reader: Reader) {
     Bar("Submit", back = { reader.posting.write() }, close = true)
     Status(reader)
     Alone {
-        Empty(Art.ARCH, "One last tap on Hacker News", "Their page doesn’t tell this applet which account is signed in, so you send it yourself. " +
+        Empty(Art.ARCH, "One last tap on Hacker News", "Their page may not say which account is signed in, so you send it yourself as ${reader.account}. " +
             "The link and title are filled in there" + if (posting.hasText) ", and your text is copied so you can paste it." else ".") {
             Action("Finish on Hacker News", tone = Tone.MAIN) { posting.finishThere() }
             Action("Back to your post") { posting.write() }
