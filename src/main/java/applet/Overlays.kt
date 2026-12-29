@@ -1,5 +1,6 @@
 package applet
 
+import android.animation.ValueAnimator
 import android.os.Build
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.*
@@ -14,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -30,6 +33,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 // What floats over a page: a passing message, a sheet of choices, and a question.
@@ -67,11 +71,11 @@ fun <T : Any> Passing(value: T?, text: String, close: () -> Unit, offer: String,
 
 /**
  * The window under a sheet or a question. It keeps the last value on screen until [open] has run back to zero, unless
- * the account is no longer verified. Then it is gone at once. It takes no answer before [from] of it is there to see.
+ * the account is no longer verified. Then it is gone at once. It takes no answer before it is [ready]. Back always works.
  */
 @Composable
 private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>, enter: AnimationSpec<Float>, close: () -> Unit,
-                           speed: () -> Float = { 0f }, from: Float = 0f, content: @Composable BoxScope.(T) -> Unit) {
+                           speed: () -> Float = { 0f }, ready: () -> Boolean, content: @Composable BoxScope.(T) -> Unit) {
     var last by remember(LocalProof.current) { mutableStateOf(value) }
     LaunchedEffect(value) {
         if (value != null) {
@@ -93,9 +97,9 @@ private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>
             window?.setWindowAnimations(0)
         }
         val leaving by rememberUpdatedState(value == null)
-        val early by remember { derivedStateOf { open.value < from } }
+        val early by remember { derivedStateOf { !ready() } }
         // While it closes, a second tap, a key or a screen reader must not repeat the choice.
-        Box(Modifier.fillMaxSize().onPreviewKeyEvent { leaving || early }.pointerInput(Unit) {
+        Box(Modifier.fillMaxSize().onPreviewKeyEvent { (leaving || early) && it.key != Key.Back }.pointerInput(Unit) {
             awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { if (leaving || early) it.consume() } }
         }.then(if (value == null || early) Modifier.clearAndSetSemantics { } else Modifier)) {
             Spacer(Modifier.fillMaxSize().drawBehind { drawRect(scrim, alpha = open.value.coerceIn(0f, 1f)) }
@@ -126,7 +130,9 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
     var speed by remember { mutableFloatStateOf(0f) }
     val current by rememberUpdatedState(value)
     val dismiss by rememberUpdatedState(close)
-    Over(value, open, Motion.sheet(), close, { speed.also { speed = 0f } }) { shown ->
+    // The rows take their final places while the sheet comes in. Until then a finger could meet another one than it saw.
+    var steady by remember { mutableStateOf(false) }
+    Over(value, open, Motion.sheet(), close, { speed.also { speed = 0f } }, { steady }) { shown ->
         val scope = rememberCoroutineScope()
         var height by remember { mutableIntStateOf(0) }
         val drag = remember {
@@ -211,9 +217,21 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
             Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 9.dp, bottom = 5.dp).size(36.dp, 4.dp)
                 .background(if (palettes.current.dark) edge else Color(0xffcdbfb3), RoundedCornerShape(2.dp)))
             // The first frame has the window, the shade and the edge of the sheet. The words come in the ones after it.
-            val fill = remember { Fill() }
-            var begun by remember { mutableStateOf(false) }
-            LaunchedEffect(fill) {
+            // Where nothing on the phone moves, all of it is there at once.
+            val moves = remember { ValueAnimator.areAnimatorsEnabled() }
+            val fill = remember { Fill().also { if (!moves) it.open = Int.MAX_VALUE } }
+            var begun by remember { mutableStateOf(!moves) }
+            DisposableEffect(Unit) { onDispose { steady = false } }
+            LaunchedEffect(shown) {
+                fun arrived() = fill.open == Int.MAX_VALUE && open.value >= .99f
+                if (arrived()) { steady = true; return@LaunchedEffect }
+                steady = false
+                snapshotFlow { arrived() }.first { it }
+                // The last rows are measured before they can be pressed.
+                withFrameNanos { }
+                steady = true
+            }
+            if (moves) LaunchedEffect(fill) {
                 withFrameNanos { }
                 begun = true
                 while (fill.open < SHEET_ROWS) { withFrameNanos { }; fill.open += 2 }
@@ -249,7 +267,7 @@ class Question(val title: String, val text: String, val yes: String, val no: Str
 @Composable
 fun Asking(value: Question?, close: () -> Unit) {
     val open = remember { Animatable(0f) }
-    Over(value, open, Motion.quick(), close, from = .5f) { question ->
+    Over(value, open, Motion.quick(), close, ready = { open.value >= .5f }) { question ->
         Column(Modifier.align(Alignment.Center).systemBarsPadding().padding(24.dp).widthIn(max = 420.dp).fillMaxWidth()
             .graphicsLayer {
                 alpha = open.value
