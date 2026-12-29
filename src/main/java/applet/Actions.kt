@@ -58,7 +58,15 @@ internal data class Decision(val label: String, val command: String, val target:
                     val effect: Effect? = Effect.of(command, target), val permit: Permit? = null)
 
 /** What one press may do: one change to one story, for one account, in the one document the person saw it in. */
-internal data class Permit(val owner: String, val page: String, val story: String, val effect: Effect)
+internal data class Permit(val owner: String, val page: String, val story: String, val effect: Effect) {
+    val args get() = JSONObject().put("id", story).put("undo", false).put("page", page)
+
+    /** True only for exactly this change, down to each thing that is sent along. */
+    fun allows(choice: Decision) = effect == Effect.HIDE && choice.permit == this && choice.effect == effect &&
+        choice.command == "setHidden" && choice.target == "hide:$story" && choice.owner == owner && choice.page == null &&
+        choice.args.keys().asSequence().toSet() == setOf("id", "undo", "page") &&
+        choice.args.opt("id") == story && choice.args.opt("undo") == false && choice.args.opt("page") == page
+}
 
 /**
  * A job takes no votes, so there is none to look up either. The site gives it no points, no comments and nobody who
@@ -109,8 +117,11 @@ class Actions(private val reader: Reader) {
     /** What the person last chose, shown before the site answers and taken back if it does not agree. */
     private val wishes = mutableStateMapOf<String, Wish>()
     private val queue = ArrayDeque<Decision>()
-    /** Permits that were used. One is used when its press is handed over, whatever comes of it. */
-    private val used = HashSet<Permit>()
+    /**
+     * The one Hide that may be tried. There is none at every start, it is stored nowhere, and no button in the applet
+     * gives one. The next try takes it away, whether or not it matches and whatever comes of it.
+     */
+    private var armed: Permit? = null
     /** The document the open action was sent in. Empty when that is not known. */
     private var sentIn = ""
 
@@ -135,7 +146,7 @@ class Actions(private val reader: Reader) {
         val own = reader.account.isNotEmpty() && reader.account in listOf(row.text("submitter"), row.text("author"))
         val possible = !own && !row.jobRow && !row.optBoolean("maybeJob") && (reader.signedOut || !known || on || away || row.optBoolean("canVote"))
         return Vote(on, known, shown, if (!possible) null else ({
-            if (!known) reader.site("/item?id=$id", "Your vote shows here. Change it here too")
+            if (!known) there(id, "Your vote shows here. Change it here too")
             else mark(if (on) Effect.UNVOTE else Effect.UPVOTE, Wish("vote:$id", !on, wish?.was ?: on, wish?.score ?: score, if (!on) done else if (reader.route == "/item") "Vote removed" else "Vote taken back"),
                 "vote", "setVoted", (if (on) "unvote:" else "vote:") + id, JSONObject().put("id", id).put("voted", !on),
                 if (away) "/item?id=$id" else null) { voteOf(row, done).act?.invoke() }
@@ -154,6 +165,24 @@ class Actions(private val reader: Reader) {
     }
 
     /**
+     * Allows one Hide, named in full by whoever watches the trial. It has to be on offer at this moment. Nothing in the
+     * applet calls this, and it does nothing while Hide is off.
+     */
+    internal fun arm(permit: Permit): Boolean {
+        val row = reader.rows?.singleOrNull { it.text("id") == permit.story }
+        armed = permit.takeIf {
+            Effect.HIDE.on && !pending && !busy && permit.owner.isNotEmpty() && permit.owner == reader.account &&
+                row != null && offersHide(row) && permitFor(row) == permit
+        }
+        return armed != null
+    }
+
+    private fun permitFor(row: JSONObject) =
+        Permit(reader.account, row.text("seenBy").substringBefore(' '), row.text("id"), Effect.HIDE)
+
+    private fun offersHide(row: JSONObject) = reader.path == "/" && reader.stands(row) && row.optBoolean("canHide")
+
+    /**
      * The site has two Hide links. The one on the front page is made to work in place, and only that one may be pressed
      * here. The one on a story's own page leads away, so there and everywhere else the site opens at the story. A row
      * that disappears from a list proves nothing. It never waits behind another action and offers no Undo.
@@ -161,17 +190,18 @@ class Actions(private val reader: Reader) {
     fun hide(row: JSONObject, on: Boolean) {
         val id = row.text("id")
         val effect = if (on) Effect.HIDE else Effect.UNHIDE
-        fun offered() = on && reader.path == "/" && reader.stands(row) && row.optBoolean("canHide")
-        val permit = Permit(reader.account, row.text("seenBy").substringBefore(' '), id, effect)
+        val permit = permitFor(row)
         when {
             reader.signedOut -> reader.needs = "hide stories"
-            !effect.on || !offered() || permit in used -> there(effect, id)
-            busy || blocked || queue.isNotEmpty() -> reader.say("Another action isn’t finished yet. Nothing was sent.")
+            pending -> reader.say(waiting)
+            // One that is not exactly the armed one ends the trial. The person can still hide it on the site.
+            !on || !effect.on || permit != armed || !offersHide(row) -> { armed = null; there(effect, id) }
+            busy -> reader.say(waiting)
             else -> {
                 val wish = Wish("hide:$id", true, false, null, "Story hidden")
                 wishes[wish.key] = wish
-                run(Decision(wish.done, "setHidden", "hide:$id", JSONObject().put("id", id).put("undo", false).put("page", permit.page),
-                    permit.owner, wish, effect = effect, permit = permit), false, current = ::offered)
+                run(Decision(wish.done, "setHidden", "hide:$id", permit.args,
+                    permit.owner, wish, effect = effect, permit = permit), false, current = { offersHide(row) && permitFor(row) == permit })
             }
         }
     }
@@ -200,7 +230,17 @@ class Actions(private val reader: Reader) {
     }
 
     /** Opens the page of the item [id], where the person makes the change themselves. */
-    private fun there(effect: Effect, id: String) = reader.site("/item?id=$id", effect.there)
+    private fun there(effect: Effect, id: String) = there(id, effect.there)
+
+    /** An action that is on its way or unanswered needs the site's page as it is, so the page stays where it is till then. */
+    private fun there(id: String, hint: String) =
+        if (pending) reader.say(waiting) else reader.site("/item?id=$id", hint)
+
+    /** A change was sent or is about to be, and how it ended is not known yet. Moving the page is not one. */
+    private val pending get() = blocked || queue.isNotEmpty() || busy && changing
+    private var changing = false
+    private val waiting get() = if (blocked && !busy) "Check the last action first. It is waiting above."
+        else "Another action isn’t finished yet. Nothing was sent."
 
     private fun mark(effect: Effect, wish: Wish, purpose: String, command: String, target: String, args: JSONObject, page: String?, undo: (() -> Unit)?) {
         when {
@@ -270,6 +310,7 @@ class Actions(private val reader: Reader) {
 
     fun invalidate() {
         generation++
+        armed = null
         wishes.clear()
         queue.clear()
         astray = false
@@ -334,17 +375,21 @@ class Actions(private val reader: Reader) {
     ) {
         // The one place that sends anything to the page. A change that is off, or not on the list, stops here.
         // Moving the page changes nothing on the site, but only these three commands do no more than that.
+        // A Hide also needs the one that was armed. It is taken here, long before the press, so nothing can use it twice.
         val passes = if (show != null) choice?.command in movements && choice?.target == "scroll"
-            else choice?.effect?.on == true && (choice.command != "setHidden" || choice.permit?.effect == choice.effect)
+            else choice?.effect?.on == true && (choice.command != "setHidden" || armed.also { armed = null }?.allows(choice) == true)
         if (choice != null && !passes) {
             choice.wish?.let { wishes.remove(it.key) }
             if (show != null) return show(false)
             message = "This is done on Hacker News’s own page. Nothing was sent."
             return
         }
-        if (busy) return
-        val owner = reader.account.ifEmpty { return }
-        val scope = reader.foreground() ?: return
+        val owner = reader.account
+        val scope = reader.foreground()
+        if (busy || owner.isEmpty() || scope == null) {
+            choice?.wish?.let { wishes.remove(it.key) }
+            return
+        }
         val stamp = generation
         fun ensureCurrent() {
             if (stamp != generation || owner != reader.account) throw CancellationException()
@@ -353,6 +398,7 @@ class Actions(private val reader: Reader) {
         val showUntil = if (show == null && choice?.wish == null && (choice != null || acknowledge)) android.os.SystemClock.elapsedRealtime() + 800 else 0L
         var pendingUndo: Decision? = null
         busy = true
+        changing = show == null && choice != null
         quiet = show != null || choice?.wish != null || (choice == null && !acknowledge)
         message = ""
         job = scope.launch {
@@ -400,6 +446,8 @@ class Actions(private val reader: Reader) {
                 }
                 unreadAt = null
                 if (old != null && previous != null) {
+                    // One from before may still be open, so the page waits for that too.
+                    if (previous.target != "scroll") changing = true
                     sentIn = old.text("page")
                     // What was chosen now waits for the record that is in the way, so it does not look done.
                     choice?.wish?.let {
@@ -501,7 +549,7 @@ class Actions(private val reader: Reader) {
                 val revision = client.put("operations", address, record, stored?.revision, Json)
                 ensureCurrent()
                 // Nothing waits between this and the press being handed over.
-                if (!current() || choice.permit?.let(used::add) == false) {
+                if (!current() || choice.permit?.allows(choice) == false) {
                     choice.wish?.let { wishes.remove(it.key) }
                     client.put("operations", address, JSONObject(), revision, Json)
                     return@launch
@@ -556,7 +604,7 @@ class Actions(private val reader: Reader) {
                 if (stamp == generation && show == null) message = "Couldn’t verify this action. Check Hacker News before trying again."
             } finally {
                 try {
-                    if (stamp == generation) delay(showUntil - android.os.SystemClock.elapsedRealtime())
+                    if (stamp == generation && showUntil > 0) delay(showUntil - android.os.SystemClock.elapsedRealtime())
                 } finally {
                     if (stamp == generation) {
                         busy = false
