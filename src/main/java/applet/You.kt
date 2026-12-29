@@ -60,7 +60,7 @@ private fun ColumnScope.You(reader: Reader, body: Modifier, end: Dp) {
                     else Box(Modifier.padding(end = 12.dp)) { Symbol("Next", muted, 18) }
                 }) { reader.open("@replies") }
             }
-            items(checks?.notices.orEmpty(), key = { "notice:" + it.name }) {
+            items(checks?.notices.orEmpty(), key = { "notice:" + it.row }) {
                 Box(Modifier.animateItem(Motion.quick(), Motion.page(), Motion.quickOut())) { Entry(it.name, it.detail, it.symbol, arrow = true, action = it.open) }
             }
             if (!checks?.notices.isNullOrEmpty()) item("dismiss") {

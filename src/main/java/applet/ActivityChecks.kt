@@ -6,8 +6,8 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.util.UUID
 
-/** Something new on the person's own stories or saved searches. */
-internal data class ActivityNotice(val name: String, val detail: String, val symbol: String, val open: () -> Unit)
+/** Something new on the person's own stories or saved searches. Two of them can have the same [name], never the same [row]. */
+internal data class ActivityNotice(val row: String, val name: String, val detail: String, val symbol: String, val open: () -> Unit)
 
 internal fun directReplies(rows: List<JSONObject>, owner: String): List<Pair<JSONObject, JSONObject>> {
     val own = rows.filter { it.text("author") == owner }.associateBy { it.text("id") }
@@ -200,7 +200,7 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
             opened = owner
         } catch (stopped: CancellationException) { throw stopped }
         catch (_: Exception) { }
-        if (reader.account == owner) notices = (found + notices).distinctBy { it.name }.take(30)
+        if (reader.account == owner) notices = (found + notices).distinctBy { it.row }.take(30)
     }
 
     private suspend fun onStories(owner: String): List<ActivityNotice> {
@@ -213,7 +213,7 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
             val comments = count(story.text("comments")).toIntOrNull() ?: 0
             now.put(id, comments)
             val added = comments - before.optInt(id, comments)
-            if (added <= 0) null else ActivityNotice(story.text("title"), if (added == 1) "1 new comment" else "$added new comments", "Discussion") { reader.item(id) }
+            if (added <= 0) null else ActivityNotice("story:$id", story.text("title"), if (added == 1) "1 new comment" else "$added new comments", "Discussion") { reader.item(id) }
         }
         store.edit().putString(place, now.toString()).apply()
         return found
@@ -232,19 +232,27 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
             val hits = reader.archivePage(search.copy(sort = "byDate", page = 0), UUID.randomUUID().toString()) { reader.mayLook(history, entry) }
             if (hits == null && !reader.mayLook(history, entry)) continue
             hits ?: throw LibraryError("Couldn’t check a saved search")
-            val place = key(owner, "seen:" + search.archiveKey)
-            val since = store.moment(place)
+            val since = entry.told
             val added = hits.count { since > 0 && it.optLong("publishedAt") > since }
-            history.saved.firstOrNull { it.same(entry) }?.let { now ->
-                history.keep(now.copy(fresh = hits.count { it.optLong("publishedAt") > now.seen }), now)
+            val newest = hits.maxOfOrNull { it.optLong("publishedAt") }?.coerceIn(1, asked) ?: asked
+            history.found(entry) { now ->
+                now.copy(fresh = hits.count { it.optLong("publishedAt") > now.seen }, told = maxOf(newest, now.told))
             }
-            if (added > 0) found += ActivityNotice(entry.name, if (added == 1) "1 new result" else "$added new results", "Search") {
-                if (history.current(reader)) reader.findStories(search.copy(sort = "byDate", page = 0))
+            if (added > 0) found += ActivityNotice("search:" + entry.row, entry.name, if (added == 1) "1 new result" else "$added new results", "Search") {
+                if (history.current(reader)) {
+                    val row = history.saved.firstOrNull { it.same(entry) }
+                    if (row == null) reader.say("“${entry.name}” was changed or deleted since.") else reader.findStories(row.opened)
+                }
             }
-            store.edit().putLong(place, System.currentTimeMillis() / 1000).apply()
             delay(600)
         }
         return found
+        // An earlier version kept one moment for all rows that look for the same thing.
+        for (entry in history.saved) {
+            val before = store.moment(key(owner, "seen:" + entry.search.archiveKey))
+            if (entry.told == 0L && before > 0) history.found(entry) { it.copy(told = before) }
+        }
+        if (!history.failed) store.edit().apply { for (entry in history.saved) remove(key(owner, "seen:" + entry.search.archiveKey)) }.apply()
     }
 
     private fun run(owner: String, task: suspend () -> Unit) {
@@ -253,6 +261,7 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
             try { task() } finally {
                 if (work === coroutineContext.job) {
                     busy = false
+            val asked = System.currentTimeMillis() / 1000
                     work = null
                 }
             }

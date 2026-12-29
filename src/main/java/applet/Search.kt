@@ -109,8 +109,12 @@ internal fun Search.title(): String {
     }
 }
 
-/** A search kept by name. [seen] is when its results were last opened, and [fresh] how many came after that. */
-internal data class SavedSearch(val search: Search, val name: String, val tell: Boolean = false, val seen: Long = 0, val fresh: Int = 0) {
+/**
+ * A search kept by name. [seen] is when its results were last opened, and [fresh] how many came after that. [told] is
+ * the newest result a check has found so far, in seconds. Only what came after it is worth a notice.
+ */
+internal data class SavedSearch(val search: Search, val name: String, val tell: Boolean = false, val seen: Long = 0, val fresh: Int = 0,
+                                val told: Long = 0) {
     /** One row of the list. Two rows can look for the same thing under different names. */
     val row get() = search.archiveKey + "\n" + search.query + "\n" + name
     fun same(other: SavedSearch) = row == other.row
@@ -248,7 +252,9 @@ internal class SearchHistory private constructor(context: Context, val owner: St
      * stay. With [alone] no other one tells about new results any more. Returns whether the phone stored it.
      */
     fun keep(entry: SavedSearch, before: SavedSearch? = null, alone: Boolean = false): Boolean {
-        val clean = entry.copy(search = entry.search.copy(page = 0, prefix = false, row = ""))
+        // Another question starts with its own first look.
+        val clean = entry.copy(search = entry.search.copy(page = 0, prefix = false, row = ""),
+            told = if (before == null || before.search.archiveKey == entry.search.archiveKey) entry.told else 0)
         // The one to change was deleted meanwhile, so there is nothing to change.
         if (before != null && saved.none(before::same)) return false
         // It would be taken for another row, and neither may disappear in the other.
@@ -290,7 +296,7 @@ internal class SearchHistory private constructor(context: Context, val owner: St
             rows.put(JSONObject().put("q", s.query).put("type", s.type)
                 .put("sort", s.sort).put("period", s.period).put("start", s.start).put("end", s.end)
                 .put("size", s.size).put("body", s.body).put("users", s.usernames).put("typo", s.typo)
-                .put("name", entry.name).put("tell", entry.tell).put("seen", entry.seen).put("fresh", entry.fresh))
+                .put("name", entry.name).put("tell", entry.tell).put("seen", entry.seen).put("fresh", entry.fresh).put("told", entry.told))
         }
         strays[key].orEmpty().forEach { rows.put(it) }
         return put(key, rows.toString())
@@ -322,9 +328,11 @@ internal class SearchHistory private constructor(context: Context, val owner: St
                 size = row.optInt("size", 20).takeIf { it in searchSizes } ?: 20, body = row.optBoolean("body", true),
                 usernames = row.optBoolean("users", true), typo = row.optBoolean("typo", true))
             if (search.type !in searchTypes || search.sort !in searchOrders || search.period !in searchDates || !search.dated) return@mapNotNull stray(index)
-            SavedSearch(search, row.text("name").ifBlank { search.title() }, row.optBoolean("tell"), row.optLong("seen").coerceIn(0, LAST_SECOND), row.optInt("fresh"))
+            SavedSearch(search, row.text("name").ifBlank { search.title() }, row.optBoolean("tell"), row.optLong("seen").coerceIn(0, LAST_SECOND), row.optInt("fresh"),
+                row.optLong("told").coerceIn(0, LAST_SECOND))
         }.groupBy { it.row }.values.map { copies ->
-            copies.first().copy(tell = copies.any { it.tell }, seen = copies.maxOf { it.seen }, fresh = copies.minOf { it.fresh })
+            copies.first().copy(tell = copies.any { it.tell }, seen = copies.maxOf { it.seen }, fresh = copies.minOf { it.fresh },
+                told = copies.maxOf { it.told })
         }.also {
             strays[key] = odd
             if (odd.isNotEmpty()) unread = true
