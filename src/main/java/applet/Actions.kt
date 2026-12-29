@@ -42,6 +42,17 @@ internal enum class Effect(private val command: String, private val target: Stri
     /** Said on the button that opens the site's page instead. */
     val note get() = if (on) "" else "Finish on Hacker News"
 
+    /** What this change to [id] is called in a record. */
+    fun at(id: String) = target + id
+
+    /** What to look for on that page when an earlier try may have worked. It never says to do it again. */
+    val check get() = when (this) {
+        HIDE -> "Only look: un‑hide here means it’s hidden"
+        UNHIDE -> "Only look: hide here means it’s back"
+        UPVOTE, CHOOSE -> "Only look: unvote here means it counted"
+        else -> "Only look at what your last try did"
+    }
+
     companion object {
         /** The change that [command] makes to [target]. Null for one that is not on the list, which is never sent. */
         fun of(command: String, target: String) = entries.firstOrNull {
@@ -146,7 +157,12 @@ class Actions(private val reader: Reader) {
         val own = reader.account.isNotEmpty() && reader.account in listOf(row.text("submitter"), row.text("author"))
         val possible = !own && !row.jobRow && !row.optBoolean("maybeJob") && (reader.signedOut || !known || on || away || row.optBoolean("canVote"))
         return Vote(on, known, shown, if (!possible) null else ({
-            if (!known) reader.site("/item?id=$id", "Your vote shows here. Change it here too")
+            if (!known) reader.site("/item?id=$id", when {
+                review?.target == Effect.UPVOTE.at(id) -> Effect.UPVOTE.check
+                review?.target == Effect.UNVOTE.at(id) -> Effect.UNVOTE.check
+                unread -> MAYBE
+                else -> "Your vote shows here. Change it here too"
+            })
             else mark(if (on) Effect.UNVOTE else Effect.UPVOTE, Wish("vote:$id", !on, wish?.was ?: on, wish?.score ?: score, if (!on) done else if (reader.route == "/item") "Vote removed" else "Vote taken back"),
                 "vote", "setVoted", (if (on) "unvote:" else "vote:") + id, JSONObject().put("id", id).put("voted", !on),
                 if (away) "/item?id=$id" else null) { voteOf(row, done).act?.invoke() }
@@ -230,14 +246,40 @@ class Actions(private val reader: Reader) {
     }
 
     /** Opens the page of the item [id], where the person makes the change themselves. */
-    private fun there(effect: Effect, id: String) { reader.site("/item?id=$id", effect.there) }
+    private fun there(effect: Effect, id: String) { reader.site("/item?id=$id", guide(effect, id)) }
+
+    /**
+     * What the site's header says there. Where the last try at this same change has no clear end, it may have worked, so
+     * the person is told what to look for and not to do it once more. Every other change is made as usual.
+     */
+    internal fun guide(effect: Effect, id: String = "") = when {
+        review?.target == effect.at(id) -> effect.check
+        unread -> MAYBE
+        else -> effect.there
+    }
 
     /**
      * The site's page is needed as it is: a change is on its way there, or it is not known yet whether one still is.
      * [Reader.site] asks this before it opens anything. Moving the page is no change. An action that has ended without
      * a clear answer holds nothing back but another action, for its story may never be readable again.
      */
-    internal val held get() = unsure || flying || queue.isNotEmpty() || busy && changing
+    internal val held get() = unsure || flying || queue.isNotEmpty() || busy && changing ||
+        gap != 0L && !reader.signedOut && android.os.SystemClock.elapsedRealtime() < gap
+    /**
+     * Until when the page may still be at something that was open when the account's proof was lost, on the phone's
+     * clock. It says nothing about whose it was or what. The next proof looks the record up and decides from there.
+     */
+    private var gap by mutableLongStateOf(0L)
+
+    private fun bridge() {
+        val end = android.os.SystemClock.elapsedRealtime() + FLIGHT
+        gap = end
+        // The clock alone ends it. This only lets a waiting button know.
+        reader.foreground()?.launch {
+            delay(FLIGHT)
+            if (gap == end) gap = 0L
+        }
+    }
     private var changing by mutableStateOf(false)
     /** The record of the last action was not read yet for this account, or could not be. */
     private var unsure by mutableStateOf(false)
@@ -344,6 +386,7 @@ class Actions(private val reader: Reader) {
 
     fun invalidate() {
         generation++
+        if (unsure || flying || busy && changing) bridge()
         armed = null
         wishes.clear()
         queue.clear()
@@ -436,7 +479,7 @@ class Actions(private val reader: Reader) {
         busy = true
         changing = show == null && choice != null
         // Looking the last one up at the start. Until that has an answer, the page may still be at it.
-        if (choice == null && !acknowledge) unsure = true
+        if (choice == null && !acknowledge) { unsure = true; gap = 0L }
         quiet = show != null || choice?.wish != null || (choice == null && !acknowledge)
         message = ""
         job = scope.launch {
@@ -692,6 +735,9 @@ private class Unclosed : Exception()
 
 /** How long the page may still be at an action, in milliseconds. The session ends every one after 15 seconds. */
 private const val FLIGHT = 16_000L
+
+/** Said on the site's page while the record of the last action can't be read. */
+private const val MAYBE = "It may be done already. Look before you tap"
 
 /** The commands that scroll the site's page and change nothing on it. */
 private val movements = listOf("showComment", "showCommentForm", "showRest")

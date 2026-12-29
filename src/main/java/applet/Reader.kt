@@ -1356,7 +1356,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     fun signOut() {
         if (account.isEmpty()) return
         if (formShown) return leaveForm { signOut() }
-        if (site("/user?id=$account", Effect.SIGN_OUT.there)) signingOut = true
+        if (site("/user?id=$account", actions.guide(Effect.SIGN_OUT))) signingOut = true
     }
 
     /**
