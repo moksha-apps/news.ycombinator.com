@@ -481,7 +481,7 @@ fun Bar(title: String, modifier: Modifier = Modifier, detail: String = "", back:
                 Spacer(Modifier.width(2.dp))
             }
             Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                Label(title, if (big) 24f else 18f, Modifier.semantics { heading() }, weight = FontWeight.Bold, lines = 1, height = 1.25f)
+                Label(title, if (big) 24f else 18f, Modifier.semantics { heading() }, weight = FontWeight.Bold, lines = 2, height = 1.25f)
                 if (detail.isNotEmpty()) Label(detail, 12.5f, color = muted, lines = 1)
             }
             actions()

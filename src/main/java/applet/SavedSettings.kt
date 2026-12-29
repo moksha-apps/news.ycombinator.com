@@ -4,6 +4,8 @@ import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -87,7 +89,8 @@ internal fun BringOver(reader: Reader, body: Modifier, end: Dp) {
     when (stage) {
         Bringing.Stage.RUNNING -> {
             val count = progress.added + progress.here
-            Column(body.background(page).padding(horizontal = 24.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.Center) {
+            Column(body.background(page).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.Center) {
                 Label("${grouped(count)} so far", 24f, weight = FontWeight.Bold)
                 Working(true, Modifier.padding(vertical = 14.dp))
                 if (progress.failed > 0) Label(notSaved(progress.failed), 15f, Modifier.padding(bottom = 10.dp), danger)
