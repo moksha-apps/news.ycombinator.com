@@ -34,9 +34,17 @@ internal fun nextPage(key: String, url: String?): String {
     val page = runCatching { java.net.URI(url ?: return "") }.getOrNull() ?: return ""
     if (page.scheme != "https" || page.rawAuthority != "news.ycombinator.com" ||
         page.rawPath !in setOf(key.substringBefore('?'), "/news".takeIf { key == "/" })) return ""
-    val query = page.rawQuery ?: return ""
+    // Without a query it is the first page of the list.
+    val query = page.rawQuery ?: return page.rawPath
     if (query.split('&').any { it.substringBefore('=') !in setOf("p", "next", "n", "day", "id", "site", "comments") }) return ""
     return page.rawPath + "?" + query
+}
+
+/** Two addresses of the same page of a list have the same name. */
+internal fun pageName(path: String): String {
+    val route = path.substringBefore('?')
+    val query = path.substringAfter('?', "").split('&').filter { it.isNotEmpty() && it != "p=1" }.sorted().joinToString("&")
+    return (if (route == "/news") "/" else route) + "?" + query
 }
 
 internal data class SharedPost(val url: String, val title: String)

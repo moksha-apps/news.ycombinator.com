@@ -217,7 +217,8 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: 
                         Action(if (reader.route == "/item") "Next page of comments" else "Next page",
                             Modifier.fillMaxWidth().padding(Gutter)) { reader.open(reader.more) }
                     }
-                    if (grows && !list.isNullOrEmpty()) item(key = "end") { ListEnd(reader, false) }
+                    else if (reader.repeated && !grows) item(key = "more") { Again(reader) { reader.refresh() } }
+                    if (grows && list != null && (list.isNotEmpty() || reader.goesOn)) item(key = "end") { ListEnd(reader, false, list.isEmpty()) }
                 } }
             }
             if (front && !tabbed) NextComment(reader, Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = end + 18.dp))
@@ -247,10 +248,13 @@ private fun LazyListScope.tab(path: String, reader: Reader, rows: List<JSONObjec
     when {
         // Out of sight there is nothing to animate.
         rows == null -> if (near && !covered && !failed) item(key = "loading") { Loading { repeat(9) { StoryBones(it) } } }
-        rows.isEmpty() -> if (asked) item(key = "empty") { Middle(.72f) { Nothing(reader) } }
+        rows.isEmpty() -> if (asked) {
+            item(key = "empty") { Middle(.72f) { Nothing(reader) } }
+            if (reader.goesOn) item(key = "end") { ListEnd(reader, false, true) }
+        }
         else -> {
             items(rows.take(room), key = { it.getString("id") }, contentType = { "story" }) { Placed(it, reader, arrived, true) }
-            if (front && room >= rows.size) item(key = "end") { ListEnd(reader, covered) }
+            if (front && room >= rows.size) item(key = "end") { ListEnd(reader, covered, false) }
         }
     }
 }
@@ -315,21 +319,31 @@ private fun Centred(alone: Boolean, content: @Composable () -> Unit) {
 private fun Past(content: @Composable () -> Unit) =
     Box(Modifier.graphicsLayer { alpha = .45f }) { Resting({ true }, content) }
 
-/** The next page on its way, or the end of the list. */
+/** There is another page, or it is not known whether there is. */
+private val Reader.goesOn get() = more.isNotEmpty() || extending || repeated
+
+/** The next page on its way, or the end of the list. The list may be [empty]. */
 @Composable
-private fun ListEnd(reader: Reader, covered: Boolean) {
+private fun ListEnd(reader: Reader, covered: Boolean, empty: Boolean) {
     // Under another page it only keeps its place.
     val height = remember { intArrayOf(0) }
     if (covered) return Spacer(Modifier.layout { part, room -> part.measure(room).let { layout(room.maxWidth, height[0]) { } } })
-    Column(Modifier.onSizeChanged { height[0] = it.height }) { End(reader) }
+    Column(Modifier.onSizeChanged { height[0] = it.height }) { End(reader, empty) }
 }
 
 @Composable
-private fun End(reader: Reader) {
-    if (reader.more.isNotEmpty() || reader.extending) {
-        if (reader.failure.isEmpty()) Loading(now = true) { StoryBones(0); StoryBones(1) }
-        return
+private fun End(reader: Reader, empty: Boolean) {
+    if (reader.goesOn) {
+        if (reader.failure.isNotEmpty()) return
+        if (if (reader.extending) reader.late else reader.repeated) return Again(reader) { reader.again() }
+        // Scrolling brings the next page, but only once something has gone off the top. Until then it is asked for by hand.
+        val scroll = reader.scroll
+        val still by remember(scroll) { derivedStateOf { scroll.firstVisibleItemIndex == 0 } }
+        return if (!reader.extending && (empty || still))
+            Action("Load more", Modifier.fillMaxWidth().padding(Gutter), enabled = reader.mayExtend) { reader.extend() }
+        else Loading(now = true) { StoryBones(0); StoryBones(1) }
     }
+    if (empty) return
     val index = main.indexOfFirst { it.path == reader.path }
     if (index < 0 || reader.previewAge != null || reader.refreshing || reader.listPage == 1) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -337,6 +351,14 @@ private fun End(reader: Reader) {
         val next = main[if (index == 0) 2 else 0]
         Action("Go to ${next.label}", Modifier.padding(top = 12.dp).fillMaxWidth()) { reader.choose(next.path) }
     }
+}
+
+/** The next page did not come, or the site named one that was read before. */
+@Composable
+private fun Again(reader: Reader, act: () -> Unit) = Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 26.dp),
+    horizontalAlignment = Alignment.CenterHorizontally) {
+    Label(if (reader.extending) "The next page didn’t come." else "Hacker News named a page you’ve already read as the next one.", 15f, align = TextAlign.Center, height = 1.45f)
+    Action("Try again", Modifier.padding(top = 12.dp).fillMaxWidth(), symbol = "Refresh", action = act)
 }
 
 @Composable

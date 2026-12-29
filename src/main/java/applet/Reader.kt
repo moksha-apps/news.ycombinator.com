@@ -190,7 +190,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     // account, without vote, reply or moderation controls. The live page replaces it.
     private class Kept(val path: String, val owner: String, val saved: Long, val rows: List<JSONObject>, val detail: JSONObject?,
                        val results: JSONObject?, val more: String, val parts: Int, val collapsed: Map<String, Boolean>,
-                       val older: List<Read>, val tail: String, val filter: DiscussionFilter)
+                       val older: List<Read>, val tail: String, val passed: Set<String>, val filter: DiscussionFilter)
     private class Destination(val path: String, val readerOffset: Int, kept: Kept? = null, var search: Search? = null) {
         var kept by mutableStateOf(kept)
     }
@@ -204,7 +204,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         // Repeated visits to a page that never became live must not make it look newer.
         val saved = android.os.SystemClock.elapsedRealtime() - (previewAge ?: 0)
         return Kept(path, known, saved, source.map(::previewRow), detail?.let(::previewRow),
-            results, more, parts, collapsed.toMap(), older, tail, threadFilter)
+            results, more, parts, collapsed.toMap(), older, tail, passed, threadFilter)
     }
 
     private fun restoreKept(): Boolean {
@@ -215,6 +215,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         reads = listOf(Read(kept.rows))
         older = kept.older
         tail = kept.tail
+        passed = kept.passed
         detail = kept.detail
         more = kept.more
         parts = kept.parts
@@ -272,9 +273,22 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     /** A long list grows in place. [tail] is the page of it that the site shows now, and [older] came before that. */
     private var older: List<Read> = emptyList()
     private var tail = "/"
+    /** The names of the pages in [older]. */
+    private var passed = emptySet<String>()
     val listPage get() = Regex("[?&]p=(\\d+)").find(tail)?.groupValues?.get(1)?.toIntOrNull() ?: 1
     var extending by mutableStateOf(false)
         private set
+    /** The next page was asked for and did not come. What is there stays, and the person can ask again. */
+    var late by mutableStateOf(false)
+        private set
+    /** The site named a page as the next one that is in the list already. Going there would never end. */
+    var repeated by mutableStateOf(false)
+        private set
+    private fun follow(key: String, link: String?) {
+        val next = nextPage(key, link)
+        repeated = next.isNotEmpty() && pageName(next).let { it == pageName(key) || it in passed }
+        more = if (repeated || '?' !in next) "" else next
+    }
     /** The next page can be asked for now. A list that waits for this has to hear when it changes. */
     internal val mayExtend get() = !extending && !refreshing && more.isNotEmpty() && previewAge == null && !actions.busy && !inWebsite && reads != null
     fun extend() {
@@ -283,7 +297,20 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         val shown = reads ?: return
         extending = true
         older = shown.map { it.earlier() }
+        passed = passed + pageName(tail)
         tail = more
+        more = ""
+        watch?.cancel()
+        failure = ""
+        load(true)
+    }
+    /** Reads the last page once more, where the next one did not come or could not be told. */
+    fun again() {
+        if (refreshing || actions.busy || inWebsite || reads == null) return
+        if (formShown) return leaveForm { again() }
+        late = false
+        repeated = false
+        extending = true
         more = ""
         watch?.cancel()
         failure = ""
@@ -1494,6 +1521,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         openingStory = null
         unreadable = false
         extending = false
+        late = false
+        repeated = false
+        passed = emptySet()
         arrivals = null
         before = if (retain) rows.orEmpty().mapTo(HashSet()) { it.text("id") } else emptySet()
         older = emptyList()
@@ -1631,14 +1661,15 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 // A vote sent a moment ago finishes on its own page first.
                 if (load && actions.busy) withTimeoutOrNull(4500) { snapshotFlow { actions.busy }.first { !it } }
                 if (load && !bring(key)) {
-                    failure = "This page can’t be opened"
+                    if (extending) late = true else failure = "This page can’t be opened"
                     return@launch
                 }
                 launch { mend() }
                 coroutineScope {
                     launch {
                         delay(15000)
-                        if (rows == null || refreshing || previewAge != null) failure = "Hacker News is taking longer than usual"
+                        if (extending) late = true
+                        else if (rows == null || refreshing || previewAge != null) failure = "Hacker News is taking longer than usual"
                     }
                     when (route) {
                         "/item" -> {
@@ -1676,7 +1707,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                                 launch {
                                     observe("list_paging", key) { paging ->
                                         val link = paging?.optJSONObject("more")?.text("url")
-                                        if (current()) more = nextPage(key, link)
+                                        if (current()) follow(key, link)
                                     }
                                 }
                                 observe(if (listsComments) "list_comments" else "list_stories", key, 60) {
@@ -1692,7 +1723,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                     launch {
                         observe("list_paging", key) { paging ->
                             val link = paging?.optJSONObject("more")?.text("url")
-                            more = nextPage(key, link)
+                            follow(key, link)
                         }
                     }
                     val feed = when {
@@ -1703,11 +1734,15 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                     observe(feed, key, 60) { page ->
                         place(older + page.without(older.flatMapTo(HashSet()) { it.ids }))
                         extending = false
+                        late = false
                         failure = ""
                     }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { recordFailure(error); failure = "Couldn’t open this feed"; extending = false }
+            catch (error: Exception) {
+                recordFailure(error)
+                if (extending && !searching) late = true else { failure = "Couldn’t open this feed"; extending = false }
+            }
             finally { if (pending === ticket) pending = null }
         }
     }
@@ -1909,7 +1944,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             if (waiting != null) open(waiting)
             if (whole) expect("")
             partsLoaded = contiguous.size
-            more = if (contiguous.size >= total) nextPage(key, head.optJSONObject("more")?.text("url")) else ""
+            if (contiguous.size >= total) follow(key, head.optJSONObject("more")?.text("url")) else more = ""
             val shown = reads.orEmpty()
             if (head.optInt("total") == 0) loaded.clear()
             place(contiguous.map { index -> (loaded[index] ?: Read(emptyList())).let { part -> shown.getOrNull(index)?.takeIf(part::repeats) ?: part } })
