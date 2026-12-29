@@ -274,9 +274,17 @@ private fun CountRow(story: JSONObject, reader: Reader) {
     val tops = remember(rows) { rows.filter { it.optInt("depth") == 0 } }
     val folded = tops.isNotEmpty() && tops.all(reader::folded)
     val fresh = rows.count(reader.threadFilter::fresh)
+    // The folded ones are only part of them until the whole thread is here. How many it has is known only when it fits on one page.
+    val whole = reader.detail?.let { if (it.isNull("rest") && it.isNull("more")) it.optInt("tops") else 0 } ?: 0
+    val loaded = reader.detail?.let { reader.partsLoaded >= it.optInt("parts") } == true
+    val folds = when {
+        whole > 0 && loaded -> plural(tops.size, "top comment")
+        whole > tops.size -> "${tops.size} of " + plural(whole, "top comment")
+        else -> plural(tops.size, "top comment") + " so far"
+    }
     val total = maxOf(count(story.text("comments")).toIntOrNull() ?: 0, rows.size)
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = Gutter, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Label(if (folded) plural(tops.size, "top comment") else plural(total, "comment") + if (fresh > 0) " · $fresh new" else "",
+        Label(if (folded) folds else plural(total, "comment") + if (fresh > 0) " · $fresh new" else "",
             13.5f, Modifier.weight(1f), muted, FontWeight.Medium)
         Action(if (folded) "Unfold all" else "Fold all", tone = Tone.PLAIN, small = true) {
             for (row in if (folded) rows.filter(reader::folded) else tops) reader.fold(row.text("id"), !folded)

@@ -135,6 +135,7 @@ export function publishHn(page: PageRuntime, doc: Document, key: string) {
       head: table ? head.read(table) : null,
       parts: thread.parts.length,
       total: thread.total,
+      tops: thread.parts.flat().filter(entry => entry.value.depth === 0).length,
       rest: thread.rest,
       more: moreOf(doc),
     };

@@ -94,8 +94,10 @@ private fun Name(row: JSONObject, reader: Reader, modifier: Modifier, hidden: In
     val writer = author.isNotEmpty() && reader.route == "/item" &&
         author == reader.detail?.optJSONObject("head")?.optJSONObject("story")?.text("submitter")
     val fresh = row.optBoolean("newcomer")
+    // Where every comment is by one, the page's own name says it.
+    val told = fresh && reader.path == "/noobcomments"
     FlowRow(modifier.padding(vertical = 4.dp), Arrangement.spacedBy(7.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-        Label(author.ifEmpty { "Deleted" }, 14f, color = when {
+        Label(author.ifEmpty { "Deleted" }, 14f, if (told) Modifier.semantics { contentDescription = "$author, new account" } else Modifier, color = when {
             author.isEmpty() -> muted
             writer -> accent
             fresh -> palettes.current.newcomer
@@ -104,7 +106,7 @@ private fun Name(row: JSONObject, reader: Reader, modifier: Modifier, hidden: In
         if (writer) Label("Author", 11f, Modifier.border(1.dp, accent, RoundedCornerShape(2.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
             accent, FontWeight.Bold)
         else if (author.isNotEmpty() && author == reader.account) Label("You", 12f, Modifier.unpictured(), color = accent, weight = FontWeight.Medium)
-        if (fresh) Label("New account", 12f, color = palettes.current.newcomer)
+        if (fresh && !told) Label("New account", 12f, color = palettes.current.newcomer)
         Label(compactAge(row.text("age")), 13f, color = muted, lines = 1)
         if (hidden > 0) Label("$hidden hidden", 13f, color = accent, weight = FontWeight.Bold)
         else if (reader.route == "/item" && reader.threadFilter.fresh(row))

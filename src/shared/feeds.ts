@@ -45,9 +45,9 @@ export const threadPartKey = (key: string, index: number) => (index === 0 ? key 
 export interface PagingValue { seenBy?: string; more: MoreLink | null }
 /**
  * An item page: the `reading` it shares with its parts, its head, the number of thread parts published (`threadPartKey`) and the comments
- * they hold, the comments past the last part that stay on HN's page, and HN's "More" link.
+ * they hold, how many of those answer the story itself (`tops`), the comments past the last part that stay on HN's page, and HN's "More" link.
  */
-export interface ItemValue { seenBy?: string; reading: string; head: ItemHead | null; parts: number; total: number; rest: RestOfThread | null; more: MoreLink | null }
+export interface ItemValue { seenBy?: string; reading: string; head: ItemHead | null; parts: number; total: number; tops: number; rest: RestOfThread | null; more: MoreLink | null }
 export interface SearchMeta { pages?: number; timing?: string; total: string | null; more: MoreLink | null }
 /** Who the top bar of the document `page` names, or that it names nobody. */
 export type SessionValue = AccountData & { page: string } | { guest: true; page: string };
