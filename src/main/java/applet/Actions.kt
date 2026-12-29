@@ -20,8 +20,8 @@ import org.json.JSONObject
 internal enum class Effect(private val command: String, private val target: String, val on: Boolean,
                            /** What to do on the site's page. */
                            val there: String = "") {
-    UPVOTE("setVoted", "vote:", true),
-    UNVOTE("setVoted", "unvote:", true),
+    UPVOTE("setVoted", "vote:", false, "Tap the arrow to vote"),
+    UNVOTE("setVoted", "unvote:", false, "Tap unvote to take it back"),
     POST("preparePost", "post", false, "Check it and tap submit"),
     SUBMIT("submit", "submit", false, "Check it and tap submit"),
     SIGN_OUT("signOut", "session", false, "Tap logout to sign out"),
@@ -108,16 +108,21 @@ class Actions(private val reader: Reader) {
     internal fun voteOf(row: JSONObject, done: String = "Upvoted"): Vote {
         val id = row.text("id")
         val wish = wishes["vote:$id"]
+        // A row from an earlier page, from search or from Saved does not prove whether the person voted.
+        val known = wish != null || reader.signedOut || reader.stands(row) && row.has("voted")
         val on = wish?.on ?: marked(row, "voted")
         val score = count(row.text("score")).toIntOrNull()
         // The site leaves its number alone until the page loads again, so the person's own vote is counted here.
         val shown = if (score != null && wish != null && wish.score == score && wish.on != wish.was) score + (if (on) 1 else -1) else score
-        // A row from another page of the list, from search or from Saved is voted on at its own page.
+        // Such a row is voted on at its own page.
         val away = row.optBoolean("earlier") || reader.path.startsWith("@")
         val own = reader.account.isNotEmpty() && reader.account in listOf(row.text("submitter"), row.text("author"))
-        val possible = !own && (reader.signedOut || reader.account.isEmpty() || on || away || row.optBoolean("canVote"))
-        return Vote(on, shown, if (!possible) null else ({
-            mark(if (on) Effect.UNVOTE else Effect.UPVOTE, Wish("vote:$id", !on, wish?.was ?: on, wish?.score ?: score, if (!on) done else if (reader.route == "/item") "Vote removed" else "Vote taken back"),
+        // A job has neither points nor comments, and no vote to look up.
+        val job = row.text("title").isNotEmpty() && score == null && row.text("comments").isBlank()
+        val possible = !own && (reader.signedOut || !known && !job || on || away || row.optBoolean("canVote"))
+        return Vote(on, known, shown, if (!possible) null else ({
+            if (!known) reader.site("/item?id=$id", "Your vote shows here. Change it here too")
+            else mark(if (on) Effect.UNVOTE else Effect.UPVOTE, Wish("vote:$id", !on, wish?.was ?: on, wish?.score ?: score, if (!on) done else if (reader.route == "/item") "Vote removed" else "Vote taken back"),
                 "vote", "setVoted", (if (on) "unvote:" else "vote:") + id, JSONObject().put("id", id).put("voted", !on),
                 if (away) "/item?id=$id" else null) { voteOf(row, done).act?.invoke() }
         }))
@@ -556,7 +561,15 @@ private fun named(operation: Submission): String {
     return if (id.isEmpty()) effect else "$effect, item $id"
 }
 
-internal class Vote(val on: Boolean, val score: Int?, val act: (() -> Unit)?)
+/** [known] is false where nothing proves whether the person voted. Then [act] opens the item's own page, which shows it. */
+internal class Vote(val on: Boolean, val known: Boolean, val score: Int?, val act: (() -> Unit)?) {
+    val effect get() = if (on) Effect.UNVOTE else Effect.UPVOTE
+    /** Said to someone who can't see the arrow. */
+    val spoken get() = if (!known) "Check your vote on Hacker News" else (if (on) "Upvoted" else "Upvote") + if (effect.on) "" else ", on Hacker News"
+    /** The line in a menu, and what stands under it. */
+    val line get() = if (!known) "Check your vote" else if (on) "Take back your vote" else "Upvote"
+    val note get() = if (known) effect.note else "Shown on Hacker News"
+}
 
 @Composable
 fun ActionStatus(reader: Reader) {

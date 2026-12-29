@@ -122,8 +122,8 @@ private fun Marks(row: JSONObject, reader: Reader, kept: SavedLook?) {
             val points = score?.let { plural(it, "point") }
             // A bookmark made without a score has nothing to vote on.
             if (score != null || vote.act != null) Mark("Vote", score?.let(::grouped) ?: "",
-                (if (vote.on) "Upvoted" else "Upvote") + if (points == null) "" else ", $points",
-                Modifier.weight(1f), vote.on, up, score, enabled = vote.act != null) { vote.act?.invoke() }
+                vote.spoken + if (points == null) "" else ", $points",
+                Modifier.weight(1f), vote.on, up, score, enabled = vote.act != null, sure = vote.known) { vote.act?.invoke() }
             else Spacer(Modifier.weight(1f))
             val fresh = reader.preferences?.newCount(row) ?: 0
             val total = count(comments).toIntOrNull() ?: 0

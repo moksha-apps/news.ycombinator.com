@@ -122,22 +122,23 @@ private fun Vouch(row: JSONObject, reader: Reader) {
 private fun Answers(row: JSONObject, reader: Reader) {
     val id = row.text("id")
     val vote = reader.actions.voteOf(row)
-    val offered = vote.on || vote.act != null && row.optBoolean("canVote")
+    val offered = vote.on || vote.act != null && (row.optBoolean("canVote") || !vote.known && row.optBoolean("earlier"))
     val answer = reader.signedOut && reader.takesReplies || row.optBoolean("canReply")
     if (!offered && !answer) return Spacer(Modifier.height(10.dp))
     // The words line up with the text above. Their touch targets reach past them.
     Row(Modifier.offset(x = (-10).dp)) {
-        if (offered) Small(if (vote.on) "Upvoted" else "Upvote", "Vote", vote.on, vote.act != null) { vote.act?.invoke() }
+        if (offered) Small(if (!vote.known) vote.line else if (vote.on) "Upvoted" else "Upvote", "Vote", vote.on, vote.act != null, vote.spoken) { vote.act?.invoke() }
         if (answer) Small("Reply", "Reply") { reader.answer(id) }
     }
 }
 
 /** A small action under a comment. The touch target is taller than the text. */
 @Composable
-private fun Small(text: String, symbol: String, on: Boolean = false, enabled: Boolean = true, action: () -> Unit) {
+private fun Small(text: String, symbol: String, on: Boolean = false, enabled: Boolean = true, description: String = text, action: () -> Unit) {
     val tint by animateColorAsState(if (on) up else muted, Motion.quick(), label = "tint")
     val lift = animateFloatAsState(if (on) 1f else 0f, Motion.pop(), label = "lift")
-    Row(Modifier.heightIn(min = 44.dp).clip(Corner).clickable(enabled, role = Role.Button, onClick = action).padding(horizontal = 10.dp),
+    Row(Modifier.heightIn(min = 44.dp).clip(Corner).clickable(enabled, role = Role.Button, onClick = action)
+        .semantics { if (description != text) contentDescription = description }.padding(horizontal = 10.dp),
         Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
         Box(Modifier.graphicsLayer { translationY = -2.dp.toPx() * lift.value }) { Symbol(symbol, tint, 17) }
         Label(text, 13.5f, color = tint, weight = FontWeight.Medium)
@@ -173,7 +174,7 @@ internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.co
     } else {
         if (reader.route != "/item") {
             val vote = actions.voteOf(row)
-            if (vote.act != null) Entry(if (vote.on) "Take back your vote" else "Upvote", symbol = "Vote") { close(); vote.act.invoke() }
+            if (vote.act != null) Entry(vote.line, vote.note, symbol = "Vote") { close(); vote.act.invoke() }
         }
         if (reader.route != "/item" && row.optBoolean("canReply")) Entry("Reply", symbol = "Reply") { close(); reader.answer(id) }
     }

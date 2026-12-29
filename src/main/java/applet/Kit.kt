@@ -79,7 +79,7 @@ enum class Tone { MAIN, SOFT, PLAIN, DANGER }
 /** One button for every action with words. MAIN is the one next step on a screen. */
 @Composable
 fun Action(text: String, modifier: Modifier = Modifier, tone: Tone = Tone.SOFT, symbol: String? = null,
-           enabled: Boolean = true, description: String = text, small: Boolean = false, action: () -> Unit) {
+           enabled: Boolean = true, description: String = text, small: Boolean = false, sure: Boolean = true, action: () -> Unit) {
     val fill by animateColorAsState(when {
         !enabled && tone != Tone.PLAIN -> fog
         tone == Tone.MAIN -> accent
@@ -104,7 +104,7 @@ fun Action(text: String, modifier: Modifier = Modifier, tone: Tone = Tone.SOFT, 
         .padding(horizontal = if (tone == Tone.PLAIN) 10.dp else if (small || LocalDensity.current.fontScale > 1.5f) 14.dp else 20.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically) {
-        if (symbol != null) Symbol(symbol, tint, 18)
+        if (symbol != null) Symbol(symbol, if (sure) tint else tint.copy(alpha = UNSURE), 18)
         Label(text, if (small) 14f else 15f, color = tint, weight = FontWeight.Bold, align = TextAlign.Center)
     }
 }
@@ -118,10 +118,13 @@ fun IconAction(symbol: String, description: String = symbol, color: Color = ink,
     }
 }
 
+/** How faint the icon of a mark is while nothing proves whether it is on. */
+private const val UNSURE = .4f
+
 /** An icon with a word or a count under a story or comment. It turns solid when it is on. */
 @Composable
 fun Mark(symbol: String, text: String, description: String, modifier: Modifier = Modifier, on: Boolean = false,
-         tint: Color = accent, count: Int? = null, size: Int = 19, enabled: Boolean = true, action: () -> Unit) {
+         tint: Color = accent, count: Int? = null, size: Int = 19, enabled: Boolean = true, sure: Boolean = true, action: () -> Unit) {
     val color by animateColorAsState(if (on) tint else muted, Motion.quick(), label = "mark")
     val lift = remember { Animatable(1f) }
     var was by remember { mutableStateOf(on) }
@@ -134,7 +137,7 @@ fun Mark(symbol: String, text: String, description: String, modifier: Modifier =
         .semantics(mergeDescendants = true) { contentDescription = description; if (on) selected = true },
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         val faint = if (enabled) color else color.copy(alpha = .45f)
-        Box(Modifier.graphicsLayer { scaleX = lift.value; scaleY = lift.value }) { Symbol(symbol, faint, size, on) }
+        Box(Modifier.graphicsLayer { scaleX = lift.value; scaleY = lift.value }) { Symbol(symbol, if (sure) faint else faint.copy(alpha = UNSURE), size, on) }
         val weight = if (on) FontWeight.Bold else FontWeight.Medium
         if (count != null) Rolling(count, text, 13.5f, faint, weight)
         else if (text.isNotEmpty()) Label(text, 13.5f, color = faint, weight = weight, lines = 1)

@@ -186,9 +186,9 @@ fun Head(story: JSONObject, head: JSONObject?, reader: Reader) {
             itemVerticalAlignment = Alignment.CenterVertically) {
             val vote = reader.actions.voteOf(story)
             val points = vote.score?.let(::grouped).orEmpty()
-            Action(points.ifEmpty { "Vote" }, tone = if (vote.on) Tone.MAIN else Tone.SOFT, symbol = "Vote", small = true,
+            Action(points.ifEmpty { "Vote" }, tone = if (vote.on) Tone.MAIN else Tone.SOFT, symbol = "Vote", small = true, sure = vote.known,
                 enabled = vote.act != null && !killed,
-                description = (if (vote.on) "Upvoted" else "Upvote") + if (points.isEmpty()) "" else ", " + plural(vote.score!!, "point")) { vote.act?.invoke() }
+                description = vote.spoken + if (points.isEmpty()) "" else ", " + plural(vote.score!!, "point")) { vote.act?.invoke() }
             val saved = story.text("id") in reader.library.ids
             Action(if (saved) "Saved" else "Save", tone = if (saved) Tone.MAIN else Tone.SOFT, symbol = "Saved", small = true) { reader.keep(story) }
             Action("Reply", symbol = "Reply", small = true, enabled = head != null && !closed) { reader.answer(story.text("id")) }
@@ -230,7 +230,7 @@ private fun Poll(choices: JSONArray, reader: Reader) {
             val fill = if (palettes.current.dark) card else androidx.compose.ui.graphics.Color.White
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corner).background(fill).border(1.dp, rim, Corner)
                 .clickable(poll.isNotEmpty(), role = Role.Button, onClickLabel = "Vote on Hacker News") { reader.actions.choose(poll) }
-                .semantics { selected = on }.padding(horizontal = 14.dp, vertical = 8.dp),
+                .semantics { if (option.has("voted")) selected = on }.padding(horizontal = 14.dp, vertical = 8.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Symbol("Vote", tint, 18)
                 Label(name, 15f, Modifier.weight(1f), weight = FontWeight.Medium)
