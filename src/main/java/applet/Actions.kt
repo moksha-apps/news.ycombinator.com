@@ -122,10 +122,10 @@ class Actions(private val reader: Reader) {
         val score = count(row.text("score")).toIntOrNull()
         // The site leaves its number alone until the page loads again, so the person's own vote is counted here.
         val shown = if (score != null && wish != null && wish.score == score && wish.on != wish.was) score + (if (on) 1 else -1) else score
-        // Such a row is voted on at its own page.
+        // Such a row is voted on at its own page. One that may be a job waits until that page was read.
         val away = row.optBoolean("earlier") || reader.path.startsWith("@")
         val own = reader.account.isNotEmpty() && reader.account in listOf(row.text("submitter"), row.text("author"))
-        val possible = !own && !row.jobRow && (reader.signedOut || !known || on || away || row.optBoolean("canVote"))
+        val possible = !own && !row.jobRow && !row.optBoolean("maybeJob") && (reader.signedOut || !known || on || away || row.optBoolean("canVote"))
         return Vote(on, known, shown, if (!possible) null else ({
             if (!known) reader.site("/item?id=$id", "Your vote shows here. Change it here too")
             else mark(if (on) Effect.UNVOTE else Effect.UPVOTE, Wish("vote:$id", !on, wish?.was ?: on, wish?.score ?: score, if (!on) done else if (reader.route == "/item") "Vote removed" else "Vote taken back"),
@@ -571,7 +571,7 @@ private fun named(operation: Submission): String {
 internal class Vote(val on: Boolean, val known: Boolean, val score: Int?, val act: (() -> Unit)?) {
     val effect get() = if (on) Effect.UNVOTE else Effect.UPVOTE
     /** Said to someone who can't see the arrow. */
-    val spoken get() = if (!known) "Check your vote on Hacker News" else (if (on) "Upvoted" else "Upvote") + if (effect.on) "" else ", on Hacker News"
+    val spoken get() = if (!known) (if (act == null) "Open the story to vote" else "Check your vote on Hacker News") else (if (on) "Upvoted" else "Upvote") + if (effect.on) "" else ", on Hacker News"
     /** The line in a menu, and what stands under it. */
     val line get() = if (!known) "Check your vote" else if (on) "Take back your vote" else "Upvote"
     val note get() = if (known) effect.note else "Shown on Hacker News"

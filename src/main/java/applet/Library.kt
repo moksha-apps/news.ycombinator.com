@@ -469,6 +469,8 @@ fun JSONObject.story(): JSONObject {
     story.remove("longNote")
     // An earlier version kept an unknown number of comments as an empty text. That says nothing about the story.
     if (story.text("comments").isBlank()) story.remove("comments")
+    // An earlier version did not write down that a story is a job. A job found by the search can have points and a name.
+    if (!snapshot.has("job") && !snapshot.optBoolean("comment") && !story.jobRow) story.put("maybeJob", true)
     // Snapshots keep the link but not its domain.
     if (story.text("domain").isEmpty()) runCatching { java.net.URI(story.text("articleUrl")).host }.getOrNull()
         ?.let { story.put("domain", it.removePrefix("www.")) }
