@@ -21,7 +21,7 @@ import kotlinx.coroutines.delay
 // The frame every page sits in: insets, the four places at the foot, and what floats over a page.
 
 @Composable
-fun News(reader: Reader, settings: Appearance) {
+fun News(reader: Reader, settings: Appearance) = CompositionLocalProvider(LocalProof provides reader.searcher) {
     val density = LocalDensity.current
     val keyboard = WindowInsets.ime
     val bars = WindowInsets.navigationBars
@@ -71,6 +71,7 @@ private fun ColumnScope.Screen(reader: Reader, settings: Appearance, end: Dp) {
     Box(body) {
         when {
             reader.siteNotice != null -> Interruption(reader)
+            reader.searchHidden -> HiddenSearch(reader)
             reader.reading -> PostReader(reader, settings, end)
             reader.seekingHiring -> HiringSearch(reader)
             reader.path.startsWith("@earlier:") -> EarlierDiscussions(reader, end)

@@ -542,7 +542,7 @@ fun Note(text: String, modifier: Modifier = Modifier, symbol: String = "Info", a
 /** A [Note] that opens and closes in place and keeps its words while it leaves. */
 @Composable
 fun Notice(shown: Boolean, text: String, symbol: String = "Info", actions: (@Composable FlowRowScope.() -> Unit)? = null) {
-    var last by remember { mutableStateOf(text) }
+    var last by remember(LocalProof.current) { mutableStateOf(text) }
     if (shown) last = text
     Reveal(shown) { Note(last, symbol = symbol, actions = actions) }
 }

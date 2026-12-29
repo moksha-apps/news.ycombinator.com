@@ -98,7 +98,7 @@ private fun SaveSheet(reader: Reader, form: ShelfSheet.Save) {
     else if (library.folders.none { it.text("name").equals(words, true) }) Entry("Make “$words”", symbol = "Add", action = ::make)
     Entry(if (form.note.isEmpty()) "Add a note" else "Note", if (form.note.isEmpty()) "" else form.note.take(120), symbol = "Edit",
         value = if (form.note.isEmpty()) "Optional" else "") {
-        shelf.show(ShelfSheet.Noting(form.note, form) { form.note = it; shelf.show(form) })
+        shelf.show(ShelfSheet.Noting(form.note, form))
     }
     Row(Modifier.padding(horizontal = Gutter, vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Symbol("Device", muted, 16)
@@ -245,8 +245,8 @@ private fun NoteSheet(reader: Reader, form: ShelfSheet.Noting) {
             Area(form.text, "Write a note", Modifier.fillMaxWidth().focusRequester(field), error = over) { form.text = it.take(NOTE_LIMIT * 4) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (form.had) Action("Delete note", Modifier.weight(1f), Tone.DANGER, enabled = !shelf.busy) { form.keep("") }
-            Action(if (form.had) "Save" else "Save note", Modifier.weight(1f), Tone.MAIN, enabled = !over && !shelf.busy && (form.had || clean.isNotEmpty())) { form.keep(clean) }
+            if (form.had) Action("Delete note", Modifier.weight(1f), Tone.DANGER, enabled = !shelf.busy) { shelf.write(form, "") }
+            Action(if (form.had) "Save" else "Save note", Modifier.weight(1f), Tone.MAIN, enabled = !over && !shelf.busy && (form.had || clean.isNotEmpty())) { shelf.write(form, clean) }
         }
     }
 }

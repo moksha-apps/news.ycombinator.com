@@ -7,6 +7,7 @@ import org.json.JSONObject
 
 /** Keep unsaved edits across configuration changes without serializing them into a Bundle. */
 class DraftStore : androidx.lifecycle.ViewModel() {
+    internal val desk = Desk()
     private val drafts = linkedMapOf<String, Draft>()
     private var session: Session? = null
     private var lifetime: CoroutineScope? = null

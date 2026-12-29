@@ -52,7 +52,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private class Kept(val path: String, val owner: String, val saved: Long, val rows: List<JSONObject>, val detail: JSONObject?,
                        val results: JSONObject?, val more: String, val parts: Int, val collapsed: Map<String, Boolean>,
                        val older: List<JSONObject>, val tail: String, val filter: DiscussionFilter)
-    private class Destination(val path: String, val readerOffset: Int, var kept: Kept? = null, val search: Search? = null)
+    private class Destination(val path: String, val readerOffset: Int, var kept: Kept? = null, var search: Search? = null)
     private var returning: Kept? = null
     /** The kept page on screen, until live rows replace it. */
     private var displayed: Kept? = null
@@ -89,6 +89,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private fun forgetPerson() {
         said = null
         asking = null
+        sharing = null
         storyMenu = null
         commentMenu = null
         unsaved = null
@@ -140,12 +141,12 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     /** What just happened, with one step such as Undo. */
     class Said(val text: String, val offer: String, val act: () -> Unit)
-    var said by mutableStateOf<Said?>(null)
+    var said: Said? by Owned { searcher }
     fun say(text: String, offer: String = "", act: () -> Unit = {}) { said = Said(text, offer, act) }
-    var asking by mutableStateOf<Question?>(null)
+    var asking: Question? by Owned { searcher }
     /** What the person wanted to do when it turned out to need an account. */
     var needs by mutableStateOf("")
-    var sharing by mutableStateOf<JSONObject?>(null)
+    var sharing: JSONObject? by Owned { searcher }
     /** How many stories a refresh brought, for a moment after it. */
     var arrivals by mutableStateOf<Int?>(null)
     private var before: Set<String> = emptySet()
@@ -245,7 +246,51 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     /** The person's usual type, order and dates. */
     var searchDefault = Search()
     /** The field has the keyboard: suggestions show, and results follow the words after a pause. */
-    var typing by mutableStateOf(false)
+    var typing
+        get() = focused
+        set(value) {
+            if (value && !focused) asker = searcher
+            focused = value
+        }
+    private var focused by mutableStateOf(false)
+    /** What stands in the field, also before it is searched for. */
+    var words by mutableStateOf("")
+    internal val desk get() = drafts.desk
+    /** Who asked for the search on screen. Null when nobody was verified yet. */
+    private var asker by mutableStateOf<String?>(null)
+    /** The search on screen was made by someone who is not verified now, so it stays out of sight. */
+    val searchHidden get() = searching && (typing || !search.idle) && asker != null && asker != searcher
+    /** Android ended the applet. The words of a search are private, so they were not in what it kept. */
+    private var wordsLost = false
+
+    /** The site said who is here. The searches of anyone else go, with their places in Back. */
+    private fun meet(next: String) {
+        if (desk.meet(next)) dropSearches()
+        if (asker == null) asker = next
+    }
+
+    private fun dropSearches() {
+        history.forEach { if (it.path == "@search") { it.search = searchDefault; it.kept = null } }
+        newSearch()
+    }
+
+    /** Puts the start page of search where the last search was. */
+    fun newSearch() {
+        focused = false
+        words = ""
+        pages.clear()
+        later = "" to emptyList()
+        laterPages = 0
+        previousResults = emptyList()
+        search = searchDefault
+        searchPosition = LazyListState()
+        asker = searcher
+        if (!searching) return
+        results = null
+        rows = null
+        read(true)
+    }
+
     /** The pages of results after the first, for the search they belong to. */
     private var later: Pair<String, List<JSONObject>> = "" to emptyList()
     private var laterPages = 0
@@ -255,7 +300,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     internal fun findStories(next: Search) {
         if (formShown) return leaveForm { findStories(next) }
         search = next
+        asker = searcher
         typing = false
+        words = next.query
         pages.clear()
         searchPosition = LazyListState()
         open("@search")
@@ -278,6 +325,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         results = null
         searchPosition = LazyListState()
         search = next
+        asker = searcher
         read(true)
     }
 
@@ -507,7 +555,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     val pushed get() = history.isNotEmpty()
 
     // Android may persist this bundle. Never include account names from private
-    // lists, proof, form contents, drafts, page snapshots or pending operations.
+    // lists, proof, form contents, drafts, the words of a search, page snapshots or pending operations.
     private var reloadAfterRestore = false
     private fun restorable(key: String) = when (key.substringBefore('?')) {
         "/hidden", "/upvoted" -> "@me"
@@ -526,7 +574,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         putIntArray("visits", visits.flatMap {
             listOf(it.page, it.position.firstVisibleItemIndex, it.position.firstVisibleItemScrollOffset)
         }.toIntArray())
-        putBundle("search", search.snapshot())
+        desk.searches = Desk.Searches(search, asker, words, typing, history.map { it.search })
+        putBundle("search", search.copy(query = "").snapshot())
+        putBoolean("asked", search.query.isNotBlank())
         putInt("parts", parts)
         for ((key, position) in positions) if (key == restorable(key)) {
             putIntArray("scroll:$key", intArrayOf(position.firstVisibleItemIndex, position.firstVisibleItemScrollOffset))
@@ -563,7 +613,17 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             pages.add(Visit(page, LazyListState(index, offset)))
         }
         if (pages.isNotEmpty()) searchPosition = pages.removeAt(pages.lastIndex).position
-        search = state.getBundle("search")?.let { Search.restore(it) } ?: Search()
+        val left = desk.searches?.takeIf { it.trail.size == history.size }
+        if (left != null) {
+            search = left.now
+            focused = left.typing
+            words = left.words
+            asker = left.asker
+            history.forEachIndexed { index, place -> place.search = left.trail[index] }
+        } else {
+            search = state.getBundle("search")?.let { Search.restore(it) } ?: Search()
+            wordsLost = state.getBoolean("asked")
+        }
         parts = state.getInt("parts", 1)
         for (key in state.keySet().filter { it.startsWith("scroll:") }) {
             val anchor = state.getIntArray(key) ?: continue
@@ -592,6 +652,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                     // The account can change on the website.
                     forgetKept()
                     accountWatch?.cancel()
+                    signedOut = false
                     revoke()
                 } else {
                     active?.let { foreground ->
@@ -612,6 +673,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 epoch = signal.epoch
             }
         }
+        if (wordsLost) { wordsLost = false; dropSearches() }
         if (!inWebsite) observeAccount(scope)
         read(reloadAfterRestore)
         reloadAfterRestore = false
@@ -715,6 +777,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                                 if (signedOut) {
                                     if (known.isNotEmpty() && !actions.leaving) lapsed = true
                                     known = ""
+                                    meet("guest")
                                     actions.signedOutObserved()
                                 }
                                 return@collect
@@ -739,6 +802,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                                         recent.clear()
                                         known = name
                                         account = name
+                                        meet("user:$name")
                                         lapsed = false
                                         if (android.os.SystemClock.elapsedRealtime() <= signingIn) say("Signed in as $name")
                                         signingIn = 0
@@ -829,7 +893,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             val previous = history.removeAt(history.lastIndex)
             go(previous.path, false, PageMove.BACK) {
                 returning = previous.kept
-                previous.search?.let { search = it }
+                previous.search?.let {
+                    search = it
+                    words = it.query
+                    asker = desk.owner
+                }
             }
             resumeArticle(previous.readerOffset)
         } else if (path != home) tab(home)

@@ -47,7 +47,10 @@ internal sealed interface ShelfSheet {
             detach = if (!on && inside > 0) detach + folder else detach - folder
         }
     }
-    class Noting(text: String, val back: ShelfSheet? = null, val keep: (String) -> Unit) : ShelfSheet {
+    /** The note of [form], or without one the note of the saved story [record]. */
+    class Noting(text: String, val form: Save? = null, val record: JSONObject? = null) : ShelfSheet {
+        /** The story as the person last saw it. Its note is replaced only while it is that one. */
+        var seen = record
         val had = text.isNotEmpty()
         var text by mutableStateOf(text)
     }
@@ -61,7 +64,7 @@ internal sealed interface ShelfSheet {
 /** What a person does with saved stories, from any page. */
 internal class Shelf(private val reader: Reader) {
     private val library get() = reader.library
-    var sheet by mutableStateOf<ShelfSheet?>(null)
+    var sheet by reader.desk::shelf
     var busy by mutableStateOf(false)
         private set
     /** Why the last change did not happen, for the sheet that asked for it. */
@@ -74,8 +77,8 @@ internal class Shelf(private val reader: Reader) {
     fun askOf(place: String) = if (asked.folder == place) asked else Ask(place)
     val here get() = askOf(reader.path.substringAfter('/', "all"))
     /** What was looked for in saved stories. It stays until the applet closes. */
-    var words by mutableStateOf("")
-    var recent by mutableStateOf(emptyList<String>())
+    var words by reader.desk::words
+    var recent by reader.desk::recent
     fun looked() {
         val clean = words.trim()
         if (clean.isNotEmpty()) recent = (listOf(clean) + recent.filterNot { it.equals(clean, true) }).take(8)
@@ -86,7 +89,7 @@ internal class Shelf(private val reader: Reader) {
     /** Closes the sheet, or goes back to the one that opened it. */
     fun close() = show(when (val now = sheet) {
         is ShelfSheet.Naming -> now.back
-        is ShelfSheet.Noting -> now.back
+        is ShelfSheet.Noting -> now.form
         else -> null
     })
 
@@ -156,26 +159,31 @@ internal class Shelf(private val reader: Reader) {
         }
     }
 
-    fun note(record: JSONObject) {
-        // The note is replaced only while it is the one the person saw. Categories may have changed since.
-        var seen = record
-        suspend fun write(text: String) = library.save(seen.story(), seen, text, seen.folderIds(), savedAt = seen.getLong("savedAtMs"))
-        show(ShelfSheet.Noting(record.savedNote()) { text ->
-            act {
-                try { write(text) } catch (error: LibraryError) {
-                    if (error.status != 409) throw error
-                    val now = library.find(record.getString("itemId"))
-                        ?: throw LibraryError("This story isn’t saved any more, so the note has no place. Copy it if you need it.")
-                    val same = now.savedNote() == seen.savedNote()
-                    seen = now
-                    if (!same) throw LibraryError((if (now.savedNote().isBlank()) "The note was deleted in the meantime."
-                        else "The note changed in the meantime. It now says “${now.savedNote().brief()}”.") + " Save again to replace it.")
-                    write(text)
-                }
-                show(null)
-                reader.say(if (text.isEmpty()) "Note deleted" else "Note saved")
+    fun note(record: JSONObject) = show(ShelfSheet.Noting(record.savedNote(), record = record))
+
+    /** Keeps [text] as the note of [form]. The screen may have been turned since the sheet opened. */
+    fun write(form: ShelfSheet.Noting, text: String) {
+        val record = form.record
+        if (record == null) {
+            form.form?.note = text
+            return show(form.form)
+        }
+        // Categories may have changed since the person saw it, and they stay as they are now.
+        suspend fun put(seen: JSONObject) = library.save(seen.story(), seen, text, seen.folderIds(), savedAt = seen.getLong("savedAtMs"))
+        act {
+            val seen = form.seen ?: record
+            try { put(seen) } catch (error: LibraryError) {
+                if (error.status != 409) throw error
+                val now = library.find(record.getString("itemId"))
+                    ?: throw LibraryError("This story isn’t saved any more, so the note has no place. Copy it if you need it.")
+                form.seen = now
+                if (now.savedNote() != seen.savedNote()) throw LibraryError((if (now.savedNote().isBlank()) "The note was deleted in the meantime."
+                    else "The note changed in the meantime. It now says “${now.savedNote().brief()}”.") + " Save again to replace it.")
+                put(now)
             }
-        })
+            show(null)
+            reader.say(if (text.isEmpty()) "Note deleted" else "Note saved")
+        }
     }
 
     /** Removes a story. One with a note or categories asks first, because they go too. */

@@ -34,8 +34,9 @@ import kotlinx.coroutines.launch
 /** Says what just happened, with one step such as Undo, and leaves by itself. */
 @Composable
 fun <T : Any> Passing(value: T?, text: String, close: () -> Unit, offer: String, modifier: Modifier = Modifier, act: (T) -> Unit) {
-    var last by remember { mutableStateOf(value) }
-    var words by remember { mutableStateOf(text to offer) }
+    val proof = LocalProof.current
+    var last by remember(proof) { mutableStateOf(value) }
+    var words by remember(proof) { mutableStateOf(text to offer) }
     if (value != null) { last = value; words = text to offer }
     val context = LocalContext.current
     val leave by rememberUpdatedState(close)
@@ -46,7 +47,7 @@ fun <T : Any> Passing(value: T?, text: String, close: () -> Unit, offer: String,
             AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS).toLong() else 5000L)
         leave()
     }
-    AnimatedVisibility(value != null, modifier, slideInVertically(Motion.quick()) { it / 2 } + fadeIn(Motion.quick()),
+    key(proof) { AnimatedVisibility(value != null, modifier, slideInVertically(Motion.quick()) { it / 2 } + fadeIn(Motion.quick()),
         slideOutVertically(Motion.quickOut()) { it / 2 } + fadeOut(Motion.quickOut())) {
         val colors = palettes.current
         Row(Modifier.padding(horizontal = 12.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 48.dp).clip(Corner).background(colors.message)
@@ -57,14 +58,17 @@ fun <T : Any> Passing(value: T?, text: String, close: () -> Unit, offer: String,
                 Label(words.second, 14.5f, color = colors.messageAction, weight = FontWeight.Bold)
             }
         }
-    }
+    } }
 }
 
-/** The window under a sheet or a question. It keeps the last value on screen until [open] has run back to zero. */
+/**
+ * The window under a sheet or a question. It keeps the last value on screen until [open] has run back to zero, unless
+ * the account is no longer verified. Then it is gone at once.
+ */
 @Composable
 private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>, enter: AnimationSpec<Float>, close: () -> Unit,
                            speed: () -> Float = { 0f }, content: @Composable BoxScope.(T) -> Unit) {
-    var last by remember { mutableStateOf<T?>(null) }
+    var last by remember(LocalProof.current) { mutableStateOf(value) }
     LaunchedEffect(value) {
         if (value != null) {
             last = value
@@ -73,7 +77,7 @@ private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>
             val fling = speed()
             if (fling < 0f) open.animateTo(0f, Motion.settle(), fling) else open.animateTo(0f, Motion.sheetOut())
             last = null
-        }
+        } else open.snapTo(0f)
     }
     val shown = value ?: last ?: return
     val dismiss by rememberUpdatedState(close)

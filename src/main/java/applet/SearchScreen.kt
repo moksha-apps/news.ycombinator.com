@@ -53,17 +53,18 @@ internal val Search.link get() = "https://hn.algolia.com$path"
  */
 @Composable
 internal fun SearchTop(reader: Reader) {
+    if (reader.searchHidden) return Bar("Search", back = if (reader.pushed) ({ reader.back() }) else null, big = !reader.pushed)
     val request = reader.search
     val history = searchesOf(reader)
     val home = request.idle && !reader.typing && !reader.pushed
-    var words by remember { mutableStateOf(request.query) }
-    var sheet by remember { mutableStateOf("") }
-    // The form that saves a search belongs to the person who opened it.
-    var saving by remember(history) { mutableStateOf(false) }
+    var words by reader::words
+    var sheet by reader.desk::page
     val focus = LocalFocusManager.current
     val field = remember { FocusRequester() }
     val asked = remember { reader.focusSearch }
     LaunchedEffect(reader.focusSearch) { if (reader.focusSearch != asked) field.requestFocus() }
+    // The field had the keyboard before the phone was turned, or before the account was checked again.
+    LaunchedEffect(Unit) { if (reader.typing) runCatching { field.requestFocus() } }
     LaunchedEffect(request.query, reader.typing) {
         if (!reader.typing) { words = request.query; focus.clearFocus() }
     }
@@ -109,9 +110,8 @@ internal fun SearchTop(reader: Reader) {
         if (saved != null && reader.results != null && (saved.fresh > 0 || saved.seen == 0L))
             history.keep(saved.copy(seen = System.currentTimeMillis() / 1000, fresh = 0), saved)
     }
-    Sheet(sheet.takeIf { it.isNotEmpty() && (it != "save" || saving) }, { sheet = "" }) { name ->
-        SearchSheet(reader, name, { saving = it == "save"; sheet = it }, history)
-    }
+    Sheet(sheet.takeIf { it.isNotEmpty() }, { sheet = "" }) { name -> SearchSheet(reader, name, { sheet = it }, history) }
+    Sheet(reader.desk.edit.takeIf { history != null }, { reader.desk.edit = null }) { SaveSearch(reader, it, history) }
 }
 
 @Composable
@@ -124,17 +124,14 @@ internal fun SearchSheet(reader: Reader, name: String, show: (String) -> Unit, h
         "Order" -> OrderChoice(request.sort) { choose(request.copy(sort = it)) }
         "When" -> WhenChoice(request, { show("dates") }) { choose(request.copy(period = it, start = 0, end = 0)) }
         "dates" -> DateRange(request) { choose(request.between(it)) }
-        "More filters" -> MoreFilters(request) { choose(it) }
-        "save" -> SaveSearch(history?.find(request) ?: SavedSearch(request, request.title()), "Save this search") { entry ->
-            show("")
-            if (history == null || !history.current(reader)) return@SaveSearch
-            history.keep(entry.copy(seen = System.currentTimeMillis() / 1000), history.find(request))
-            reader.say("Search saved", "View") { reader.searchFor(reader.searchDefault) }
-        }
+        "More filters" -> MoreFilters(reader.desk, request) { choose(it) }
         else -> {
             SheetTitle(name)
             val kept = history?.find(request)
-            if (history != null && kept == null) Entry("Save this search", symbol = "Alerts") { show("save") }
+            if (history != null && kept == null) Entry("Save this search", symbol = "Alerts") {
+                show("")
+                reader.desk.edit = SearchEdit(SavedSearch(request, request.title()), null)
+            }
             if (history != null && kept != null) Entry("Stop saving this search", symbol = "Saved") { show(""); if (history.current(reader)) history.remove(kept) }
             Entry("Copy link to results", symbol = "Link") { show(""); context.copy(request.link); reader.say("Link copied") }
             Entry("Share", symbol = "Share") { show(""); share(context, request.link) }
@@ -150,9 +147,8 @@ internal fun SearchSheet(reader: Reader, name: String, show: (String) -> Unit, h
 @Composable
 internal fun SearchHome(reader: Reader, end: Dp) {
     val history = searchesOf(reader)
-    // Both close when somebody else is here, or nobody is verified.
+    // It closes when somebody else is here, or nobody is verified.
     var menu by remember(history) { mutableStateOf<SavedSearch?>(null) }
-    var editing by remember(history) { mutableStateOf<SavedSearch?>(null) }
     fun change(act: SearchHistory.() -> Unit) { if (history != null && history.current(reader)) history.act() }
     val plain = reader.searchDefault
     fun top(next: Search) = reader.submit(next.copy(query = "", type = "story", sort = "byPopularity"), null)
@@ -199,7 +195,7 @@ internal fun SearchHome(reader: Reader, end: Dp) {
     }
     Sheet(menu, { menu = null }) { entry ->
         SheetTitle(entry.name)
-        Entry("Rename or change", symbol = "Edit") { menu = null; editing = entry }
+        Entry("Rename or change", symbol = "Edit") { menu = null; reader.desk.edit = SearchEdit(entry, entry) }
         Entry(if (entry.tell) "Stop telling me" else "Tell me about new results", symbol = if (entry.tell) "Quiet" else "Alerts") {
             menu = null; change { keep(entry.copy(tell = !entry.tell), entry) }
         }
@@ -208,11 +204,6 @@ internal fun SearchHome(reader: Reader, end: Dp) {
             change { remove(entry) }
             reader.say("Search deleted", "Undo") { change { if (find(entry.search) == null) keep(entry) } }
         }
-    }
-    Sheet(editing, { editing = null }) { entry ->
-        SaveSearch(entry, "Change this search", true, { next ->
-            history?.find(next)?.takeIf { it.search.archiveKey != entry.search.archiveKey }?.name
-        }) { next -> editing = null; change { keep(next, entry) } }
     }
 }
 
@@ -403,8 +394,8 @@ private fun DateRange(request: Search, apply: (ClosedRange<LocalDate>) -> Unit) 
 private val digits = KeyboardOptions(keyboardType = KeyboardType.Number)
 
 @Composable
-private fun MoreFilters(request: Search, apply: (Search) -> Unit) {
-    val fields = remember(request.query) { ArchiveFilters(request.query) }
+private fun MoreFilters(desk: Desk, request: Search, apply: (Search) -> Unit) {
+    val fields = remember(request.query) { desk.filtersOf(request.query) }
     SheetTitle("More filters")
     Column(Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 14.dp), Arrangement.spacedBy(14.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -432,21 +423,38 @@ private val exact = KeyboardOptions(capitalization = KeyboardCapitalization.None
     autoCorrectEnabled = false, keyboardType = KeyboardType.Uri)
 
 @Composable
-private fun SaveSearch(entry: SavedSearch, title: String, words: Boolean = false, twin: (Search) -> String? = { null },
-                       save: (SavedSearch) -> Unit) {
-    var name by remember(entry) { mutableStateOf(entry.name) }
-    var query by remember(entry) { mutableStateOf(entry.search.query) }
-    var tell by remember(entry) { mutableStateOf(entry.tell) }
-    val next = entry.search.copy(query = query.trim())
-    val taken = twin(next)
-    SheetTitle(title)
+private fun SaveSearch(reader: Reader, edit: SearchEdit, history: SearchHistory?) {
+    val was = edit.was
+    val next = edit.entry.search.copy(query = edit.query.trim())
+    val taken = if (was == null) null else history?.find(next)?.takeIf { it.search.archiveKey != was.search.archiveKey }?.name
+    SheetTitle(if (was == null) "Save this search" else "Change this search")
     Column(Modifier.padding(start = Gutter, end = Gutter, top = 14.dp, bottom = 6.dp), Arrangement.spacedBy(14.dp)) {
-        Field("Name") { Input(name, "Name", Modifier.fillMaxWidth()) { name = it.take(80) } }
-        if (words) Field("Looks for", error = if (taken == null) "" else "“$taken” already looks for this.") { Input(query, "Words", Modifier.fillMaxWidth(), keyboard = exact) { query = it.take(200) } }
+        Field("Name") { Input(edit.name, "Name", Modifier.fillMaxWidth()) { edit.name = it.take(80) } }
+        if (was != null) Field("Looks for", error = if (taken == null) "" else "“$taken” already looks for this.") {
+            Input(edit.query, "Words", Modifier.fillMaxWidth(), keyboard = exact) { edit.query = it.take(200) }
+        }
     }
-    Entry("Tell me about new results", "Checked while the applet is open", on = tell) { tell = !tell }
-    Action("Save", Modifier.padding(start = Gutter, end = Gutter, top = 12.dp).fillMaxWidth(), Tone.MAIN, enabled = name.isNotBlank() && taken == null) {
-        save(entry.copy(search = next, name = name.trim(), tell = tell))
+    Entry("Tell me about new results", "Checked while the applet is open", on = edit.tell) { edit.tell = !edit.tell }
+    Action("Save", Modifier.padding(start = Gutter, end = Gutter, top = 12.dp).fillMaxWidth(), Tone.MAIN, enabled = edit.name.isNotBlank() && taken == null) {
+        reader.desk.edit = null
+        if (history == null || !history.current(reader)) return@Action
+        val entry = edit.entry.copy(search = next, name = edit.name.trim(), tell = edit.tell)
+        if (was != null) return@Action history.keep(entry, was)
+        history.keep(entry.copy(seen = System.currentTimeMillis() / 1000), history.find(next))
+        reader.say("Search saved", "View") { reader.searchFor(reader.searchDefault) }
+    }
+}
+
+/** In place of a search while the site has not said that the one who made it is here. */
+@Composable
+internal fun HiddenSearch(reader: Reader) {
+    var late by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(4000); late = true }
+    if (!late && !reader.accountUnavailable) Loading { repeat(9) { StoryBones(it) } }
+    else Middle {
+        Empty(Art.ARCH, "Your search is hidden", "It shows again once Hacker News says you are the one signed in.") {
+            Action("Start a new search", tone = Tone.MAIN) { reader.newSearch() }
+        }
     }
 }
 
