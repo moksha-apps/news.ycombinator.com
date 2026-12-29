@@ -41,7 +41,7 @@ internal fun Reader.openHiring() {
 @Composable
 internal fun HiringSearch(reader: Reader) {
     LaunchedEffect(reader.rows, reader.failure) {
-        val latest = reader.rows?.let { rows -> rows.filter { hiringName(it) != null }.also { reader.hiringThreads = it } }
+        val latest = reader.rows?.let { rows -> rows.filter { hiringName(it) != null }.also { reader.hiringThreads = it.map(::publicRow) } }
             ?.firstOrNull { hiringName(it)?.first.equals(JOBS, ignoreCase = true) }
         if (latest != null) reader.replace("/item?id=" + latest.text("id"))
         // Without one the list itself, or what went wrong with it, is the answer.

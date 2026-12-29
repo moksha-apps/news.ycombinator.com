@@ -55,17 +55,20 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
      * that person, so a row keeps them only if it names the same document and person itself, and shows them only while
      * both are proven. Any other row loses them here for good. A later read under the proof brings them back.
      */
-    private inner class Read(rows: List<JSONObject>, private val by: String? = proof) {
+    private inner class Read(rows: List<JSONObject>, private val by: String? = proof,
+                             private val from: Set<String> = rows.mapNotNullTo(HashSet()) { it.text("seenBy").ifEmpty { null } }) {
         private val raw = rows.map { row ->
             val from = row.text("seenBy")
             if (from.isNotEmpty() && from != by) stripped = true
-            if (from.isNotEmpty() && from == by) row else publicRow(row)
+            if (from.isNotEmpty() && from == by) stamped(row) else publicRow(row)
         }
         private val plain by lazy { raw.map(::publicRow) }
         val shown get() = if (by != null && by == proof) raw else plain
         /** The same rows, as an earlier part of a list that grew. */
-        fun earlier() = Read(raw.map { JSONObject(it.toString()).put("earlier", true) }, by)
-        fun without(ids: Set<String>) = Read(raw.filter { it.text("id") !in ids }, by)
+        fun earlier() = Read(raw.map { JSONObject(it.toString()).put("earlier", true) }, by, from)
+        fun without(ids: Set<String>) = Read(raw.filter { it.text("id") !in ids }, by, from)
+        /** It names another document or person than [now], which is proven. */
+        fun strange(now: String) = from.any { it != now }
         val ids get() = raw.map { it.text("id") }
     }
     /** The document whose reader was proven last and that reader, as its rows name them. Empty without a proof. */
@@ -77,6 +80,33 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private fun prove(page: String, name: String) {
         seen = if (page.isEmpty()) "" else "$page $name"
         if (stripped) { stripped = false; proofs++ }
+    }
+    /** The votes and controls of [row] are those of whoever is proven now, in the page that proved it. */
+    internal fun stands(row: JSONObject) = row.text("seenBy").let { it.isNotEmpty() && it == proof }
+    /** A row that a menu kept. Once its proof is gone it says only what anyone may read. */
+    private fun current(row: JSONObject) = if (row.has("seenBy") && !stands(row)) publicRow(row) else row
+
+    /** The page on screen came from another document than the one that is proven, so its votes can't be shown. */
+    private val misread get() = proof.let { now ->
+        now != null && !refreshing && (reads.orEmpty().drop(older.size) + listOfNotNull(detailRead)).any { it.strange(now) }
+    }
+    /** That page was already asked for once more in this visit. */
+    private var mended by mutableStateOf(false)
+
+    /**
+     * Reads a page once more when its rows and the proof belong to different documents, whichever came first. Once for
+     * each time the page is opened, refreshed or grown, so a page that never agrees shows no votes and is left alone.
+     */
+    private suspend fun mend() {
+        fun due() = misread && !mended && !inWebsite && !formShown && !actions.busy
+        while (true) {
+            snapshotFlow { due() }.first { it }
+            // The other half of a page that just opened may still be on its way.
+            delay(2000)
+            if (!due()) continue
+            mended = true
+            session.loadPath("primary", if (route == "/item") path else tail)
+        }
     }
     /** The colours and reading size now on screen, for the header that stays above a website. */
     internal var look: Palette? = null
@@ -254,7 +284,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     internal var preferences: Reading? = null
     internal var browse: (String) -> Unit = {}
     private var firstTextPost = false
-    var storyMenu by mutableStateOf<JSONObject?>(null)
+    private var storyRow by mutableStateOf<JSONObject?>(null)
+    private val shownStory by derivedStateOf { storyRow?.let(::current) }
+    var storyMenu: JSONObject?
+        get() = shownStory
+        set(value) { storyRow = value }
     internal val shelf = Shelf(this)
     internal val people = People(this)
     internal val posting = Posting(this)
@@ -374,13 +408,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         val client = session
         // Nothing may stand between this question and the request.
         if (!allowed()) return null
-        val answer = withTimeoutOrNull(15000) {
-            client.readerRows("search", "search_hits", request.requestKey(visit), request.size + 1).use { stream ->
-                stream.states.first { it is FeedState.Failed || it is FeedState.Rows && it.complete && it.total == it.items.size }
-            }
-        }
-        if (!allowed() || answer !is FeedState.Rows || answer.cached || answer.items.firstOrNull()?.value?.has("meta") != true) return null
-        return answer.items.mapNotNull { it.value.optJSONObject("story") ?: it.value.optJSONObject("comment") }
+        val found = client.publicRows("search", "search_hits", request.requestKey(visit), request.size + 1, 15000)?.rows
+        if (!allowed() || found?.firstOrNull()?.has("meta") != true) return null
+        return found.mapNotNull { it.optJSONObject("story") ?: it.optJSONObject("comment") }
     }
 
     fun showMoreResults() {
@@ -471,6 +501,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     /** The months of the hiring threads, newest first, once they have been listed. */
+    /** The months to choose from. They outlive the page they were read on, so they are public. */
     internal var hiringThreads by mutableStateOf<List<JSONObject>>(emptyList())
     /** The latest hiring thread is being looked up. */
     internal var seekingHiring by mutableStateOf(false)
@@ -505,7 +536,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
     internal var earlier by mutableStateOf<EarlierPosts?>(null)
     /** The comment whose menu is open. */
-    var commentMenu by mutableStateOf<JSONObject?>(null)
+    private var commentRow by mutableStateOf<JSONObject?>(null)
+    private val shownComment by derivedStateOf { commentRow?.let(::current) }
+    var commentMenu: JSONObject?
+        get() = shownComment
+        set(value) { commentRow = value }
     var previewAge by mutableStateOf<Long?>(null)
         private set
     private var openingRead by mutableStateOf<Read?>(null)
@@ -714,6 +749,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         observeAccount(foreground)
                         val elsewhere = strayed
                         strayed = false
+                        mended = false
                         if (path == "@post") posting.returned()
                         if (path.startsWith("@reply:")) { answers.returned(); read(false) }
                         else if (path == "/submit" || route in listOf("/hidden", "/upvoted")) read(false)
@@ -751,7 +787,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private var accountWatch: Job? = null
     private var pendingAccountRecovery = false
     private var verifyingAccount = false
-    private var inWebsite = false
+    private var inWebsite by mutableStateOf(false)
     /**
      * The main website's layer draws search from the moment a page there starts to open, so that its
      * progress, its failure and its cancel control are in view. The next search takes it back.
@@ -781,7 +817,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     /** The context whose website covers the applet's screens. */
     private var website: String? = null
     /** The site's own page was in front, so a form on it may hold words that the applet does not have. */
-    private var formShown = false
+    private var formShown by mutableStateOf(false)
     internal val holdsForm get() = formShown
     private var leavingForm: Job? = null
     /** How Back goes on once the form may be left. It can also close the applet. */
@@ -1163,13 +1199,24 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     /** Reads a feed, and reads it again under a new proof when rows had come without one. */
-    private suspend fun observe(name: String, key: String, limit: Int, update: (List<JSONObject>) -> Unit) {
-        if (name.startsWith("search_")) follow("search", name, key, limit, update)
-        else snapshotFlow { proofs }.collectLatest { follow("primary", name, key, limit, update) }
+    private suspend fun observe(name: String, key: String, limit: Int, update: (Read) -> Unit) =
+        observe(name, key, limit, { it }, update)
+
+    /** The same for a feed that holds one value. */
+    private suspend fun observe(name: String, key: String, update: (JSONObject?) -> Unit) =
+        observeRead(name, key) { update(it?.shown?.first()) }
+    /** One value with where it was read, for a story whose votes the next proof can bring back. */
+    private suspend fun observeRead(name: String, key: String, update: (Read?) -> Unit) =
+        observe(name, key, 1, { it.optJSONObject("value") }) { update(it.takeIf { read -> read.shown.isNotEmpty() }) }
+
+    private suspend fun observe(name: String, key: String, limit: Int, open: (JSONObject) -> JSONObject?, update: (Read) -> Unit) {
+        if (name.startsWith("search_")) follow("search", name, key, limit, open, update)
+        else snapshotFlow { proofs }.collectLatest { follow("primary", name, key, limit, open, update) }
     }
 
-    private suspend fun follow(context: String, name: String, key: String, limit: Int, update: (List<JSONObject>) -> Unit) {
-        session.readerRows(context, name, key, limit).use { sub ->
+    /** Every live row passes here, and [Read] compares it with the proof before anything else sees it. */
+    private suspend fun follow(context: String, name: String, key: String, limit: Int, open: (JSONObject) -> JSONObject?, update: (Read) -> Unit) {
+        session.liveRows(context, name, key, limit).use { sub ->
             sub.states.collect { state ->
                 when (state) {
                     is FeedState.Rows -> {
@@ -1182,7 +1229,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         }
                         if (current) {
                             if (state.cached && (rows != null || account.isNotEmpty())) return@collect
-                            update(state.items.map { it.value })
+                            update(Read(state.items.mapNotNull { open(it.value) }))
                             if (state.cached) {
                                 previewAge = state.ageMs
                                 cachedRows = true
@@ -1242,6 +1289,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     private fun load(load: Boolean, leftInfo: Boolean = false) {
+        if (load) mended = false
         val key = if (path.startsWith("@") || route == "/item") path else tail
         val route = key.substringBefore('?')
         watch = active?.launch {
@@ -1250,8 +1298,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 if (!key.startsWith("@") || key.startsWith("@reply:")) {
                     val target = if (key.startsWith("@reply:")) "/item?id=" + key.substringAfter(':') else key
                     launch {
-                        observe("site_notice", target, 1) { records ->
-                            val notice = records.firstOrNull()?.optJSONObject("value") ?: return@observe
+                        observe("site_notice", target) { notice ->
+                            if (notice == null) return@observe
                             if (notice.text("kind") !in setOf("break", "rate", "flagged")) return@observe
                             siteNotice = notice
                             if (notice.text("kind") == "rate") slowed++
@@ -1284,13 +1332,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                             if (clean == true) active?.launch { if (path == key && !inWebsite) { formShown = false; read(true) } }
                             else failure = "Hacker News shows another page now"
                         }
-                        observe("item_head", target, 1) { records ->
-                            detail = records.firstOrNull()?.optJSONObject("value")
-                        }
+                        observeRead("item_head", target) { detailRead = it }
                     } else if (key == "/submit" && failure.isEmpty()) {
-                        observe("submit_form", key, 1) { records ->
-                            form = records.firstOrNull()?.optJSONObject("value")
-                        }
+                        observe("submit_form", key) { form = it }
                     }
                     return@launch
                 }
@@ -1335,7 +1379,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         }
                         // Losing the proof ends the request, and the next proof has to be of the same person.
                         snapshotFlow { searchProven }.collectLatest { proven ->
-                            if (proven) observe("search_hits", request.archiveKey, request.size + 1) { hits ->
+                            if (proven) observe("search_hits", request.archiveKey, request.size + 1) { answer ->
+                                val hits = answer.shown
                                 val meta = hits.firstOrNull()?.optJSONObject("meta") ?: return@observe
                                 if (!searchProven) return@observe
                                 results = meta
@@ -1356,6 +1401,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                     failure = "This page can’t be opened"
                     return@launch
                 }
+                launch { mend() }
                 coroutineScope {
                     launch {
                         delay(15000)
@@ -1367,19 +1413,15 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                             return@coroutineScope
                         }
                         "/user" -> {
-                            observe("user_profile", key, 1) { values ->
-                                val user = values.firstOrNull()?.optJSONObject("value")
-                                    ?.takeIf { validUser(it.text("name")) && it.text("name") == key.substringAfter("id=") }
-                                user?.remove("own")
-                                profile = user
+                            observe("user_profile", key) { user ->
+                                profile = user?.takeIf { validUser(it.text("name")) && it.text("name") == key.substringAfter("id=") }
                                 rows = emptyList()
                                 failure = ""
                             }
                             return@coroutineScope
                         }
                         "/newsguidelines.html", "/newsfaq.html", "/formatdoc", "/lists", "/leaders", "/topcolors" -> {
-                            observe("info_page", key, 1) {
-                                val info = it.firstOrNull()?.optJSONObject("value")
+                            observe("info_page", key) { info ->
                                 val listed = info?.let(::infoRows)
                                 detail = info.takeIf { listed == null }
                                 rows = listed.orEmpty()
@@ -1399,14 +1441,14 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                             if (name == owner) coroutineScope {
                                 fun current() = account == owner && generation == stamp && key == path && !inWebsite
                                 launch {
-                                    observe("list_paging", key, 1) { values ->
-                                        val link = values.firstOrNull()?.optJSONObject("value")?.optJSONObject("more")?.text("url")
+                                    observe("list_paging", key) { paging ->
+                                        val link = paging?.optJSONObject("more")?.text("url")
                                         if (current()) more = nextPage(key, link)
                                     }
                                 }
                                 observe(if (listsComments) "list_comments" else "list_stories", key, 60) {
                                     if (current()) {
-                                        rows = it
+                                        place(listOf(it))
                                         failure = ""
                                     }
                                 }
@@ -1415,8 +1457,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         return@coroutineScope
                     }
                     launch {
-                        observe("list_paging", key, 1) { values ->
-                            val link = values.firstOrNull()?.optJSONObject("value")?.optJSONObject("more")?.text("url")
+                        observe("list_paging", key) { paging ->
+                            val link = paging?.optJSONObject("more")?.text("url")
                             more = nextPage(key, link)
                         }
                     }
@@ -1426,7 +1468,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         else -> "list_stories"
                     }
                     observe(feed, key, 60) { page ->
-                        place(older + Read(page).without(older.flatMapTo(HashSet()) { it.ids }))
+                        place(older + page.without(older.flatMapTo(HashSet()) { it.ids }))
                         extending = false
                         failure = ""
                     }
@@ -1551,9 +1593,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             failure = ""
         }
         launch {
-            observe("item_head", key, 1) { values ->
+            observeRead("item_head", key) { value ->
                 openingStory = null
-                detail = values.firstOrNull()?.optJSONObject("value")
+                detailRead = value
                 val head = detail?.optJSONObject("head")
                 head?.optJSONObject("story")?.let { story ->
                     val prefs = preferences ?: return@let
@@ -1581,7 +1623,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 }
                 launch {
                     observe("item_thread", if (index == 0) key else "$key#$index", 200) { comments ->
-                        loaded[index] = Read(comments)
+                        loaded[index] = comments
                         publishLoaded()
                     }
                 }

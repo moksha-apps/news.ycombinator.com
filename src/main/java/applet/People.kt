@@ -1,10 +1,8 @@
 package applet
 
 import androidx.compose.runtime.*
-import computer.nirvana.moksha.sdk.FeedState
 import java.util.UUID
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -45,7 +43,7 @@ internal class People(private val reader: Reader) {
 
     private suspend fun profile(owner: String): JSONObject {
         check(reader.account == owner && reader.library.session.verifyAccount("primary") && reader.account == owner)
-        val value = ask("profile", owner).single()
+        val value = ask("profile", owner, own = true).single()
         check(reader.account == owner && value.text("name") == owner)
         return value
     }
@@ -62,14 +60,12 @@ internal class People(private val reader: Reader) {
         catch (_: Exception) { null }
     }
 
-    internal suspend fun ask(part: String, name: String, owner: String = ""): List<JSONObject> {
+    /** Only the person's [own] profile says anything about them. Every other answer is what anyone may read. */
+    private suspend fun ask(part: String, name: String, owner: String = "", own: Boolean = false): List<JSONObject> {
         val token = JSONArray(listOf(part, name, UUID.randomUUID().toString(), owner)).toString()
-        val answer = withTimeoutOrNull(20_000) {
-            reader.library.session.readerRows("primary", "person_source", token, 2).use { stream ->
-                stream.states.first { it is FeedState.Failed || it is FeedState.Rows && it.complete && it.items.size == it.total }
-            }
-        }
-        check(answer is FeedState.Rows && !answer.cached)
-        return answer.items.map { it.value }
+        val session = reader.library.session
+        val answer = if (own) session.ownProfile(token, 20_000)
+            else session.publicRows("primary", "person_source", token, 2, 20_000)
+        return checkNotNull(answer?.rows)
     }
 }

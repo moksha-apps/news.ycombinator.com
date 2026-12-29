@@ -14,6 +14,12 @@ async function pageOf(path: string, signal: AbortSignal) {
 /** The submit pages name nobody. Then the page that is fetched has to prove the account by itself. */
 export const mayBe = (owner: string) => [null, owner].includes(account(document));
 
+const personal = /^(?:can[A-Z].*|voted|downvoted|flagged|vouched|own|seenBy)$/;
+
+/** What anyone may read of a fetched row. Its page is not the open one, whose account was proven. */
+const publicOf = <T extends object>(row: T | null) =>
+  row && Object.fromEntries(Object.entries(row).filter(([key]) => !personal.test(key)));
+
 /**
  * Reads about one person beside the page that is open: `["profile", name, visit]` is the
  * signed-in account's own profile, `["latest", name, visit]` anybody's newest comment and
@@ -45,7 +51,7 @@ export const loadPerson: FeedLoad = async (key, signal, feed) => {
     const item = table && head.read(table);
     if (signal.aborted) return;
     if (account(page) !== owner || !mayBe(owner) || !item || (item.story ?? item.comment)?.id !== name) throw Error("Check the current account");
-    feed.publish([{ key: name, value: { story: item.story, text: item.text, comment: item.comment } }], { complete: true });
+    feed.publish([{ key: name, value: { story: publicOf(item.story), text: item.text, comment: publicOf(item.comment) } }], { complete: true });
   } else if (part === "latest") {
     const page = await pageOf("/threads?id=" + name, signal);
     if (signal.aborted) return;
@@ -53,6 +59,6 @@ export const loadPerson: FeedLoad = async (key, signal, feed) => {
     const rows = [...page.querySelectorAll("#hnmain tr.athing")].map(row => comment(row));
     // A row that can't be read could be a newer one of theirs.
     const latest = rows.find(row => !row || row.author === name);
-    feed.publish(latest ? [{ key: latest.id, value: latest }] : [], { complete: true });
+    feed.publish(latest ? [{ key: latest.id, value: publicOf(latest) }] : [], { complete: true });
   } else throw Error("Unknown part");
 };

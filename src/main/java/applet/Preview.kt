@@ -32,6 +32,20 @@ internal fun publicRow(row: JSONObject): JSONObject {
     }
 }
 
+/** A discussion says once where it was read. Its story or comment says it too, for a menu keeps only that part. */
+internal fun stamped(row: JSONObject): JSONObject {
+    val head = row.optJSONObject("head") ?: return row
+    val from = row.text("seenBy")
+    fun JSONObject.with(key: String, value: Any) = JSONObject().also { copy ->
+        for (name in keys()) copy.put(name, get(name))
+        copy.put(key, value)
+    }
+    val signed = listOf("story", "comment").fold(head) { all, part ->
+        all.optJSONObject(part)?.let { all.with(part, it.with("seenBy", from)) } ?: all
+    }
+    return row.with("head", signed)
+}
+
 private fun hasControls(value: Any): Boolean = when (value) {
     is JSONObject -> value.keys().asSequence().any { control(it) || hasControls(value.get(it)) }
     is JSONArray -> (0 until value.length()).any { hasControls(value.get(it)) }

@@ -101,8 +101,8 @@ class Actions(private val reader: Reader) {
     /** An action left the site on another page than the one the list came from. */
     private var astray = false
 
-    /** What the site says the person did. It counts only while they are verified, also in a row kept by a menu. */
-    private fun marked(row: JSONObject, field: String) = reader.searcher != null && row.optBoolean(field)
+    /** What the site says the person did. It counts only while they are verified in the document it was read in. */
+    private fun marked(row: JSONObject, field: String) = reader.stands(row) && row.optBoolean(field)
 
     /** The vote as the screen should show it. [Vote.act] is null where this row cannot take one. */
     internal fun voteOf(row: JSONObject, done: String = "Upvoted"): Vote {

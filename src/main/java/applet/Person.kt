@@ -22,9 +22,11 @@ internal fun ColumnScope.PersonPage(reader: Reader, end: Dp) {
     val user = reader.profile
     val missing = user == null && reader.rows != null
     var menu by remember { mutableStateOf(false) }
-    var latest by remember(name) { mutableStateOf<JSONObject?>(null) }
-    var looking by remember(name) { mutableStateOf(true) }
-    LaunchedEffect(name, user != null, reader.readAt) {
+    // Someone else can be shown other comments, so an answer stays with whoever asked for it.
+    val asker = reader.searcher
+    var latest by remember(name, asker) { mutableStateOf<JSONObject?>(null) }
+    var looking by remember(name, asker) { mutableStateOf(true) }
+    LaunchedEffect(name, asker, user != null, reader.readAt) {
         if (user == null) return@LaunchedEffect
         try { latest = reader.people.latest(name) } catch (stopped: CancellationException) { throw stopped } catch (_: Exception) { }
         looking = false

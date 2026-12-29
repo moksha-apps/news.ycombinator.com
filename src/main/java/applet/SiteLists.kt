@@ -75,14 +75,10 @@ internal class SiteLists(private val reader: Reader, private val store: SharedPr
 
     private suspend fun fetch(owner: String, source: String, path: String): Pair<JSONObject, ListBatch>? {
         val token = JSONArray(listOf(owner, source, path, UUID.randomUUID().toString())).toString()
-        val response = withTimeoutOrNull(20000) {
-            reader.library.session.readerRows("primary", "library_source", token, 101).use { stream ->
-                stream.states.first { it is FeedState.Failed || it is FeedState.Rows && it.complete && it.items.size == it.total }
-            }
-        } ?: return null
-        if (response !is FeedState.Rows || response.cached) throw LibraryError("Check this list on Hacker News.")
-        val header = response.items.first().value
-        val items = response.items.drop(1).map { it.value }
+        val answer = reader.library.session.publicRows("primary", "library_source", token, 101, 20000) ?: return null
+        val rows = answer.rows ?: throw LibraryError("Check this list on Hacker News.")
+        val header = rows.first()
+        val items = rows.drop(1)
         check(header.optInt("expected", -1) == items.size)
         return header to ListBatch(header.text("next"), items, header.text("newest"), header.optBoolean("whole"))
     }
