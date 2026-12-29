@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.delay
@@ -168,7 +169,14 @@ private fun Navigation(reader: Reader) {
                 val fill by animateFloatAsState(if (chosen) .14f else 0f, Motion.quick(), label = "place")
                 Column(Modifier.weight(1f).heightIn(min = 56.dp)
                     .selectable(chosen, role = Role.Tab) { reader.tab(target) }
-                    .semantics { if (replies > 0) contentDescription = "$title, " + if (replies == 1) "1 new reply" else "$replies new replies" }
+                    // The words below belong to the tab, so a screen reader meets one tab and nothing inside it.
+                    .clearAndSetSemantics {
+                        text = AnnotatedString(title)
+                        role = Role.Tab
+                        selected = chosen
+                        onClick { reader.tab(target); true }
+                        if (replies > 0) contentDescription = "$title, " + if (replies == 1) "1 new reply" else "$replies new replies"
+                    }
                     .padding(top = 9.dp, bottom = 7.dp), Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
                     Box {
                         Symbol(symbol, tint.copy(alpha = fill), 23, filled = true)
