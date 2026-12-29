@@ -56,12 +56,13 @@ internal fun Feed(reader: Reader, modifier: Modifier) {
         if (it == current) reader.tab(reader.path) else reader.choose(main[it].path)
     }
     Status(reader)
+    // A list that a swipe brings into view only shows what is there, until it is the one in front.
     HorizontalPager(pager, modifier, beyondViewportPageCount = 1, key = { main[it].path }) { index ->
         val path = main[index].path
         val near by remember(index) { derivedStateOf { abs(pager.currentPage + pager.currentPageOffsetFraction - index) < 1f } }
         val ready = prepared(reader, pager, index, near) || near
         if (path == reader.path && reader.siteNotice != null) Interruption(reader)
-        else if (ready) Beside({ path != reader.path }, { pager.isScrollInProgress }) { Listing(reader, 0.dp, path, near) { pager.isScrollInProgress } }
+        else if (ready) Resting({ path != reader.path }) { Listing(reader, 0.dp, path, near) { pager.isScrollInProgress } }
         else Spacer(Modifier.fillMaxSize())
     }
 }
@@ -88,19 +89,6 @@ private fun prepared(reader: Reader, pager: PagerState, index: Int, near: Boolea
 
 /** The rows a list showed last, for whom, and what was proven about them then. */
 private class Drawn(var rows: List<JSONObject>? = null, var owner: String = "", var proof: Any? = null)
-
-/**
- * A list that a swipe brings into view only shows what is there. Until it is the one in front it takes no taps and has
- * nothing for the keyboard or a screen reader. A drag still turns the page.
- */
-@Composable
-private fun Beside(beside: () -> Boolean, moving: () -> Boolean, content: @Composable () -> Unit) {
-    val asked by rememberUpdatedState(beside)
-    val inert = remember { { asked() } }
-    Box(Modifier.still(moving, inert).then(if (beside()) Modifier.clearAndSetSemantics { } else Modifier)) {
-        CompositionLocalProvider(LocalInert provides inert, content = content)
-    }
-}
 
 /** The line some lists start with. */
 @Composable
@@ -179,7 +167,7 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: 
         val faint = remember(arrived) { { arrived.value < .5f } }
         Box(Modifier.weight(1f).fillMaxWidth().background(page)) {
             Pull(front && reader.refreshing, Modifier.fillMaxSize(), { reader.refresh() }) {
-                LazyColumn(Modifier.fillMaxSize().still(inert = faint), if (waiting) rememberLazyListState() else scroll,
+                Resting(faint) { LazyColumn(Modifier.fillMaxSize(), if (waiting) rememberLazyListState() else scroll,
                     PaddingValues(bottom = end + if (front && reader.route == "/item") 72.dp else 0.dp), userScrollEnabled = front) {
                     if (!front || reader.onMainList) item(key = "top") {
                         Column {
@@ -221,7 +209,7 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: 
                             Modifier.fillMaxWidth().padding(Gutter)) { reader.open(reader.more) }
                     }
                     if (grows && !list.isNullOrEmpty()) item(key = "end") { ListEnd(reader) }
-                }
+                } }
             }
             if (front) NextComment(reader, Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = end + 18.dp))
         }
@@ -257,7 +245,7 @@ private fun Centred(alone: Boolean, content: @Composable () -> Unit) {
 /** Results of the search before this one. They show where the new ones will be, nothing more. */
 @Composable
 private fun Past(content: @Composable () -> Unit) =
-    Box(Modifier.graphicsLayer { alpha = .45f }.clearAndSetSemantics { }.still { true }) { CompositionLocalProvider(LocalInert provides { true }, content = content) }
+    Box(Modifier.graphicsLayer { alpha = .45f }) { Resting({ true }, content) }
 
 /** The next page on its way, or the end of the list. */
 @Composable

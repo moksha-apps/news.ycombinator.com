@@ -63,12 +63,13 @@ internal fun Story(row: JSONObject, reader: Reader, kept: SavedLook? = null) {
     }
     val glow = animateFloatAsState(if (reader.pointed == id) 1f else 0f, Motion.page(), label = "pointed")
     val marked = palettes.current.marked
+    val inert = LocalInert.current
     Column(Modifier.fillMaxWidth().background(page).drawBehind { if (glow.value > 0f) drawRect(marked, alpha = glow.value) }.held(if (kept == null) "Story options" else "Select") {
         if (kept == null) reader.storyMenu = row else kept.hold()
     }) {
         Column(Modifier.padding(start = Gutter, end = 4.dp, top = 4.dp)) {
             Row {
-                Column(Modifier.weight(1f).clickable(role = Role.Button) { reader.item(id) }.padding(top = 9.dp, bottom = 2.dp)) {
+                Column(Modifier.weight(1f).clickable(role = Role.Button) { if (!inert()) reader.item(id) }.padding(top = 9.dp, bottom = 2.dp)) {
                     Title(row, reader)
                     if (reader.searching && row.text("excerpt").isNotBlank())
                         SearchMatch(row.text("excerpt"), reader.search.query, Modifier.padding(top = 4.dp), excerpt = true)
@@ -77,7 +78,7 @@ internal fun Story(row: JSONObject, reader: Reader, kept: SavedLook? = null) {
                         Label(kept.categories.joinToString(", "), 13f, color = accent, weight = FontWeight.Bold, lines = 1)
                     }
                 }
-                if (linked) IconAction("Website", "Open link", accent) { reader.article(row) }
+                if (linked) IconAction("Website", "Open link", accent) { if (!inert()) reader.article(row) }
                 else Spacer(Modifier.width(44.dp))
             }
             if (kept != null && kept.note.isNotEmpty()) SavedNote(kept.note, Modifier.padding(top = 6.dp, bottom = 2.dp, end = Gutter - 4.dp))
@@ -159,6 +160,8 @@ private fun Marks(row: JSONObject, reader: Reader, kept: SavedLook?) {
     val score = vote.score
     val comments = row.text("comments")
     val job = row.jobRow
+    // Another list may have come to the front since the finger landed.
+    val inert = LocalInert.current
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
         if (job) Row(Modifier.weight(2.2f), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
             Symbol("Job", muted, 17)
@@ -168,19 +171,19 @@ private fun Marks(row: JSONObject, reader: Reader, kept: SavedLook?) {
             // A bookmark made without a score has nothing to vote on.
             if (score != null || vote.act != null) Mark("Vote", score?.let(::grouped) ?: "",
                 vote.spoken + if (points == null) "" else ", $points",
-                Modifier.weight(1f), vote.on, up, score, enabled = vote.act != null, sure = vote.known) { vote.act?.invoke() }
+                Modifier.weight(1f), vote.on, up, score, enabled = vote.act != null, sure = vote.known) { if (!inert()) vote.act?.invoke() }
             else Spacer(Modifier.weight(1f))
             val rules = reader.preferences
             val fresh by remember(row, rules) { derivedStateOf { rules?.newCount(row) ?: 0 } }
             val total = count(comments).toIntOrNull() ?: 0
-            Discussion(total.takeIf { comments.isNotBlank() }, fresh, Modifier.weight(1.2f)) { reader.item(id) }
+            Discussion(total.takeIf { comments.isNotBlank() }, fresh, Modifier.weight(1.2f)) { if (!inert()) reader.item(id) }
         }
         // Saving another story leaves this row as it is.
         val saved = kept != null || remember(id, reader) { derivedStateOf { reader.library.has(id) } }.value
         Mark("Saved", "", if (saved) "Saved, change categories" else "Save",
-            Modifier.weight(.8f).held("Choose categories") { kept?.choose?.invoke() ?: reader.save(row) }, saved) { kept?.choose?.invoke() ?: reader.keep(row) }
-        Mark("Share", "", "Share", Modifier.weight(.8f)) { reader.sharing = row }
-        IconAction("More", "Story options", muted) { if (kept == null) reader.storyMenu = row else kept.menu() }
+            Modifier.weight(.8f).held("Choose categories") { kept?.choose?.invoke() ?: reader.save(row) }, saved) { if (!inert()) kept?.choose?.invoke() ?: reader.keep(row) }
+        Mark("Share", "", "Share", Modifier.weight(.8f)) { if (!inert()) reader.sharing = row }
+        IconAction("More", "Story options", muted) { if (inert()) Unit else if (kept == null) reader.storyMenu = row else kept.menu() }
     }
 }
 

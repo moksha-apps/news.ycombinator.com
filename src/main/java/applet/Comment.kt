@@ -61,8 +61,7 @@ fun Comment(row: JSONObject, reader: Reader, head: Boolean = false) {
         }
         AnimatedVisibility(!closed, enter = expandVertically(Motion.quick()) + fadeIn(Motion.quick()),
             exit = shrinkVertically(Motion.quick()) + fadeOut(Motion.quickOut())) {
-            // While it folds away it is only a picture.
-            Column((if (closed) Modifier.still { true }.clearAndSetSemantics { } else Modifier).fillMaxWidth().padding(start = inset, end = 14.dp)) {
+            Leaving(!closed) { Column(Modifier.fillMaxWidth().padding(start = inset, end = 14.dp)) {
                 val faded = row.optBoolean("faded") || row.text("killed").isNotEmpty() || reader.actions.has(CommentMark.DOWNVOTE, row)
                 val words by animateColorAsState(if (faded) muted else ink, Motion.quick(), label = "words")
                 // Why the person gets to see it is said only when their own settings say so.
@@ -74,7 +73,7 @@ fun Comment(row: JSONObject, reader: Reader, head: Boolean = false) {
                     "Website", small = true) { reader.fullComment(id) }
                 Vouch(row, reader)
                 if (thread) Answers(row, reader) else Belongs(row, reader)
-            }
+            } }
         }
     }
 }

@@ -149,42 +149,73 @@ fun Pull(refreshing: Boolean, modifier: Modifier = Modifier, reload: () -> Unit,
     }
 }
 
-/** True for rows that only show where newer ones will be. It is asked when a finger lands, so a change draws nothing again. */
-val LocalInert = staticCompositionLocalOf { { false } }
+/**
+ * Whether a part of the page is only a picture right now. It is asked when a finger lands and again when it lifts, so a
+ * change draws nothing again. [turns] counts how often it became one, for a press that outlasts a short change.
+ */
+class Inert(private val now: () -> Boolean) {
+    var turns = 0
+        internal set
+    operator fun invoke() = now()
+}
+val LocalInert = staticCompositionLocalOf { Inert { false } }
 
 /**
  * What is on its way in or out, or only stands beside the page. While it is [inert] it takes no focus, no key and no
- * new touch, and one that began before does nothing when it lifts. A drag still moves the page around it, and a touch
- * that became one ([moving]) keeps its end. A screen reader is told apart, where the page is drawn.
+ * new touch. A touch that began before does nothing when it lifts, even if the page came back in the meantime. Only a
+ * finger that really dragged something keeps its end, so the page it turned can settle.
  */
 @Composable
-internal fun Modifier.still(moving: () -> Boolean = { false }, inert: () -> Boolean): Modifier {
-    val asked by rememberUpdatedState(inert)
-    val dragged by rememberUpdatedState(moving)
+private fun Modifier.still(inert: Inert): Modifier {
     val focus = LocalFocusManager.current
     val holds = remember { booleanArrayOf(false) }
-    LaunchedEffect(Unit) { snapshotFlow { asked() }.collect { if (it && holds[0]) focus.clearFocus() } }
-    return onFocusChanged { holds[0] = it.hasFocus }.focusProperties { onEnter = { if (asked()) cancelFocusChange() } }.focusGroup()
-        .onPreviewKeyEvent { asked() }.pointerInput(Unit) {
+    // The fingers that landed while it was in front, and whether it has been anything else since.
+    val fingers = remember(inert) { HashMap<PointerId, Boolean>() }
+    LaunchedEffect(inert) {
+        snapshotFlow { inert() }.collect {
+            if (!it) return@collect
+            inert.turns++
+            for (finger in fingers.keys) fingers[finger] = true
+            if (holds[0]) focus.clearFocus()
+        }
+    }
+    return onFocusChanged { holds[0] = it.hasFocus }.focusProperties { onEnter = { if (inert()) cancelFocusChange() } }.focusGroup()
+        .onPreviewKeyEvent { inert() }.pointerInput(inert) {
             awaitPointerEventScope {
-                val begun = HashSet<PointerId>()
-                while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach {
-                    if (it.changedToDown()) { if (asked()) it.consume() else begun.add(it.id) }
-                    else if (!it.pressed && begun.remove(it.id) && asked() && !dragged()) it.consume()
+                val dragging = HashSet<PointerId>()
+                while (true) {
+                    awaitPointerEvent(PointerEventPass.Initial).changes.forEach {
+                        if (it.changedToDown()) { if (inert()) it.consume() else fingers[it.id] = false }
+                        else if (it.pressed) { if (inert() && it.id in fingers) fingers[it.id] = true }
+                        else {
+                            val lost = fingers.remove(it.id)
+                            if (!dragging.remove(it.id) && lost != null && (lost || inert())) it.consume()
+                        }
+                    }
+                    // Whoever took the movement has the finger, and a press under it is over.
+                    awaitPointerEvent(PointerEventPass.Final).changes.forEach {
+                        if (it.pressed && it.previousPressed && it.isConsumed && it.positionChangedIgnoreConsumed()) dragging.add(it.id)
+                    }
                 }
             }
         }
 }
 
-/** What is inside while [shown] says so. On its way out it is only a picture, for a finger, a key and a screen reader. */
+/** What is inside, which is only a picture for a finger, a key and a screen reader while [inert] says so. */
 @Composable
-internal fun Leaving(shown: Boolean, content: @Composable () -> Unit) {
-    val on by rememberUpdatedState(shown)
-    Box(Modifier.still { !on }.then(if (shown) Modifier else Modifier.clearAndSetSemantics { }), propagateMinConstraints = true) {
-        val inert = remember { { !on } }
-        CompositionLocalProvider(LocalInert provides inert, content = content)
+internal fun Resting(inert: () -> Boolean, content: @Composable () -> Unit) {
+    val around = LocalInert.current
+    val asked by rememberUpdatedState(inert)
+    val here = remember(around) { Inert { around() || asked() } }
+    val off by remember(here) { derivedStateOf { here() } }
+    Box(Modifier.still(here).then(if (off) Modifier.clearAndSetSemantics { } else Modifier), propagateMinConstraints = true) {
+        CompositionLocalProvider(LocalInert provides here, content = content)
     }
 }
+
+/** What is inside while [shown] says so. On its way out it is only a picture. */
+@Composable
+internal fun Leaving(shown: Boolean, content: @Composable () -> Unit) = Resting({ !shown }, content)
 
 /** One long press for a whole row, wherever the finger lands. A control inside the row does not also act when it lifts. */
 @Composable
@@ -195,7 +226,9 @@ fun Modifier.held(label: String, action: () -> Unit): Modifier {
     return semantics { onLongClick(label) { if (inert()) false else { act(); true } } }.pointerInput(inert) {
         awaitEachGesture {
             val down = awaitFirstDown(false, PointerEventPass.Initial)
-            if (inert()) return@awaitEachGesture
+            // A finger that landed on a picture, or stopped a moving list, holds nothing.
+            if (down.isConsumed || inert()) return@awaitEachGesture
+            val turn = inert.turns
             val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                 do {
                     val event = awaitPointerEvent(PointerEventPass.Final)
@@ -203,7 +236,7 @@ fun Modifier.held(label: String, action: () -> Unit): Modifier {
                     it.pressed && !(it.previousPressed && it.isConsumed) && (it.position - down.position).getDistance() < viewConfiguration.touchSlop })
             }
             // The page may have moved on during the press.
-            if (ended == null && !inert()) {
+            if (ended == null && !inert() && inert.turns == turn) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 act()
                 do {
@@ -234,10 +267,11 @@ fun Swipeable(modifier: Modifier = Modifier, right: Swipe? = null, left: Swipe? 
     val armed by remember { derivedStateOf { kotlin.math.abs(place.value) >= threshold } }
     Box(modifier.pointerInput(threshold, inert) {
         var distance = 0f
+        var turn = 0
         val pace = VelocityTracker()
         fun settle(act: Boolean) {
             val side = if (distance > 0) toRight else toLeft
-            if (act && !inert() && kotlin.math.abs(distance) >= threshold) side?.action?.invoke()
+            if (act && !inert() && inert.turns == turn && kotlin.math.abs(distance) >= threshold) side?.action?.invoke()
             distance = 0f
             scope.launch { place.animateTo(0f, Motion.settle(), pace.calculateVelocity().x) }
         }
@@ -255,6 +289,7 @@ fun Swipeable(modifier: Modifier = Modifier, right: Swipe? = null, left: Swipe? 
             val down = awaitFirstDown(requireUnconsumed = false)
             // On a list that is only passing by, the drag belongs to the page.
             if (inert()) return@awaitEachGesture
+            turn = inert.turns
             var over = 0f
             val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, slop -> change.consume(); over = slop } ?: return@awaitEachGesture
             distance = 0f
