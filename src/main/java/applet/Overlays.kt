@@ -20,6 +20,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -85,7 +86,8 @@ private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>
     LaunchedEffect(value) {
         if (value != null) {
             last = value
-            open.animateTo(1f, enter)
+            // One that is up already stays there, and takes no time to say so.
+            if (open.value != 1f || open.isRunning) open.animateTo(1f, enter)
         } else if (last != null) {
             val fling = speed()
             if (fling < 0f) open.animateTo(0f, Motion.settle(), fling) else open.animateTo(0f, Motion.sheetOut())
@@ -149,18 +151,36 @@ private fun Modifier.answersWhen(shifts: () -> Int, ready: () -> Boolean) = poin
     }
 }
 
+/** A finger that lands while something still moves presses nothing here. It can take hold of the sheet and drag it. */
+private fun Modifier.pressedAt(rest: () -> Boolean) = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (!rest()) event.changes.forEach { if (it.changedToDown()) it.consume() }
+        }
+    }
+}
+
 /**
  * How many rows of a sheet have their words by now. Those of a whole menu take several frames to set, and the sheet
  * already slides in, so each row first holds its place empty.
  */
-internal class Fill {
+internal class Fill(/** A row came, went or changed its words. */ val moved: () -> Unit) {
     var open by mutableIntStateOf(0)
+    /** Where the rows are laid out, whatever the sheet around them does. */
+    var rows: LayoutCoordinates? = null
     private var asked = 0
     fun turn() = asked++
 }
 internal val LocalFill = staticCompositionLocalOf<Fill?> { null }
 /** Whether what is around has come to rest. A field that takes the keyboard by itself waits for that. */
 internal val LocalSteady = staticCompositionLocalOf { { true } }
+/** Part of a sheet that says [what]. Should it say something else or go, a finger that is down on the sheet presses nothing. */
+@Composable
+internal fun Lasting(what: Any?) {
+    val fill = LocalFill.current ?: return
+    DisposableEffect(what) { fill.moved(); onDispose { fill.moved() } }
+}
 /** More rows than a sheet shows without scrolling. */
 private const val SHEET_ROWS = 16
 
@@ -170,12 +190,22 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
     val open = remember { Animatable(0f) }
     var speed by remember { mutableFloatStateOf(0f) }
     val current by rememberUpdatedState(value)
-    val dismiss by rememberUpdatedState(close)
+    val waits = rememberCoroutineScope()
+    // It was told to close. The owner may keep it, for example while work is running.
+    var closing by remember { mutableStateOf(false) }
+    val dismiss by rememberUpdatedState {
+        closing = true
+        close()
+        waits.launch { repeat(3) { withFrameNanos { } }; closing = false }
+        Unit
+    }
     // The rows take their final places while the sheet comes in. Until then a finger could meet another one than it saw.
     var steady by remember { mutableStateOf(false) }
+    // A drag and the way back from it move all rows, which keep their places on the sheet.
+    val rest = remember { { open.value == 1f && !open.isRunning } }
     // Counts how often the rows may have changed places. Only a touch asks, so nothing is drawn again for it.
     val shifts = remember { intArrayOf(0) }
-    Over(value, open, Motion.sheet(), close, { speed.also { speed = 0f } }, { shifts[0] }, { steady }) { shown, panel ->
+    Over(value, open, Motion.sheet(), { dismiss() }, { speed.also { speed = 0f } }, { shifts[0] }, { steady }) { shown, panel ->
         val scope = rememberCoroutineScope()
         var height by remember { mutableIntStateOf(0) }
         val drag = remember {
@@ -263,15 +293,13 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
             // The first frame has the window, the shade and the edge of the sheet. The words come in the ones after it.
             // Where nothing on the phone moves, all of it is there at once.
             val moves = remember { ValueAnimator.areAnimatorsEnabled() }
-            val fill = remember { Fill().also { if (!moves) it.open = Int.MAX_VALUE } }
+            val fill = remember { Fill { shifts[0]++ }.also { if (!moves) it.open = Int.MAX_VALUE } }
             var begun by remember { mutableStateOf(!moves) }
             DisposableEffect(Unit) { onDispose { steady = false } }
-            DisposableEffect(shown) { shifts[0]++; onDispose { } }
+            // What takes the place of something else in a sheet that is up already has to be laid out first too.
+            DisposableEffect(shown) { shifts[0]++; steady = false; closing = false; onDispose { } }
             LaunchedEffect(shown) {
-                fun arrived() = fill.open == Int.MAX_VALUE && open.value >= .99f
-                if (arrived()) { steady = true; return@LaunchedEffect }
-                steady = false
-                snapshotFlow { arrived() }.first { it }
+                snapshotFlow { fill.open == Int.MAX_VALUE && rest() }.first { it }
                 // The last rows are measured before they can be pressed.
                 withFrameNanos { }
                 steady = true
@@ -282,8 +310,8 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
                 while (fill.open < SHEET_ROWS) { withFrameNanos { }; fill.open += 2 }
                 fill.open = Int.MAX_VALUE
             }
-            if (begun) CompositionLocalProvider(LocalFill provides fill, LocalSteady provides remember { { steady } }) {
-                Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).onSizeChanged { shifts[0]++ }.padding(bottom = 18.dp)) { content(shown) }
+            if (begun) CompositionLocalProvider(LocalFill provides fill, LocalSteady provides remember { { steady && !closing && current != null && rest() } }) {
+                Column(Modifier.weight(1f, false).pressedAt(rest).verticalScroll(rememberScrollState()).onPlaced { fill.rows = it }.onSizeChanged { shifts[0]++ }.padding(bottom = 18.dp)) { content(shown) }
             }
         }
     }

@@ -24,8 +24,10 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -296,16 +298,28 @@ internal fun openingTap() = tapped.also { tapped = null }
 
 /**
  * Goes before the click of a control that can open a sheet or a question, so that a double tap on it does not close or
- * press what the first tap opened. A long press, a key and a screen reader leave nothing here.
+ * press what the first tap opened. A long press, a key and a screen reader leave nothing here. On a sheet it also gives
+ * up a press when the control has moved to another place among the rows.
  */
 internal fun Modifier.opener() = this then Opener
 private data object Opener : ModifierNodeElement<OpenerNode>() {
     override fun create() = OpenerNode()
     override fun update(node: OpenerNode) {}
 }
-private class OpenerNode : Modifier.Node(), PointerInputModifierNode {
+private class OpenerNode : Modifier.Node(), PointerInputModifierNode, CompositionLocalConsumerModifierNode {
+    private var from: Offset? = null
+    private var moved = false
+    private fun place() = requireLayoutCoordinates().let { own ->
+        currentValueOf(LocalFill)?.rows?.takeIf { it.isAttached }?.localPositionOf(own, own.size.center.toOffset())
+    }
     private var lifts = false
     override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+        if (pass == PointerEventPass.Initial) {
+            val now = place()
+            if (pointerEvent.changes.all { it.changedToDownIgnoreConsumed() }) { from = now; moved = false }
+            else if (from?.let { now == null || (it - now).getDistance() > 1f } == true) moved = true
+            if (moved) pointerEvent.changes.forEach { it.consume() }
+        }
         val change = pointerEvent.changes.singleOrNull()
         if (pass == PointerEventPass.Initial) lifts = change?.changedToUp() == true
         // The click inside has used the finger by now, and what it opens is not on screen before the next frame.

@@ -156,6 +156,7 @@ fun Action(text: String, modifier: Modifier = Modifier, tone: Tone = Tone.SOFT, 
         tone == Tone.DANGER -> danger
         else -> ink.copy(alpha = .55f)
     }
+    Lasting(text)
     Row(modifier.defaultMinSize(minWidth = 48.dp, minHeight = if (small) 44.dp else 46.dp).clip(Corner).background(fill)
         .border(1.dp, border, Corner)
         .opener().clickable(enabled = enabled, role = Role.Button, onClick = action)
@@ -219,6 +220,7 @@ fun Chip(text: String, chosen: Boolean = false, menu: Boolean = false, role: Rol
     val fill by animateColorAsState(if (chosen) accent else card, Motion.quick(), label = "fill")
     val border by animateColorAsState(if (chosen) accent else edge, Motion.quick(), label = "edge")
     val tint by animateColorAsState(if (chosen) onAccent else ink, Motion.quick(), label = "tint")
+    Lasting(text)
     // The visible chip is 36 dp. The touch target around it is 44 dp.
     val source = remember { MutableInteractionSource() }
     Box(Modifier.heightIn(min = 44.dp).opener().selectable(chosen, source, null, role = role, onClick = action)
@@ -345,7 +347,8 @@ internal class Caret(private val window: WindowInfo, private val steady: () -> B
         var front = false
         repeat(90) {
             if (on || gains != before || !wanted() || fieldGains - gains != others || front && !window.isWindowFocused) return
-            if (window.isWindowFocused) { front = true; ask() }
+            // The sheet may have been closed or dragged since.
+            if (window.isWindowFocused && steady()) { front = true; ask() }
             withFrameNanos { }
         }
     }
@@ -492,6 +495,7 @@ fun Entry(title: String, detail: String = "", symbol: String? = null, tint: Colo
     val tall = if (trail == null) 12.dp else if (lead != null) 10.dp else 2.dp
     // In a sheet that is still opening the rows get their words one after the other.
     val fill = LocalFill.current
+    Lasting(title)
     if (fill != null) {
         val turn = remember { fill.turn() }
         val waits by remember { derivedStateOf { fill.open <= turn } }

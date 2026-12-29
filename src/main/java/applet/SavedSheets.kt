@@ -64,8 +64,9 @@ private fun Problem(shelf: Shelf) = Reveal(shelf.problem.isNotEmpty(), Modifier.
 /** A category with a box to tick. */
 @Composable
 private fun TickRow(folder: JSONObject, detail: String, on: Boolean?, flip: () -> Unit) {
+    Lasting(folder.text("name"))
     Column {
-        Row(Modifier.fillMaxWidth().triStateToggleable(when (on) { true -> ToggleableState.On; false -> ToggleableState.Off; null -> ToggleableState.Indeterminate },
+        Row(Modifier.fillMaxWidth().opener().triStateToggleable(when (on) { true -> ToggleableState.On; false -> ToggleableState.Off; null -> ToggleableState.Indeterminate },
             role = Role.Checkbox, onClick = flip).padding(start = Gutter, end = 30.dp, top = 11.dp, bottom = 11.dp),
             Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Tile(folder, 38)
