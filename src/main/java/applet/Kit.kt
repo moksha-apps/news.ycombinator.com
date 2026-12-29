@@ -255,7 +255,7 @@ internal data class Rect2(val x: Float, val width: Float)
 /** One line of text entry. A [label] above makes it a form field. A [symbol] makes it a search box. */
 @Composable
 fun Input(value: String, hint: String, modifier: Modifier = Modifier, symbol: String? = null, error: Boolean = false,
-          submit: (() -> Unit)? = null, keyboard: KeyboardOptions? = null, change: (String) -> Unit) {
+          submit: (() -> Unit)? = null, keyboard: KeyboardOptions? = null, clear: (() -> Unit)? = null, change: (String) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val rim by animateColorAsState(if (error || focused) danger else edge, Motion.quick(), label = "rim")
     val halo by animateFloatAsState(if (focused) .12f else 0f, Motion.quick(), label = "halo")
@@ -276,7 +276,7 @@ fun Input(value: String, hint: String, modifier: Modifier = Modifier, symbol: St
                     if (value.isEmpty()) Label(hint, 15f, color = muted, lines = 1)
                     edit()
                 }
-                if (value.isNotEmpty() && (focused || symbol != null)) IconAction("Close", "Clear $hint", muted) { change("") }
+                if (value.isNotEmpty() && (focused || symbol != null)) IconAction("Close", "Clear $hint", muted) { if (clear != null) clear() else change("") }
                 else Spacer(Modifier.width(12.dp))
             }
         })

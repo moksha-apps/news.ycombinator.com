@@ -384,6 +384,12 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         read(true)
     }
 
+    /** The cross in the field. It takes back the search itself, with its filters, and not only the words. */
+    fun clearSearch() {
+        words = ""
+        searchFor(searchDefault)
+    }
+
     /** The pages of results after the first, for the search they belong to. */
     private var later: Pair<String, List<JSONObject>> = "" to emptyList()
     private var laterPages = 0

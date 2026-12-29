@@ -35,12 +35,15 @@ internal fun searchesOf(reader: Reader): SearchHistory? {
     return remember(owner) { owner?.let { SearchHistory.of(context, it) } }
 }
 
-/** Leaves the field and shows the results of [next]. */
-internal fun Reader.submit(next: Search, history: SearchHistory?) {
+/**
+ * Leaves the field and shows the results of [next]. With [browse] it was picked as it is, so it runs without words and
+ * also when it asks for nothing but the usual.
+ */
+internal fun Reader.submit(next: Search, history: SearchHistory?, browse: Boolean = false) {
     val asked = next.copy(query = next.query.trim().take(200), page = 0, prefix = false)
     typing = false
-    // No words and no filters ask for nothing.
-    if (asked.query.isEmpty() && asked == searchDefault.copy(prefix = false)) return searchFor(searchDefault)
+    // An empty field without filters asks for nothing.
+    if (!browse && asked.query.isEmpty() && asked.copy(row = "") == searchDefault.copy(prefix = false)) return searchFor(searchDefault)
     history?.takeIf { it.current(this) }?.submitted(asked)
     searchFor(asked)
 }
@@ -88,7 +91,7 @@ internal fun SearchTop(reader: Reader) {
             Input(words, "Stories, comments, people", Modifier.weight(1f)
                 .padding(start = if (home) Gutter else 4.dp, end = if (results) 0.dp else Gutter)
                 .focusRequester(field).onFocusChanged { if (it.isFocused) reader.typing = true }, "Search",
-                submit = { reader.submit(reader.search.copy(query = words), history) }) { words = fitting(words, it, 200) }
+                submit = { reader.submit(reader.search.copy(query = words), history) }, clear = { reader.clearSearch() }) { words = fitting(words, it, 200) }
             if (results) IconAction("More", "This search") { sheet = "This search" }
         }
         if (!home) Divider()
@@ -106,9 +109,9 @@ internal fun SearchTop(reader: Reader) {
     }
     val saved = history?.find(request)
     // Opening a saved search counts as having seen what it finds.
-    LaunchedEffect(saved?.name, reader.results) {
+    LaunchedEffect(saved?.row, reader.results) {
         if (saved != null && reader.results != null && (saved.fresh > 0 || saved.seen == 0L))
-            history.found(request) { it.copy(seen = System.currentTimeMillis() / 1000, fresh = 0) }
+            history.found(saved) { it.copy(seen = System.currentTimeMillis() / 1000, fresh = 0) }
     }
     Sheet(sheet.takeIf { it.isNotEmpty() }, { sheet = "" }) { name -> SearchSheet(reader, name, { sheet = it }, history) }
     Sheet(reader.desk.edit.takeIf { history != null }, { reader.desk.edit = null }) { SaveSearch(reader, it, history) }
@@ -118,7 +121,7 @@ internal fun SearchTop(reader: Reader) {
 internal fun SearchSheet(reader: Reader, name: String, show: (String) -> Unit, history: SearchHistory?) {
     val context = LocalContext.current
     val request = reader.search
-    fun choose(next: Search) { show(""); reader.submit(next, null) }
+    fun choose(next: Search) { show(""); reader.submit(next, null, browse = true) }
     when (name) {
         "Search in" -> Choices(name, searchTypes, request.type) { choose(request.copy(type = it)) }
         "Order" -> OrderChoice(request.sort) { choose(request.copy(sort = it)) }
@@ -127,14 +130,16 @@ internal fun SearchSheet(reader: Reader, name: String, show: (String) -> Unit, h
         "More filters" -> MoreFilters(reader.desk, request) { choose(it) }
         else -> {
             SheetTitle(name)
-            val kept = history?.find(request)
-            if (history != null && kept == null) Entry("Save this search", symbol = "Alerts") {
+            val rows = history?.matching(request).orEmpty()
+            if (history != null && rows.isEmpty()) Entry("Save this search", symbol = "Alerts") {
                 show("")
-                reader.desk.edit = SearchEdit(SavedSearch(request, request.title()), null)
+                reader.desk.edit = SearchEdit(SavedSearch(request, history.freeName(request.title())), null)
             }
-            if (history != null && kept != null) Entry("Stop saving this search", symbol = "Saved") {
+            // Two names can look for the same. Only the row these results were opened from goes without saying which.
+            val meant = history?.find(request)
+            for (row in rows) Entry(if (meant != null) "Stop saving this search" else "Stop saving “${row.name}”", symbol = "Saved") {
                 show("")
-                if (history.current(reader) && !history.remove(kept)) reader.say(NOT_STORED)
+                reader.drop(history!!, row)
             }
             Entry("Copy link to results", symbol = "Link") { show(""); context.copy(request.link); reader.say("Link copied") }
             Entry("Share", symbol = "Share") { show(""); share(context, request.link) }
@@ -154,13 +159,13 @@ internal fun SearchHome(reader: Reader, end: Dp) {
     var menu by remember(history) { mutableStateOf<SavedSearch?>(null) }
     fun change(act: SearchHistory.() -> Unit) { if (history != null && history.current(reader)) history.act() }
     val plain = reader.searchDefault
-    fun top(next: Search) = reader.submit(next.copy(query = "", type = "story", sort = "byPopularity"), null)
+    fun top(next: Search) = reader.submit(next.copy(query = "", type = "story", sort = "byPopularity"), null, browse = true)
     if (history != null) NewMatches(reader, history)
     LazyColumn(Modifier.fillMaxSize().background(page), reader.scroll, PaddingValues(bottom = end + 16.dp)) {
         item("kinds") {
             Chips(Modifier.padding(top = 2.dp)) {
                 for (kind in listOf("ask_hn", "show_hn", "launch_hn", "job", "poll"))
-                    Chip(searchTypes.getValue(kind), role = Role.Button) { reader.submit(plain.copy(type = kind, query = ""), null) }
+                    Chip(searchTypes.getValue(kind), role = Role.Button) { reader.submit(plain.copy(type = kind, query = ""), null, browse = true) }
             }
         }
         if (history?.failed == true) item("failed") { NotStored(history, reader) }
@@ -187,7 +192,7 @@ internal fun SearchHome(reader: Reader, end: Dp) {
                 Box(Modifier.animateItem(Motion.quick(), Motion.page(), Motion.quickOut())) {
                     Entry(entry.name, if (entry.fresh > 0) "${entry.fresh} new since ${sinceDay(entry.seen)}" else entry.search.brief(),
                         symbol = if (reader.looksFor(history, entry)) "Alerts" else "Saved", tint = if (entry.fresh > 0) accent else ink,
-                        trail = { IconAction("More", "Options for ${entry.name}", muted) { menu = entry } }) { reader.submit(entry.search, null) }
+                        trail = { IconAction("More", "Options for ${entry.name}", muted) { menu = entry } }) { reader.submit(entry.opened, null, browse = true) }
                 }
             }
         }
@@ -203,7 +208,7 @@ internal fun SearchHome(reader: Reader, end: Dp) {
     Sheet(menu, { menu = null }) { entry ->
         val telling = history != null && reader.looksFor(history, entry)
         SheetTitle(entry.name)
-        Entry("Rename or change", symbol = "Edit") { menu = null; reader.desk.edit = SearchEdit(entry.copy(tell = telling), entry) }
+        Entry("Rename or change", symbol = "Edit") { menu = null; reader.desk.edit = SearchEdit(entry, entry) }
         val all = !telling && reader.turnsOnAll()
         Entry(if (telling) "Stop telling me" else "Tell me about new results", if (all) TURNS_ON_ALL else "", symbol = if (telling) "Quiet" else "Alerts") {
             menu = null
@@ -214,11 +219,19 @@ internal fun SearchHome(reader: Reader, end: Dp) {
         }
         Entry("Delete", symbol = "Delete", tint = danger) {
             menu = null
-            change {
-                if (remove(entry)) reader.say("Search deleted", "Undo") { change { if (saved.none(entry::same)) keep(entry.copy(tell = telling)) } }
-                else reader.say(NOT_STORED)
-            }
+            change { reader.drop(this, entry) }
         }
+    }
+}
+
+/** Deletes one saved search. Undo puts it back as it was, with its own choice about new results. */
+private fun Reader.drop(history: SearchHistory, entry: SavedSearch) {
+    if (!history.current(this)) return
+    val place = history.saved.indexOfFirst(entry::same)
+    val now = history.saved.getOrNull(place) ?: return
+    val stored = history.remove(now)
+    say(if (stored) "Search deleted" else NOT_STORED, "Undo") {
+        if (history.current(this) && !history.putBack(now, place)) say(NOT_STORED)
     }
 }
 
@@ -250,13 +263,13 @@ internal fun sinceDay(seconds: Long): String {
 private fun NewMatches(reader: Reader, history: SearchHistory) = LaunchedEffect(history) {
     delay(1500)
     for (entry in history.saved.filter { it.seen > 0 }) {
-        val place = history.owner to entry.search.archiveKey
+        val place = history.owner to entry.row
         val looked = looks[place] ?: 0
         if (System.currentTimeMillis() - looked < 1_800_000 || !reader.mayLook(history, entry)) continue
         val hits = reader.archivePage(entry.search.copy(sort = "byDate"), entry.seen.toString()) { reader.mayLook(history, entry) }
         if (hits == null) { if (reader.mayLook(history, entry)) return@LaunchedEffect else continue }
         looks[place] = System.currentTimeMillis()
-        history.found(entry.search) { now -> now.copy(fresh = hits.count { it.optLong("publishedAt") > now.seen }) }
+        history.found(entry) { now -> now.copy(fresh = hits.count { it.optLong("publishedAt") > now.seen }) }
         delay(600)
     }
 }
@@ -451,21 +464,28 @@ private val exact = KeyboardOptions(capitalization = KeyboardCapitalization.None
 private fun SaveSearch(reader: Reader, edit: SearchEdit, history: SearchHistory?) {
     val was = edit.was
     val next = edit.entry.search.copy(query = edit.query.trim())
-    val taken = if (was == null) null else history?.find(next)?.takeIf { it.search.archiveKey != was.search.archiveKey }?.name
+    val changed = was != null && next.archiveKey != was.search.archiveKey
+    val taken = if (changed) history?.matching(next)?.firstOrNull { it.row != was?.row }?.name else null
+    val clash = history?.clash(edit.entry.copy(search = next, name = edit.name.trim()), was)
+    // The choice stays the stored one until it is changed here, also while the switch for all of them is off.
+    val shown = was != null && history != null && reader.looksFor(history, was)
+    val telling = edit.tell ?: shown
     SheetTitle(if (was == null) "Save this search" else "Change this search")
     Column(Modifier.padding(start = Gutter, end = Gutter, top = 14.dp, bottom = 6.dp), Arrangement.spacedBy(14.dp)) {
-        Field("Name") { Input(edit.name, "Name", Modifier.fillMaxWidth()) { edit.name = fitting(edit.name, it, 80) } }
+        Field("Name", error = if (clash == null) "" else "Another saved search is called “${clash.name}”.") { Input(edit.name, "Name", Modifier.fillMaxWidth()) { edit.name = fitting(edit.name, it, 80) } }
         if (was != null) Field("Looks for", error = if (taken == null) "" else "“$taken” already looks for this.") {
             Input(edit.query, "Words", Modifier.fillMaxWidth(), keyboard = exact) { edit.query = fitting(edit.query, it, 200) }
         }
     }
-    Entry("Tell me about new results", if (reader.turnsOnAll()) TURNS_ON_ALL else "Checked while the applet is open", on = edit.tell) { edit.tell = !edit.tell }
-    Action("Save", Modifier.padding(start = Gutter, end = Gutter, top = 12.dp).fillMaxWidth(), Tone.MAIN, enabled = edit.name.isNotBlank() && taken == null) {
+    Entry("Tell me about new results", if (reader.turnsOnAll()) TURNS_ON_ALL else "Checked while the applet is open", on = telling) { edit.tell = (!telling).takeIf { it != shown } }
+    Action("Save", Modifier.padding(start = Gutter, end = Gutter, top = 12.dp).fillMaxWidth(), Tone.MAIN, enabled = edit.name.isNotBlank() && taken == null && clash == null) {
         reader.desk.edit = null
         if (history == null || !history.current(reader)) return@Action
-        val entry = edit.entry.copy(search = next, name = edit.name.trim(), tell = edit.tell)
-        if (was != null) reader.lookFor(history, entry, edit.tell, was)
-        else reader.lookFor(history, entry.copy(seen = System.currentTimeMillis() / 1000), edit.tell, history.find(next))
+        var entry = edit.entry.copy(search = next, name = edit.name.trim())
+        // What counted as new belongs to the words it was found with.
+        if (was == null || changed) entry = entry.copy(seen = System.currentTimeMillis() / 1000, fresh = 0)
+        val tell = edit.tell
+        if (tell == null) history.keep(entry, was) else reader.lookFor(history, entry, tell, was)
         if (history.failed) reader.say(NOT_STORED)
         else if (was == null) reader.say("Search saved", "View") { reader.searchFor(reader.searchDefault) }
     }

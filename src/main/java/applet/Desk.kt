@@ -48,7 +48,8 @@ internal class Desk {
 internal class SearchEdit(val entry: SavedSearch, val was: SavedSearch?) {
     var name by mutableStateOf(entry.name)
     var query by mutableStateOf(entry.search.query)
-    var tell by mutableStateOf(entry.tell)
+    /** What the person chose here about new results. Null while they left it as it was. */
+    var tell by mutableStateOf<Boolean?>(null)
 }
 
 /** Something made for whoever is here now. It is out of sight while nobody is verified, and back only for them. */

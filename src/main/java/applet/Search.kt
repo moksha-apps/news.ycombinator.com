@@ -21,7 +21,9 @@ internal val searchSizes = listOf(10, 20, 30, 50)
 data class Search(val query: String = "", val type: String = "story", val sort: String = "byPopularity",
                   val period: String = "all", val page: Int = 0, val prefix: Boolean = true,
                   val start: Long = 0, val end: Long = 0, val size: Int = 20,
-                  val body: Boolean = true, val usernames: Boolean = true, val typo: Boolean = true) {
+                  val body: Boolean = true, val usernames: Boolean = true, val typo: Boolean = true,
+                  /** The saved search this was opened from. It counts only while it still asks for the same as this one. */
+                  val row: String = "") {
     /** Nothing was asked for yet, so Search shows its start page. Looking back has no words either, but asks for something. */
     val idle get() = query.isBlank() && prefix
     val archiveKey by lazy { requestKey() }
@@ -107,6 +109,8 @@ internal data class SavedSearch(val search: Search, val name: String, val tell: 
     /** One row of the list. Two rows can look for the same thing under different names. */
     val row get() = search.archiveKey + "\n" + search.query + "\n" + name
     fun same(other: SavedSearch) = row == other.row
+    /** The search as it is opened from this row, so that the results know which one they belong to. */
+    val opened get() = search.copy(row = row)
 }
 
 /** Recent and saved searches of one account, or of a reader without one. They never leave the phone. */
@@ -199,7 +203,7 @@ internal class SearchHistory private constructor(context: Context, val owner: St
 
     fun submitted(search: Search) {
         if (!enabled || search.query.isBlank()) return
-        val kept = search.copy(page = 0, prefix = false)
+        val kept = search.copy(page = 0, prefix = false, row = "")
         recent = (listOf(kept) + recent.filter { it.query != kept.query }).take(20)
         writeRecent()
     }
@@ -209,25 +213,43 @@ internal class SearchHistory private constructor(context: Context, val owner: St
         writeRecent()
     }
 
-    fun find(search: Search) = saved.firstOrNull { it.search.archiveKey == search.copy(page = 0).archiveKey }
+    /** The rows that look for what [search] does. Only one when it was opened from that one. */
+    fun matching(search: Search): List<SavedSearch> {
+        val key = search.copy(page = 0).archiveKey
+        val rows = saved.filter { it.search.archiveKey == key }
+        return rows.filter { it.row == search.row }.ifEmpty { rows }
+    }
+
+    /** The one row that [search] stands for. Null when two could be meant, or when the one it was opened from is gone. */
+    fun find(search: Search) = matching(search).singleOrNull()?.takeIf { search.row.isEmpty() || it.row == search.row }
+
+    /** Another row that [entry] would be taken for. A row that shared its name before may keep it. */
+    fun clash(entry: SavedSearch, was: SavedSearch?) = saved.filterNot { was?.same(it) == true }
+        .firstOrNull { it.same(entry) || entry.name != was?.name && it.name.equals(entry.name, true) }
+
+    /** [title], with a number behind it when another row has that name. */
+    fun freeName(title: String) = generateSequence(1) { it + 1 }.map { if (it == 1) title else "$title $it" }
+        .first { name -> saved.none { it.name.equals(name, true) } }
 
     /**
      * Adds a search, or puts the changed one where the old one was. Rows that look for the same thing under other names
      * stay. With [alone] no other one tells about new results any more. Returns whether the phone stored it.
      */
     fun keep(entry: SavedSearch, before: SavedSearch? = null, alone: Boolean = false): Boolean {
-        val clean = entry.copy(search = entry.search.copy(page = 0, prefix = false))
+        val clean = entry.copy(search = entry.search.copy(page = 0, prefix = false, row = ""))
         // The one to change was deleted meanwhile, so there is nothing to change.
         if (before != null && saved.none(before::same)) return false
+        // It would be taken for another row, and neither may disappear in the other.
+        if (before != null && saved.any { it.same(clean) && !it.same(before) }) return false
         val rest = saved.filter { before?.same(it) == true || !it.same(clean) }
         saved = if (before == null) listOf(clean) + rest else rest.map { if (it.same(before)) clean else it }
         if (alone) saved = saved.map { if (it.same(clean)) it else it.copy(tell = false) }
         return writeSaved()
     }
 
-    /** The results of [search] were read. Every row that looks for it hears so. */
-    fun found(search: Search, change: (SavedSearch) -> SavedSearch) {
-        val next = saved.map { if (it.search.archiveKey == search.copy(page = 0).archiveKey) change(it) else it }
+    /** The results of [entry] were read. No other row hears of it, also when it looks for the same. */
+    fun found(entry: SavedSearch, change: (SavedSearch) -> SavedSearch) {
+        val next = saved.map { if (it.same(entry)) change(it) else it }
         if (next == saved) return
         saved = next
         writeSaved()
@@ -236,6 +258,13 @@ internal class SearchHistory private constructor(context: Context, val owner: St
     /** Returns whether the phone stored it. */
     fun remove(entry: SavedSearch): Boolean {
         saved = saved.filterNot(entry::same)
+        return writeSaved()
+    }
+
+    /** Puts a deleted row back where it was. Returns whether the phone stored it. */
+    fun putBack(entry: SavedSearch, place: Int): Boolean {
+        if (saved.any(entry::same)) return true
+        saved = saved.toMutableList().apply { add(place.coerceIn(0, size), entry) }
         return writeSaved()
     }
 
