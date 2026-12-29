@@ -1,102 +1,165 @@
 package applet
 
 import android.content.Context
+import android.content.SharedPreferences
+import android.util.Xml
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import org.xmlpull.v1.XmlPullParser
 
 /**
  * Which drafts one person has. Only the names of their targets are kept here. The words have records of their own, and
- * [holds] says whether there is anything in the one for a target.
+ * [holds] says whether there is anything in the one for a target, or whether that can't be told.
  *
- * The records can't be listed, so a lost name would hide somebody's words. The platform opens a file it can't read as
- * an empty one, and the next write would replace it. So an empty list is compared with the file and with a second copy.
- * If one of them knows more, the file is set aside as it is, and every name found in either is looked up before
- * anything is written here again.
+ * The records can't be listed, so a lost name would hide somebody's words. There are two copies of the list. A name
+ * that only one of them has is looked up before it goes from there. The platform opens a file it can't read as an
+ * empty one, and the next write would replace it. Such a file is set aside as it is first, and every name that can be
+ * read in it is looked up as well. When there is no room to set it aside, it stays where it is.
  */
 internal class DraftIndex(private val context: Context, private val namespace: String, private val holds: suspend (String) -> Boolean = { true }) {
     private val store = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-    private val spare = context.getSharedPreferences("$FILE-spare", Context.MODE_PRIVATE)
+    private val spare = context.getSharedPreferences(SPARE, Context.MODE_PRIVATE)
     private val target = Regex("post|reply:[1-9][0-9]{0,19}")
     private val checked = "checked:$namespace"
 
-    fun entries(): Set<String> = (store.names(namespace) + if (hurt) spare.names(namespace) else emptySet()).filter { it.matches(target) }.toSet()
+    /** What came of looking for lost names. With [FULL], a damaged file is still there, as there is no room to keep it. */
+    enum class Mended { YES, NO, FULL }
 
-    /** Names may be missing here. [mend] looks for them. */
-    val hurt get() = lost() || mislaid() || store.names(FOUND).isNotEmpty() && !store.flag(checked)
+    fun entries(): Set<String> = (store.names(namespace) + spare.names(namespace)).filter { it.matches(target) }.toSet()
 
-    /** The file is there, and nothing in it could be read. A file that was never written is not there. */
-    private fun unreadable() = store.all.isEmpty() && file.exists() &&
-        try { !Regex("<map\\s*/>|<map>\\s*</map>").containsMatchIn(file.readText()) } catch (_: IOException) { true }
-    private val file get() = File(context.dataDir, "shared_prefs/$FILE.xml")
-    /** The whole file is unreadable, or gone while the second copy still names drafts. */
-    private fun lost() = store.all.isEmpty() && (unreadable() || spare.all.isNotEmpty())
-    /** Only this person's entry is something else than a list of names. */
-    private fun mislaid() = store.all[namespace].let { it != null && it !is Set<*> }
-
-    /** Finds the names that are missing. Returns false when that was not possible or not stored. */
-    suspend fun mend() = !hurt || write { it }
-
-    /** Whether the phone has stored now that [name] is on the list, or no longer is. */
-    suspend fun update(name: String, present: Boolean) = name.matches(target) && write { if (present) it + name else it - name }
-
-    // Every draft writes for itself, and each write replaces the whole list.
-    private suspend fun write(change: (Set<String>) -> Set<String>): Boolean {
-        val stored = one.withLock {
-            val broken = lost() || mislaid()
-            val known = withContext(Dispatchers.IO) { if (broken) aside()?.plus(copied()) else store.names(FOUND) } ?: return@withLock false
-            val own = store.names(namespace)
-            val again = if (broken || known.isNotEmpty() && !store.flag(checked)) known.filter { it !in own && holds(it) } else emptyList()
-            withContext(Dispatchers.IO) {
-                val edit = store.edit()
-                // Whose names these are was lost with the file. Everyone else who writes here looks them up too.
-                if (broken) {
-                    store.all.keys.filter { it.startsWith("checked:") }.forEach(edit::remove)
-                    edit.putStringSet(FOUND, known)
-                }
-                if (known.isNotEmpty()) edit.putBoolean(checked, true)
-                edit.putStringSet(namespace, change(own + again)).commit().also { if (it) copy() }
-            }
-        }
-        changes++
-        return stored
+    /** Finds the names that are missing. Nothing is written when both copies are whole and agree. */
+    suspend fun mend(): Mended {
+        val whole = withContext(Dispatchers.IO) { !damaged(store, FILE) && !damaged(spare, SPARE) }
+        val found = found()
+        val known = found.isEmpty() || store.flag(checked) && found == store.names(FOUND)
+        return if (whole && known && store.names(namespace).containsAll(spare.names(namespace))) Mended.YES else write { it }.first
     }
 
-    /** The second copy says what the first does. When it can't be stored there is still the first. */
+    /** Whether the phone has stored now that [name] is on the list, or no longer is. */
+    suspend fun update(name: String, present: Boolean) = name.matches(target) && write { if (present) it + name else it - name }.second
+
+    /** Names from a damaged file, of whoever used this phone. */
+    private fun found() = store.names(FOUND) + spare.names(FOUND)
+
+    // Every draft writes for itself, and each write replaces the whole list.
+    private suspend fun write(change: (Set<String>) -> Set<String>): Pair<Mended, Boolean> {
+        val caller = currentCoroutineContext()[ContinuationInterceptor] ?: EmptyCoroutineContext
+        val done = one.withLock { withContext(Dispatchers.IO) {
+            val torn = damaged(store, FILE)
+            val tornSpare = damaged(spare, SPARE)
+            val first = if (torn) aside(FILE) else Kept()
+            val second = if (tornSpare) aside(SPARE) else Kept()
+            val mended = maxOf(first.state, second.state)
+            if (first.state != Mended.YES) {
+                // The damaged list stays as it is. The other copy can still name what is written now.
+                val names = spare.names(namespace)
+                return@withContext mended to (!tornSpare && (change(names) == names || spare.edit().putStringSet(namespace, change(names)).commit()))
+            }
+            val own = store.names(namespace)
+            val found = found() + first.names + second.names
+            val fresh = found != store.names(FOUND)
+            val again = (spare.names(namespace) + if (fresh || !store.flag(checked)) found else emptySet())
+                .filter { it !in own && it.matches(target) }
+            val next = change(own + if (again.isEmpty()) again else withContext(caller) { again.filter { holds(it) } })
+            var stored = true
+            if (torn || fresh || next != own || found.isNotEmpty() && !store.flag(checked)) {
+                val edit = store.edit()
+                // Whose names these are was lost with the file. Everyone else who writes here looks them up too.
+                if (fresh) {
+                    store.all.keys.filter { it.startsWith("checked:") }.forEach(edit::remove)
+                    edit.putStringSet(FOUND, found)
+                }
+                if (found.isNotEmpty()) edit.putBoolean(checked, true)
+                stored = edit.putStringSet(namespace, next).commit()
+            }
+            // A damaged second copy that could not be set aside may know a name that nothing else does.
+            if (stored && second.state == Mended.YES) copy()
+            (if (stored) mended else Mended.NO) to stored
+        } }
+        changes++
+        return done
+    }
+
+    /**
+     * The second copy says what the first does about this person. What it says about anyone else stays beside what the
+     * first says, until they are here to have it looked up.
+     */
     private fun copy() {
-        val edit = spare.edit().clear()
-        for ((key, value) in store.all) if (value is Set<*>) edit.set(key, value)
+        val edit = spare.edit().putStringSet(namespace, store.names(namespace))
+        for ((key, value) in store.all) if (key != namespace && value is Set<*>) edit.putStringSet(key, store.names(key) + spare.names(key))
         edit.commit()
     }
 
-    private fun copied() = spare.all.values.filterIsInstance<Set<*>>().flatten().filterIsInstance<String>().filter { it.matches(target) }
+    private fun file(name: String) = File(context.dataDir, "shared_prefs/$name.xml")
 
-    /** Keeps the damaged file under another name and returns every name that can be read in it. Null when it can't be kept. */
-    private fun aside(): Set<String>? = if (!file.exists()) emptySet() else try {
-        val damaged = file.readBytes()
-        val name = "$FILE-damaged-" + MessageDigest.getInstance("SHA-256").digest(damaged).take(6).joinToString("") { "%02x".format(it) }
-        val kept = File(context.filesDir, name)
-        if (!kept.exists() || !kept.readBytes().contentEquals(damaged)) {
-            val copy = File(context.filesDir, "$name.new")
-            copy.outputStream().use { it.write(damaged); it.fd.sync() }
-            if (!copy.renameTo(kept)) throw IOException("The damaged list was not kept")
+    /** Something is stored there that can't be read as a list of names. A file that was never written is not there. */
+    private fun damaged(copy: SharedPreferences, name: String) =
+        listOf(namespace, FOUND).any { key -> copy.all[key].let { it != null && it !is Set<*> } } ||
+            copy.all.isEmpty() && file(name).let { it.exists() && !blank(it) }
+
+    /** The file is whole and there is nothing in it. Anything short of that may be what is left of a list. */
+    private fun blank(file: File) = file.length() <= ROOM && try {
+        file.inputStream().buffered().use { source ->
+            val reader = Xml.newPullParser().apply { setInput(source, null) }
+            var lists = 0
+            var closed = 0
+            var empty = true
+            while (reader.next() != XmlPullParser.END_DOCUMENT) when (reader.eventType) {
+                XmlPullParser.START_TAG -> { lists++; empty = empty && reader.name == "map" }
+                // An end that is missing is no error to the parser.
+                XmlPullParser.END_TAG -> closed++
+                XmlPullParser.TEXT -> empty = empty && reader.isWhitespace
+            }
+            empty && lists == 1 && closed == 1
         }
-        Regex("(?<=>)(?:post|reply:[1-9][0-9]{0,19})(?=</string>)").findAll(String(damaged)).map { it.value }.toSet()
-    } catch (_: IOException) { null }
+    } catch (_: Exception) { false }
+
+    private class Kept(val state: Mended = Mended.YES, val names: Set<String> = emptySet())
+
+    /** Keeps the damaged file [name] under another name, and says every draft that can be read in it. */
+    private fun aside(name: String): Kept = try {
+        val file = file(name)
+        val others = context.filesDir.listFiles { it: File -> it.name.startsWith("$FILE-damaged-") }.orEmpty()
+        if (!file.exists()) Kept()
+        else if (file.length() > ROOM) Kept(Mended.FULL)
+        else {
+            val damaged = file.readBytes()
+            val kept = File(context.filesDir, "$FILE-damaged-" + MessageDigest.getInstance("SHA-256").digest(damaged).take(6).joinToString("") { "%02x".format(it) })
+            val there = kept.length() == damaged.size.toLong() && kept.readBytes().contentEquals(damaged)
+            // What an interrupted copy left is of a file that is still in its place.
+            others.filter { it.name.endsWith(".new") }.forEach { it.delete() }
+            if (!there && others.filter { !it.name.endsWith(".new") }.sumOf { it.length() } + damaged.size > ROOM) Kept(Mended.FULL)
+            else {
+                if (!there) {
+                    val copy = File(context.filesDir, kept.name + ".new")
+                    copy.outputStream().use { it.write(damaged); it.fd.sync() }
+                    if (!copy.renameTo(kept)) throw IOException("The damaged list was not kept")
+                }
+                Kept(names = Regex("(?<=>)(?:post|reply:[1-9][0-9]{0,19})(?=</string>)").findAll(String(damaged)).map { it.value }.toSet())
+            }
+        }
+    } catch (_: IOException) { Kept(Mended.NO) }
 
     companion object {
         private const val FILE = "draft-index"
+        private const val SPARE = "$FILE-spare"
         /** Names from a damaged file, for each person to look up once. */
         private const val FOUND = "found"
+        /** How many bytes of damaged files are kept at most, all together. A thousand drafts take a twentieth of it. */
+        private const val ROOM = 1L shl 20
         private val one = Mutex()
         /** Goes up with every change to a list, for the pages that show one. */
         var changes by mutableIntStateOf(0)
