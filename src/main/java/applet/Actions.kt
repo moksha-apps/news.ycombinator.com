@@ -148,9 +148,12 @@ class Actions(private val reader: Reader) {
     /** The story's own page shows whether it is hidden. In a list the row only disappears, which proves nothing. */
     fun hide(row: JSONObject, on: Boolean) {
         val id = row.text("id")
-        mark(if (on) Effect.HIDE else Effect.UNHIDE, Wish("hide:$id", on, !on, null, if (on) "Story hidden" else "Story is back in your lists"), "hide stories", "setHidden",
-            (if (on) "hide:" else "unhide:") + id, JSONObject().put("id", id).put("undo", !on),
-            if (reader.path == "/item?id=$id") null else "/item?id=$id") { hide(row, !on) }
+        val effect = if (on) Effect.HIDE else Effect.UNHIDE
+        // It is pressed only where the site offers it right now, on the story's own page. Any other place opens that page.
+        val offered = reader.path == "/item?id=$id" && reader.stands(row) && row.optBoolean(if (on) "canHide" else "canUnhide")
+        if (effect.on && !reader.signedOut && !offered) return there(effect, id)
+        mark(effect, Wish("hide:$id", on, !on, null, if (on) "Story hidden" else "Story is back in your lists"), "hide stories", "setHidden",
+            (if (on) "hide:" else "unhide:") + id, JSONObject().put("id", id).put("undo", !on), null) { hide(row, !on) }
     }
 
     fun flag(row: JSONObject) {
@@ -430,8 +433,13 @@ class Actions(private val reader: Reader) {
                         "setDownvoted", "setCommentFlagged", "setVouched", "preparePost", "prepareReply"))
                     client.actionRevision("primary", choice.command, choice.target) else "0"
                 ensureCurrent()
-                if (baseline != "0" && choice.wish == null) {
-                    if (choice.command == "prepareReply") {
+                if (baseline != "0") {
+                    // The site already shows it, or says neither. What the screen promised is taken back.
+                    if (choice.wish != null) {
+                        wishes.remove(choice.wish.key)
+                        queue.removeAll { it.wish?.key == choice.wish.key }
+                        reader.say("Hacker News shows this differently now. Nothing was sent.")
+                    } else if (choice.command == "prepareReply") {
                         failedReply = choice.target
                         message = "Check the existing reply before replacing it."
                     } else message = "This item changed. Refresh before trying again."

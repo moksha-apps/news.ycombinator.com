@@ -53,6 +53,9 @@ export default definePageModule({
   allowCommand(doc, name, args) {
     if (!["setFavorite", "setDownvoted", "setCommentFlagged", "setVouched", "setHidden", "setFlagged", "prepareReply", "preparePost", "setField", "setVoted", "submit", "signOut"].includes(name)) return true;
     const owner = (args as { account?: unknown } | null)?.account;
+    // A story is hidden on its own page only. In a list its row just goes away, which proves nothing.
+    if (name === "setHidden" && (args as { undo?: unknown }).undo === false &&
+        (doc.location.pathname !== "/item" || new URLSearchParams(doc.location.search).get("id") !== (args as { id?: unknown }).id)) return false;
     return typeof owner === "string" && owner.length > 0 && accountEvidence(doc) === owner;
   },
   commands: {
