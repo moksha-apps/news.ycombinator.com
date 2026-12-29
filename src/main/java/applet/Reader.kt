@@ -626,7 +626,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     internal fun canFollowLink() = !inWebsite && !formShown && !actions.busy && actions.decision == null &&
-        actions.review == null && actions.prepared.isEmpty() && actions.failedReply.isEmpty() &&
+        !actions.blocked && actions.prepared.isEmpty() && actions.failedReply.isEmpty() &&
         path !in listOf("/submit", "@post") && !path.startsWith("@reply:")
 
     internal fun followLink(destination: String) {
@@ -1044,7 +1044,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private fun revealOnSite(command: String, args: JSONObject, fallback: String?, detail: String = "") {
         val stamp = generation
         val source = path
-        if (account.isEmpty() || searching || actions.busy || actions.review != null) {
+        if (account.isEmpty() || searching || actions.busy || actions.blocked) {
             site(fallback, detail)
             return
         }

@@ -44,7 +44,7 @@ internal class Posting(private val reader: Reader) {
         private set
     val busy get() = stage == Stage.CHECKING || stage == Stage.SENDING || stage == Stage.OPENING || stage == Stage.LOOKING
     /** Whether Submit may send. While an attempt is open it may not. */
-    val open get() = (stage == Stage.WRITING || stage == Stage.FAILED || stage == Stage.RETURNED) && reader.actions.review == null
+    val open get() = (stage == Stage.WRITING || stage == Stage.FAILED || stage == Stage.RETURNED) && !reader.actions.blocked
     /** Nobody knows yet how the attempt ended. */
     val unsettled get() = stage == Stage.UNSURE || stage == Stage.UNLISTED
     /** Set when a post has just ended without an answer, so the question comes up once. */
@@ -111,7 +111,7 @@ internal class Posting(private val reader: Reader) {
             actions.idle()
             // An action that still needs its review says so on the page. It is not this post's to answer.
             if (reader.account != owner) return@work Stage.FAILED
-            if (actions.review != null) return@work Stage.WRITING
+            if (actions.blocked) return@work Stage.WRITING
             editor.finishWrite()
             if (editor.pending || editor.conflict) return@work Stage.FAILED
             // An earlier attempt is still open. The page brings it back.
@@ -151,7 +151,7 @@ internal class Posting(private val reader: Reader) {
             }
             // The account came back with this page, and an older action may have come back with it.
             actions.idle()
-            if (actions.review != null) return@work Stage.WRITING
+            if (actions.blocked) return@work Stage.WRITING
             if (!next.same) return@work changed(next)
             if (actions.carry(owner, "preparePost", "post", next.post, still = { next.same }) != Fate.DONE)
                 return@work if (next.same) Stage.FAILED else changed(next)

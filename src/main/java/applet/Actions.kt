@@ -98,6 +98,11 @@ class Actions(private val reader: Reader) {
         private set
     var message by mutableStateOf("")
     var review by mutableStateOf<Submission?>(null)
+    /** A record is there that can't be read. It may be of something that was sent, so it is kept and stops the next action. */
+    var unread by mutableStateOf(false)
+        private set
+    /** An earlier action has to be looked at first. */
+    val blocked get() = review != null || unread
     /** What the person last chose, shown before the site answers and taken back if it does not agree. */
     private val wishes = mutableStateMapOf<String, Wish>()
     private val queue = ArrayDeque<Decision>()
@@ -176,7 +181,7 @@ class Actions(private val reader: Reader) {
             reader.signedOut -> { reader.needs = purpose; return }
             !effect.on -> return there(effect, args.text("id"))
             reader.account.isEmpty() -> { reader.say("Still checking your account. Try again in a moment."); return }
-            review != null -> { reader.say("Check the last action first. It is waiting above."); return }
+            blocked -> { reader.say("Check the last action first. It is waiting above."); return }
         }
         val choice = Decision(wish.done, command, target, args, reader.account, wish, page, undo, effect = effect)
         // The mark is made on another page, which takes the place of a form that is open.
@@ -244,6 +249,7 @@ class Actions(private val reader: Reader) {
         job?.cancel()
         decision = null
         review = null
+        unread = false
         message = ""
         busy = false
         tell(Fate.UNSURE)
@@ -264,7 +270,7 @@ class Actions(private val reader: Reader) {
     internal suspend fun carry(owner: String, command: String, target: String, args: JSONObject,
                                id: String = UUID.randomUUID().toString(), still: () -> Boolean = { true },
                                seen: (suspend () -> Boolean)? = null): Fate {
-        if (busy || review != null || owner.isEmpty() || reader.account != owner || reader.foreground() == null) return Fate.NOT_SENT
+        if (busy || blocked || owner.isEmpty() || reader.account != owner || reader.foreground() == null) return Fate.NOT_SENT
         val answer = CompletableDeferred<Fate>()
         run(Decision("", command, target, args, owner, proof = Proof(seen) { answer.complete(it) }, id = id), false, current = still)
         return answer.await()
@@ -289,7 +295,7 @@ class Actions(private val reader: Reader) {
     }
 
     fun ask(label: String, command: String, target: String, args: JSONObject = JSONObject()) {
-        if (busy || review != null || reader.account.isEmpty()) return
+        if (busy || blocked || reader.account.isEmpty()) return
         reader.storyMenu = null
         decision = Decision(label, command, target, args, reader.account)
     }
@@ -318,7 +324,10 @@ class Actions(private val reader: Reader) {
         current: () -> Boolean = { true }, show: ((Boolean) -> Unit)? = null
     ) {
         // The one place that sends anything to the page. A change that is off, or not on the list, stops here.
-        if (choice != null && show == null && choice.effect?.on != true) {
+        // Moving the page changes nothing on the site, but only these three commands do no more than that.
+        val passes = if (show != null) choice?.command in movements && choice?.target == "scroll" else choice?.effect?.on == true
+        if (choice != null && !passes) {
+            if (show != null) return show(false)
             choice.proof?.told?.invoke(Fate.NOT_SENT)
             message = "This is done on Hacker News’s own page. Nothing was sent."
             return
@@ -346,12 +355,20 @@ class Actions(private val reader: Reader) {
             val address = key(owner)
             // Save the decision before releasing the receipt. Recovery retries only the acknowledgement.
             suspend fun finish(operation: Submission, record: JSONObject, revision: String) {
-                val saved = if (record.optBoolean("reviewed")) revision else
-                    client.put("operations", address, record.put("reviewed", true), revision, Json)
-                ensureCurrent()
-                client.markReviewed(operation)
-                ensureCurrent()
-                client.put("operations", address, JSONObject(), saved, Json)
+                try {
+                    val saved = if (record.optBoolean("reviewed")) revision else
+                        client.put("operations", address, record.put("reviewed", true), revision, Json)
+                    ensureCurrent()
+                    client.markReviewed(operation)
+                    ensureCurrent()
+                    client.put("operations", address, JSONObject(), saved, Json)
+                } catch (stopped: CancellationException) { throw stopped }
+                catch (_: Exception) {
+                    ensureCurrent()
+                    // The record keeps its name, so the same acknowledgement can be tried again and nothing else goes before it.
+                    if (operation.target != "scroll") review = operation
+                    throw Unclosed()
+                }
                 ensureCurrent()
                 review = null
             }
@@ -359,9 +376,24 @@ class Actions(private val reader: Reader) {
                 val stored = client.get("operations", address, Json)
                 ensureCurrent()
                 val old = stored?.value
-                if (old != null && old.has("submission")) {
-                    val previous = Submission(old.optString("context", "primary"), old.getString("command"), old.getString("target"),
-                        old.getString("submission"), old.getString("attempt"), old.getString("revision"))
+                val previous = old?.let(::submissionOf)
+                if (old != null && old.length() > 0 && previous == null) {
+                    choice?.wish?.let { wishes.remove(it.key) }
+                    if (acknowledge && unread) {
+                        // The person has looked. The record moves aside as it is, for no later one to replace.
+                        client.put("operations", key("$owner:unread:" + UUID.randomUUID()), old, null, Json)
+                        ensureCurrent()
+                        client.put("operations", address, JSONObject(), stored.revision, Json)
+                        ensureCurrent()
+                        unread = false
+                        return@launch
+                    }
+                    unread = true
+                    message = "$owner: the record of your last action can’t be read. It may have been sent. Check it on Hacker News first."
+                    return@launch
+                }
+                unread = false
+                if (old != null && previous != null) {
                     // What was chosen now waits for the record that is in the way, so it does not look done.
                     choice?.wish?.let {
                         wishes.remove(it.key)
@@ -374,13 +406,7 @@ class Actions(private val reader: Reader) {
                             message = "An action from an earlier version was never confirmed. Check it on Hacker News."
                             return@launch
                         }
-                        try { client.markReviewed(previous) }
-                        catch (stopped: CancellationException) { throw stopped }
-                        catch (_: Exception) { /* That version's receipt may be gone. The person's answer stands. */ }
-                        ensureCurrent()
-                        client.put("operations", address, JSONObject(), stored.revision, Json)
-                        ensureCurrent()
-                        review = null
+                        finish(previous, old, stored.revision)
                         message = "Reviewed"
                         return@launch
                     }
@@ -535,6 +561,8 @@ class Actions(private val reader: Reader) {
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: Unclosed) {
+                if (stamp == generation && show == null) message = "The answer is known, but this phone couldn’t store that. Nothing is sent again. Try again."
             } catch (_: Exception) {
                 if (stamp == generation && choice?.command == "prepareReply") failedReply = choice.target
                 if (stamp == generation) wishes.remove(choice?.wish?.key)
@@ -571,6 +599,44 @@ class Actions(private val reader: Reader) {
     }
 }
 
+/** The end of an action is known, but its record could not be closed. */
+private class Unclosed : Exception()
+
+/** The commands that scroll the site's page and change nothing on it. */
+private val movements = listOf("showComment", "showCommentForm", "showRest")
+
+/** The action a stored record is about, or null when any part of its name is missing. */
+private fun submissionOf(record: JSONObject): Submission? {
+    fun part(name: String) = (record.opt(name) as? String)?.takeIf { it.isNotEmpty() }
+    return Submission(if (record.has("context")) part("context") ?: return null else "primary", part("command") ?: return null,
+        part("target") ?: return null, part("submission") ?: return null, part("attempt") ?: return null, part("revision") ?: return null)
+}
+
+/** What an action does, and to which item. */
+private fun named(operation: Submission): String {
+    val id = operation.target.substringAfter(':', "")
+    val effect = when (operation.target.substringBefore(':')) {
+        "vote" -> "upvote"
+        "unvote" -> "vote taken back"
+        "favorite" -> "favorite"
+        "unfavorite" -> "favorite removed"
+        "hide" -> "hide"
+        "unhide" -> "unhide"
+        "flag", "flag-comment" -> "flag"
+        "unflag-comment" -> "flag removed"
+        "downvote" -> "downvote"
+        "undown" -> "downvote removed"
+        "vouch" -> "vouch"
+        "unvouch" -> "vouch taken back"
+        "reply" -> "reply"
+        "post" -> "post form"
+        "submit" -> "post"
+        "session" -> "sign out"
+        else -> operation.command
+    }
+    return if (id.isEmpty()) effect else "$effect, item $id"
+}
+
 internal class Vote(val on: Boolean, val score: Int?, val act: (() -> Unit)?)
 
 @Composable
@@ -593,8 +659,13 @@ fun ActionStatus(reader: Reader) {
             "Hacker News returned the form. Review the website message."
         else -> actions.message
     }
-    Notice(text.isNotEmpty(), text) {
+    val open = actions.review
+    Notice(text.isNotEmpty(), if (open == null || actions.busy || text.isEmpty()) text else "${reader.account}: ${named(open)}. $text") {
         if (actions.busy) Unit
+        else if (actions.unread) {
+            Action("Check website", tone = Tone.PLAIN) { reader.site() }
+            Action("I’ve checked it", tone = Tone.PLAIN) { actions.acknowledge() }
+        }
         else if (actions.review != null) {
             if (Effect.UNHIDE.on && actions.verifiedHidden()) {
                 Action("Undo hide", tone = Tone.PLAIN) { actions.undoVerifiedHide() }
@@ -607,7 +678,10 @@ fun ActionStatus(reader: Reader) {
             }
             // The reply editor records the review warning before revealing this form.
             if (actions.review?.command != "prepareReply")
-                Action("Check website", tone = Tone.PLAIN) { reader.site() }
+                Action("Check website", tone = Tone.PLAIN) {
+                    val id = target.substringAfter(':', "")
+                    reader.site(if (id.matches(Regex("[1-9][0-9]{0,19}"))) "/item?id=$id" else null)
+                }
             Action("I’ve reviewed this", tone = Tone.PLAIN) { actions.acknowledge() }
         } else Action("Dismiss", tone = Tone.PLAIN) { actions.message = "" }
     }

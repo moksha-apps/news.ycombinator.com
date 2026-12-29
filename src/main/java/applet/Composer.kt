@@ -54,7 +54,7 @@ internal class Replying(private val reader: Reader) {
         val owner = reader.account
         val here = "@reply:$parent"
         val actions = reader.actions
-        if (handing || owner.isEmpty() || actions.review != null || reader.path != here) return
+        if (handing || owner.isEmpty() || actions.blocked || reader.path != here) return
         // The last attempt has no known end. Its question comes first.
         if (editor.sent != null) return editor.remind()
         if (editor.unknown) return
@@ -74,7 +74,7 @@ internal class Replying(private val reader: Reader) {
             }
             try {
                 actions.idle()
-                if (actions.review != null) { told = true; return@launch }
+                if (actions.blocked) { told = true; return@launch }
                 editor.finishWrite()
                 if (editor.pending || editor.conflict || !same()) return@launch
                 val newest = reader.siteLists?.proof(owner, "threads", 5000)?.newest
@@ -224,7 +224,7 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         val context = LocalContext.current
         Bar(title, back = { reader.back() }, close = true) {
             Action(if (answers.handing) "Opening…" else "Copy and open", Modifier.padding(end = 12.dp), Tone.MAIN,
-                enabled = text.isNotBlank() && !answers.handing && reader.actions.review == null && !asks && !unknown, small = true) { answers.hand(editor, parent, context::copyPrivately) }
+                enabled = text.isNotBlank() && !answers.handing && !reader.actions.blocked && !asks && !unknown, small = true) { answers.hand(editor, parent, context::copyPrivately) }
         }
         Notice(answers.failed, "Not sent. Your reply is safe here.", "Warning") {
             Action("Try again", tone = Tone.PLAIN, small = true) { answers.hand(editor, parent, context::copyPrivately) }

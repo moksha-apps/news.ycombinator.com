@@ -117,7 +117,7 @@ private fun ColumnScope.Settings(reader: Reader, settings: Appearance, body: Mod
             if (owner.isNotEmpty()) Entry("Sign out", symbol = "Exit", tint = danger) {
                 reader.asking = Question("Sign out of $owner?", "Saved stories, categories and drafts stay on this phone.", "Sign out", harmful = true, owner = owner) {
                     val choice = Decision("Sign out", "signOut", "session", org.json.JSONObject(), owner)
-                    if (reader.actions.busy || reader.actions.review != null) reader.say("Check the last action first.")
+                    if (reader.actions.busy || reader.actions.blocked) reader.say("Check the last action first.")
                     else { reader.actions.decision = choice; reader.actions.confirm(choice) }
                 }
             }

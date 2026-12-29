@@ -77,7 +77,7 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
         }, Modifier.padding(end = 12.dp), Tone.MAIN, enabled = ready, small = true) { send() }
     }
     // What a post came to has its own words here. Everything else is said the usual way.
-    if (posting.stage == Posting.Stage.WRITING || reader.actions.review != null && !posting.busy && !posting.asks) Status(reader)
+    if (posting.stage == Posting.Stage.WRITING || reader.actions.blocked && !posting.busy && !posting.asks) Status(reader)
     Notice(posting.stage == Posting.Stage.FAILED, "Not sent as $owner. Your post is safe here. Try again.", "Warning")
     Notice(posting.stage == Posting.Stage.RETURNED, "Hacker News sent the form back to $owner. Your post is safe here.", "Warning") {
         Action("See why", tone = Tone.PLAIN, small = true) { posting.reopen() }
