@@ -105,10 +105,13 @@ class Actions(private val reader: Reader) {
     private var astray = false
 
     /** The vote as the screen should show it. [Vote.act] is null where this row cannot take one. */
+    /** What the site says the person did. It counts only while they are verified, also in a row kept by a menu. */
+    private fun marked(row: JSONObject, field: String) = reader.searcher != null && row.optBoolean(field)
+
     internal fun voteOf(row: JSONObject, done: String = "Upvoted"): Vote {
         val id = row.text("id")
         val wish = wishes["vote:$id"]
-        val on = wish?.on ?: row.optBoolean("voted")
+        val on = wish?.on ?: marked(row, "voted")
         val score = count(row.text("score")).toIntOrNull()
         // The site leaves its number alone until the page loads again, so the person's own vote is counted here.
         val shown = if (score != null && wish != null && wish.score == score && wish.on != wish.was) score + (if (on) 1 else -1) else score
@@ -123,7 +126,7 @@ class Actions(private val reader: Reader) {
         }))
     }
 
-    fun favoriteOf(row: JSONObject) = wishes["favorite:" + row.text("id")]?.on ?: row.optBoolean("canUnfavorite")
+    fun favoriteOf(row: JSONObject) = wishes["favorite:" + row.text("id")]?.on ?: marked(row, "canUnfavorite")
     fun hidden(id: String) = wishes["hide:$id"]?.on
 
     fun favorite(row: JSONObject, on: Boolean) {
@@ -149,7 +152,7 @@ class Actions(private val reader: Reader) {
     }
 
     /** One of the marks a reader can leave on a comment, as the screen should show it. */
-    internal fun has(kind: CommentMark, row: JSONObject) = wishes[kind.on + ":" + row.text("id")]?.on ?: row.optBoolean(kind.seen)
+    internal fun has(kind: CommentMark, row: JSONObject) = wishes[kind.on + ":" + row.text("id")]?.on ?: marked(row, kind.seen)
 
     internal fun set(kind: CommentMark, row: JSONObject, on: Boolean) {
         val id = row.text("id")

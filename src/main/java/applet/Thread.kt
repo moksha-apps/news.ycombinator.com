@@ -24,6 +24,8 @@ internal val Reader.threadStory get() = head?.optJSONObject("story") ?: openingS
 internal val Reader.onComment get() = head?.optJSONObject("comment") != null
 /** The page has the site's own form for a comment. A closed thread has none. */
 internal val Reader.takesReplies get() = head?.optBoolean("canComment") == true
+/** The site said that it takes no more comments. Before the account is checked it has said nothing yet. */
+internal val Reader.closedThread get() = head?.opt("canComment") == false
 private val JSONObject.isJob get() = text("submitter").isEmpty() && text("score").isEmpty() && text("comments").isEmpty()
 
 /** Opens the writing page, or says first that an account is needed. */
@@ -158,7 +160,7 @@ fun Detail(value: JSONObject, reader: Reader) {
 fun Head(story: JSONObject, head: JSONObject?, reader: Reader) {
     if (story.isJob && head != null) return Job(story, head, reader)
     val killed = story.text("killed").isNotEmpty()
-    val closed = head != null && !head.optBoolean("canComment")
+    val closed = head?.opt("canComment") == false
     if (closed) Note(when {
         killed -> "Readers flagged this story. New votes and replies are off."
         System.currentTimeMillis() / 1000 - story.optLong("publishedAt", Long.MAX_VALUE) > TWO_WEEKS ->
@@ -329,7 +331,7 @@ internal fun NothingSaid(reader: Reader) {
             }
         head.optJSONObject("story")?.isJob == true -> Unit
         reader.onComment -> Label("Nobody has replied yet.", 14f, Modifier.padding(Gutter), muted)
-        !reader.takesReplies -> Label("No comments.", 14f, Modifier.padding(Gutter), muted)
+        reader.closedThread -> Label("No comments.", 14f, Modifier.padding(Gutter), muted)
         else -> Empty(Art.STILL, "Nobody has said anything yet", "Read it first, then be the one who starts well.", tone = 2) {
             Action("Add a comment", tone = Tone.MAIN) { reader.answer(reader.path.substringAfter("id=").substringBefore('&')) }
         }

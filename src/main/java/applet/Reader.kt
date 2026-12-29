@@ -47,6 +47,30 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
     /** A picture kept for the back gesture shows a page that belongs to the account. */
     private var picturedOwn = false
+    /** Takes the picture of another page off the screen. It shows somebody's votes. */
+    var hidePages: () -> Unit = {}
+
+    /**
+     * Rows as the site sent them, with whoever was verified then. Votes, flags and controls are about that person, so
+     * they show only while the same one is verified. Everyone else gets the text. Rows that came before any proof
+     * belong to the next one, unless the website was open in between.
+     */
+    private inner class Read(private val raw: List<JSONObject>, by: String? = searcher) {
+        var owner by mutableStateOf(by)
+        private val plain by lazy { raw.map(::publicRow) }
+        val shown get() = if (owner != null && owner == searcher) raw else plain
+        init {
+            if (by == null) {
+                if (unowned.size == 32) unowned.removeAt(0)
+                unowned.add(this)
+            }
+        }
+        /** The same rows, as an earlier part of a list that grew. */
+        fun earlier() = Read(raw.map { JSONObject(it.toString()).put("earlier", true) }, owner)
+        fun without(ids: Set<String>) = Read(raw.filter { it.text("id") !in ids }, owner)
+        val ids get() = raw.map { it.text("id") }
+    }
+    private val unowned = mutableListOf<Read>()
     /** The colours and reading size now on screen, for the header that stays above a website. */
     internal var look: Palette? = null
 
@@ -54,7 +78,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     // account, without vote, reply or moderation controls. The live page replaces it.
     private class Kept(val path: String, val owner: String, val saved: Long, val rows: List<JSONObject>, val detail: JSONObject?,
                        val results: JSONObject?, val more: String, val parts: Int, val collapsed: Map<String, Boolean>,
-                       val older: List<JSONObject>, val tail: String, val filter: DiscussionFilter)
+                       val older: List<Read>, val tail: String, val filter: DiscussionFilter)
     private class Destination(val path: String, val readerOffset: Int, var kept: Kept? = null, var search: Search? = null)
     private var returning: Kept? = null
     /** The kept page on screen, until live rows replace it. */
@@ -74,7 +98,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         returning = null
         val age = android.os.SystemClock.elapsedRealtime() - kept.saved
         if (kept.path != path || age !in 0L..900_000L || known != kept.owner) return false
-        currentRows = kept.rows
+        reads = listOf(Read(kept.rows))
         older = kept.older
         tail = kept.tail
         detail = kept.detail
@@ -116,7 +140,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     var forgetPages: () -> Unit = {}
 
     /** A long list grows in place. [tail] is the page of it that the site shows now, and [older] came before that. */
-    private var older: List<JSONObject> = emptyList()
+    private var older: List<Read> = emptyList()
     private var tail = "/"
     val listPage get() = Regex("[?&]p=(\\d+)").find(tail)?.groupValues?.get(1)?.toIntOrNull() ?: 1
     var extending by mutableStateOf(false)
@@ -124,9 +148,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     fun extend() {
         if (extending || refreshing || more.isEmpty() || previewAge != null || actions.busy || inWebsite) return
         if (formShown) return leaveForm { extend() }
-        val shown = rows ?: return
+        val shown = reads ?: return
         extending = true
-        older = shown.map { row -> JSONObject(row.toString()).put("earlier", true) }
+        older = shown.map { it.earlier() }
         tail = more
         more = ""
         watch?.cancel()
@@ -201,7 +225,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (account.isNotEmpty()) { storyMenu = null; commentMenu = null }
         if (asking?.owner?.isNotEmpty() == true) asking = null
         account = ""
-        if (picturedOwn) { picturedOwn = false; forgetPages() }
+        if (picturedOwn) { picturedOwn = false; forgetPages() } else hidePages()
         actions.invalidate()
         siteLists?.revoke()
         activityChecks?.revoke()
@@ -273,6 +297,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private fun meet(next: String) {
         if (desk.meet(next)) dropSearches()
         if (asker == null || asker == UNCLAIMED) asker = next
+        unowned.forEach { it.owner = next }
+        unowned.clear()
     }
 
     private fun dropSearches() {
@@ -397,7 +423,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     val route get() = path.substringBefore('?')
-    var detail by mutableStateOf<JSONObject?>(null)
+    private var detailRead by mutableStateOf<Read?>(null)
+    var detail: JSONObject?
+        get() = detailRead?.shown?.first()
+        set(value) { detailRead = value?.let { Read(listOf(it)) } }
     private val profiles = linkedMapOf<String, JSONObject>()
     var profile by mutableStateOf<JSONObject?>(null)
     var reading by mutableStateOf(false)
@@ -471,8 +500,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     var commentMenu by mutableStateOf<JSONObject?>(null)
     var previewAge by mutableStateOf<Long?>(null)
         private set
-    var openingStory by mutableStateOf<JSONObject?>(null)
-        private set
+    private var openingRead by mutableStateOf<Read?>(null)
+    var openingStory: JSONObject?
+        get() = openingRead?.shown?.first()
+        private set(value) { openingRead = value?.let { Read(listOf(it)) } }
     // Only the seven public story feeds can enter this short-lived preview.
     // Never retain a personalized order, action flags, forms or private routes.
     private data class Preview(val saved: Long, val stories: List<JSONObject>)
@@ -498,26 +529,30 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             recent.remove(path)
             return
         }
-        currentRows = saved.stories
+        reads = listOf(Read(saved.stories))
         previewAge = age
     }
 
     private var cachedRows = false
-    private var currentRows by mutableStateOf<List<JSONObject>?>(null)
+    private var reads by mutableStateOf<List<Read>?>(null)
+    private val currentRows by derivedStateOf {
+        reads?.let { all -> all.singleOrNull()?.shown ?: all.flatMap { it.shown }.distinctBy { it.text("id") } }
+    }
     var rows: List<JSONObject>?
         get() = currentRows
-        set(value) {
-            currentRows = value
-            if (value != null) {
-                readAt = System.currentTimeMillis()
-                slowed = 0
-                if (refreshRead && refreshing && before.isNotEmpty()) arrivals = value.count { it.text("id") !in before }
-            }
-            displayed = null
-            previewAge = null
-            cachedRows = false
-            refreshing = false
+        set(value) = place(value?.let { listOf(Read(it)) })
+    private fun place(value: List<Read>?) {
+        reads = value
+        if (value != null) {
+            readAt = System.currentTimeMillis()
+            slowed = 0
+            if (refreshRead && refreshing && before.isNotEmpty()) arrivals = value.sumOf { part -> part.ids.count { it !in before } }
         }
+        displayed = null
+        previewAge = null
+        cachedRows = false
+        refreshing = false
+    }
     var more by mutableStateOf("")
     private var noticeText by mutableStateOf("")
     var notice: String
@@ -658,6 +693,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                     if (searching) active?.launch(start = CoroutineStart.UNDISPATCHED) { lend(true) }
                     // The account can change on the website.
                     forgetKept()
+                    unowned.clear()
                     accountWatch?.cancel()
                     signedOut = false
                     revoke()
@@ -862,6 +898,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     /** True while [back] would turn to the page before this one, so a gesture may show it. The order is the same. */
     val canPeel get() = when {
+        // The picture beneath was taken for an account that has to be verified again first.
+        searcher == null -> false
         website != null || formShown && !searching || welcoming || actions.decision != null || storyMenu != null || shelf.ticked != null || options || unsaved != null -> false
         threadFilter.open && route == "/item" && !threadFilter.jobs -> false
         reading -> true
@@ -1336,8 +1374,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         else -> "list_stories"
                     }
                     observe(feed, key, 60) { page ->
-                        val seen = older.mapTo(HashSet()) { it.text("id") }
-                        rows = older + page.filter { it.text("id") !in seen }
+                        place(older + Read(page).without(older.flatMapTo(HashSet()) { it.ids }))
                         extending = false
                         failure = ""
                     }
@@ -1448,7 +1485,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private suspend fun discussion(key: String) = coroutineScope {
         partsLoaded = 0
         val restoredParts = parts.coerceIn(1, 12)
-        val loaded = mutableMapOf<Int, List<JSONObject>>()
+        val loaded = mutableMapOf<Int, Read>()
         var requested = 0
         fun publishLoaded() {
             // Comments can arrive first. They belong under their own story, never under the kept copy of it.
@@ -1458,7 +1495,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             val contiguous = (0 until requested).takeWhile { it in loaded }
             partsLoaded = contiguous.size
             more = if (contiguous.size >= head.optInt("parts", 1)) nextPage(key, head.optJSONObject("more")?.text("url")) else ""
-            rows = contiguous.flatMap { loaded.getValue(it) }.distinctBy { it.text("id") }
+            place(contiguous.map { loaded.getValue(it) })
             failure = ""
         }
         launch {
@@ -1492,7 +1529,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 }
                 launch {
                     observe("item_thread", if (index == 0) key else "$key#$index", 200) { comments ->
-                        loaded[index] = comments
+                        loaded[index] = Read(comments)
                         publishLoaded()
                     }
                 }

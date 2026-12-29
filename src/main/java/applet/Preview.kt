@@ -3,18 +3,23 @@ package applet
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** What the site says about the person reading, next to the "can…" fields: votes, poll choices, flags and vouches. */
+private val marks = setOf("voted", "downvoted", "flagged", "vouched", "own")
+
 /** Runs for every field of a long discussion while the person waits for the next page. */
-private fun control(key: String) = key == "voted" || key == "publicView" ||
-    key.length > 3 && key.startsWith("can") && key[3] in 'A'..'Z'
+private fun control(key: String) = key in marks || key.length > 3 && key.startsWith("can") && key[3] in 'A'..'Z'
 
 // Feed values are read-only. Copy each row, but share its text and link trees when
 // no descendant needs filtering. A later live update replaces the entire row.
 internal fun previewRow(row: JSONObject): JSONObject = JSONObject().apply {
-    for (key in row.keys()) if (!control(key)) {
+    for (key in row.keys()) if (!control(key) && key != "publicView") {
         val value = row.get(key)
         put(key, if (hasControls(value)) filtered(value) else value)
     }
 }
+
+/** What anyone may read of a live row. The row itself when it says nothing about the person. */
+internal fun publicRow(row: JSONObject): JSONObject = if (hasControls(row)) filtered(row) as JSONObject else row
 
 private fun hasControls(value: Any): Boolean = when (value) {
     is JSONObject -> value.keys().asSequence().any { control(it) || hasControls(value.get(it)) }

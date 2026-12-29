@@ -126,6 +126,11 @@ internal class Stage(context: Context) : FrameLayout(context) {
         rest()
     }
 
+    /** Takes every picture off the screen. The live page goes on moving, and the trail waits for the same account. */
+    fun conceal() {
+        for (picture in listOf(leaving, beneath)) { picture.visibility = GONE; picture.background = null }
+    }
+
     private fun finish() {
         val animator = running ?: return
         running = null
