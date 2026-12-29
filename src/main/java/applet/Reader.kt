@@ -63,8 +63,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     internal var turning by mutableStateOf(false)
     private fun move(move: PageMove) {
         if (website != null) return
+        // While the account is checked again, the page on screen is still that of whoever was here.
+        val owner = account.ifEmpty { known }
+        val own = owner.isNotEmpty() && (listOwner == owner || route == "/user" && android.net.Uri.parse(path).getQueryParameter("id") == owner)
         // Search shows recent and saved searches.
-        val own = account.isNotEmpty() && (listOwner == account || route == "/user" && android.net.Uri.parse(path).getQueryParameter("id") == account)
         if (own || path.startsWith("@") || route in listOf("/hidden", "/upvoted", "/submit")) picturedOwn = true
         turn(move)
     }

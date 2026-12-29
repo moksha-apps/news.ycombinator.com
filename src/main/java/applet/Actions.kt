@@ -854,7 +854,8 @@ fun ActionStatus(reader: Reader) {
         else -> actions.message
     }
     val open = actions.review
-    Notice(text.isNotEmpty(), if (open == null || actions.busy || text.isEmpty()) text else "${reader.account}: ${named(open)}. $text") {
+    // It names the account and what it did.
+    Notice(text.isNotEmpty(), if (open == null || actions.busy || text.isEmpty()) text else "${reader.account}: ${named(open)}. $text", modifier = Modifier.unpictured()) {
         if (actions.busy) Unit
         else if (actions.unlooked) {
             Action("Try again", tone = Tone.PLAIN) { actions.recover() }

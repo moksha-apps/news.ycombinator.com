@@ -71,7 +71,7 @@ private fun Places(reader: Reader, settings: Appearance, modifier: Modifier, roo
         Box { if (under == null || covered) Column(above.fillMaxSize()) { Screen(reader, settings, end) } }
         Box(above) {
             Passing(reader.said, reader.said?.text.orEmpty(), { reader.said = null }, reader.said?.offer.orEmpty(),
-                Modifier.align(Alignment.BottomCenter).padding(bottom = end + 14.dp)) { reader.said = null; it.act() }
+                Modifier.align(Alignment.BottomCenter).padding(bottom = end + 14.dp).unpictured()) { reader.said = null; it.act() }
         }
     }, modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) { parts, room ->
         val foot = parts[1].measure(room.copy(minWidth = room.maxWidth, minHeight = 0))
@@ -219,7 +219,7 @@ private fun Navigation(reader: Reader, at: String) {
                     Box {
                         Symbol(symbol, tint.copy(alpha = fill), 23, filled = true)
                         Symbol(symbol, tint, 23)
-                        if (replies > 0) Box(Modifier.align(Alignment.TopEnd).offset(10.dp, (-5).dp).defaultMinSize(16.dp, 16.dp)
+                        if (replies > 0) Box(Modifier.align(Alignment.TopEnd).offset(10.dp, (-5).dp).unpictured().defaultMinSize(16.dp, 16.dp)
                             .background(danger, Corner).padding(horizontal = 4.dp), Alignment.Center) {
                             Label(if (replies > 99) "99+" else "$replies", 10.5f, color = paper, weight = FontWeight.Bold, lines = 1)
                         }
