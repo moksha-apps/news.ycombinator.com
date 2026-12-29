@@ -250,7 +250,7 @@ private fun ColumnScope.Space(reader: Reader, body: Modifier, end: Dp) {
                 val rules = reader.preferences
                 if (rules != null) {
                     Heading("What you read")
-                    Entry("Clear reading history", "Read marks, new-comment counts and folded comments", "Clock") {
+                    Entry("Clear reading history", "Read marks, new-comment counts and folded comments. They are only on this phone.", "Clock") {
                         reader.asking = Question("Clear reading history?", "Every story looks unread again. This can’t be undone.", "Clear", harmful = true) {
                             rules.clearHistory()
                             reader.say("Reading history cleared")
