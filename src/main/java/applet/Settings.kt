@@ -274,7 +274,7 @@ private fun ColumnScope.About(reader: Reader, body: Modifier, end: Dp) {
                 Entry("Version", value = version)
                 Entry("Check for update", symbol = "Refresh") { reader.browse(releases) }
                 Entry("Hacker News FAQ", symbol = "Info") { reader.open("/newsfaq.html") }
-                Entry("Guidelines", symbol = "Info") { reader.open("/newsguidelines.html") }
+                Entry("Guidelines", symbol = "Info") { reader.site("/newsguidelines.html") }
                 Entry("Contact Hacker News", "Opens your email app", "Mail") {
                     try { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:hn@ycombinator.com"))) }
                     catch (_: ActivityNotFoundException) { reader.say("No email app on this phone") }
