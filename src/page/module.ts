@@ -53,9 +53,11 @@ export default definePageModule({
   allowCommand(doc, name, args) {
     if (!["setFavorite", "setDownvoted", "setCommentFlagged", "setVouched", "setHidden", "setFlagged", "prepareReply", "preparePost", "setField", "setVoted", "submit", "signOut"].includes(name)) return true;
     const owner = (args as { account?: unknown } | null)?.account;
-    // A story is hidden on its own page only. In a list its row just goes away, which proves nothing.
-    if (name === "setHidden" && (args as { undo?: unknown }).undo === false &&
-        (doc.location.pathname !== "/item" || new URLSearchParams(doc.location.search).get("id") !== (args as { id?: unknown }).id)) return false;
+    // Only the front page has the Hide link that the site handles in place, and it marks it. Others lead to another page.
+    if (name === "setHidden" && (args as { undo?: unknown }).undo === false) {
+      const row = doc.getElementById(String((args as { id?: unknown }).id));
+      if (doc.location.pathname !== "/" || !row?.nextElementSibling?.querySelector(".subtext a.clicky.hider")) return false;
+    }
     return typeof owner === "string" && owner.length > 0 && accountEvidence(doc) === owner;
   },
   commands: {

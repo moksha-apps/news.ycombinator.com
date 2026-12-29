@@ -145,12 +145,15 @@ class Actions(private val reader: Reader) {
             if (here) null else "/item?id=$id") { favorite(row, !on) }
     }
 
-    /** The story's own page shows whether it is hidden. In a list the row only disappears, which proves nothing. */
+    /**
+     * The site has two Hide links. The one on the front page is made to work in place, and only that one may be pressed
+     * here. The one on a story's own page leads away, so there and everywhere else the site opens at the story. A row
+     * that disappears from a list proves nothing.
+     */
     fun hide(row: JSONObject, on: Boolean) {
         val id = row.text("id")
         val effect = if (on) Effect.HIDE else Effect.UNHIDE
-        // It is pressed only where the site offers it right now, on the story's own page. Any other place opens that page.
-        val offered = reader.path == "/item?id=$id" && reader.stands(row) && row.optBoolean(if (on) "canHide" else "canUnhide")
+        val offered = on && reader.path == "/" && reader.stands(row) && row.optBoolean("canHide")
         if (effect.on && !reader.signedOut && !offered) return there(effect, id)
         mark(effect, Wish("hide:$id", on, !on, null, if (on) "Story hidden" else "Story is back in your lists"), "hide stories", "setHidden",
             (if (on) "hide:" else "unhide:") + id, JSONObject().put("id", id).put("undo", !on), null) { hide(row, !on) }
