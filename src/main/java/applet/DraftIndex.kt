@@ -146,7 +146,8 @@ internal class DraftIndex(private val context: Context, private val namespace: S
         else {
             val damaged = file.readBytes()
             val kept = File(context.filesDir, "$FILE-damaged-" + MessageDigest.getInstance("SHA-256").digest(damaged).take(6).joinToString("") { "%02x".format(it) })
-            val there = kept.length() == damaged.size.toLong() && kept.readBytes().contentEquals(damaged)
+            // A copy that is missing has no length either, like a damaged file with nothing in it.
+            val there = kept.isFile && kept.length() == damaged.size.toLong() && kept.readBytes().contentEquals(damaged)
             // What an interrupted copy left is of a file that is still in its place. It takes room until it is gone.
             val taken = others?.filterNot { it.name.endsWith(".new") && it.delete() }?.sumOf { it.length() }
             if (!there && taken == null) Kept(Mended.NO)
