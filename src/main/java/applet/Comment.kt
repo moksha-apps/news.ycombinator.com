@@ -64,6 +64,10 @@ fun Comment(row: JSONObject, reader: Reader, head: Boolean = false) {
             Column(Modifier.fillMaxWidth().padding(start = inset, end = 14.dp)) {
                 val faded = row.optBoolean("faded") || row.text("killed").isNotEmpty() || reader.actions.has(CommentMark.DOWNVOTE, row)
                 val words by animateColorAsState(if (faded) muted else ink, Motion.quick(), label = "words")
+                // The site sends these only to someone who asked to see them, or who wrote them.
+                if (row.text("killed") == "dead") Label("This one was hidden by the site." +
+                    if (row.text("author") == reader.account) "" else " You see it because Show hidden posts is on.",
+                    13.5f, Modifier.padding(bottom = 6.dp), muted, height = 1.45f)
                 Rich(row.optJSONArray("parts"), reader, Modifier.fillMaxWidth(), 15.5f, color = words)
                 if (row.optBoolean("tooLong")) Action("Read the whole comment on Hacker News", Modifier.padding(top = 4.dp), Tone.PLAIN,
                     "Website", small = true) { reader.fullComment(id) }
