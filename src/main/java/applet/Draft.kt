@@ -134,9 +134,9 @@ class Draft(private val address: String) {
     }
 
     private suspend fun list(present: Boolean): Boolean {
-        val done = index?.update(name, present) == true
-        if (present && !done) apart = index?.damaged() == true
-        listed = done && present
+        val done = index?.update(name, present)
+        if (present && done == null) apart = true
+        listed = done == true && present
         return listed == present
     }
 

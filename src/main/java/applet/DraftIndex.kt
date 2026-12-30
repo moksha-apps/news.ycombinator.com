@@ -48,8 +48,11 @@ internal class DraftIndex(private val context: Context, private val namespace: S
     /** The list, or what the second copy says when it has one, did not reach the phone's storage. */
     private val behind get() = late.isNotEmpty() || spare.contains(namespace) && spare.names(namespace) != store.names(namespace)
 
-    /** Whether either copy can't be read. This only looks. */
-    suspend fun damaged() = withContext(Dispatchers.IO) { damaged(store, FILE) || damaged(spare, SPARE) }
+    /**
+     * Whether either copy can't be read. This only looks. It waits for a write that is on its way, because a look
+     * that comes between reading the names and looking for the file would seem to be damage.
+     */
+    suspend fun damaged() = one.withLock { withContext(Dispatchers.IO) { damaged(store, FILE) || damaged(spare, SPARE) } }
 
     /**
      * Finds the names that are missing, as long as both copies can be read. Beside a damaged one nothing is written,
@@ -65,8 +68,15 @@ internal class DraftIndex(private val context: Context, private val namespace: S
     /** Repairs a damaged list. Only for a press that asks for it. */
     suspend fun mend(): Mended = look().let { if (it == Mended.DAMAGED) write(repair = true) { names -> names }.first else it }
 
-    /** Whether the phone has stored now that [name] is on the list, or no longer is. */
-    suspend fun update(name: String, present: Boolean) = name.matches(target) && write { if (present) it + name else it - name }.second
+    /**
+     * Whether the phone has stored now that [name] is on the list, or no longer is. Null when a damaged list was in the
+     * way, as that same write saw it.
+     */
+    suspend fun update(name: String, present: Boolean): Boolean? {
+        if (!name.matches(target)) return false
+        val (state, stored) = write { if (present) it + name else it - name }
+        return if (stored) true else if (state == Mended.DAMAGED) null else false
+    }
 
     /** Names from a damaged file, of whoever used this phone. */
     private fun found() = store.names(FOUND) + spare.names(FOUND)
