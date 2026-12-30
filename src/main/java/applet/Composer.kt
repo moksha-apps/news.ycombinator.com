@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.PersistableBundle
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -310,8 +312,8 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
             if (!editor.stranded && !list.isScrollInProgress && box <= sight && card + box > sight) list.requestScrollToItem(2, box - sight)
         }
         @Composable
-        fun Where() = Label("You post it on Hacker News’s own page. We copy your words, so you only paste them there.", 13f,
-            Modifier.onSizeChanged { hint = it.height }.padding(start = Gutter, end = Gutter, top = 10.dp - UNDER, bottom = 24.dp), muted, height = 1.45f)
+        fun Where(modifier: Modifier = Modifier) = Label("You post it on Hacker News’s own page. We copy your words, so you only paste them there.", 13f,
+            modifier.onSizeChanged { hint = it.height }.padding(start = Gutter, end = Gutter, top = 10.dp - UNDER, bottom = 24.dp), muted, height = 1.45f)
         Column(Modifier.weight(1f).fillMaxWidth().background(page).onSizeChanged { room = it.height }) { LazyColumn(Modifier.weight(1f, false).fillMaxWidth(), list) {
             // It scrolls with the words, so that large text and the keyboard leave every answer in reach.
             item("kept") {
@@ -337,7 +339,8 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
             }
             if (tight) item("last") { Where() }
         }
-            if (!tight) Where()
+            // It stands outside the list, and a swipe that starts on it moves the words like one beside it.
+            if (!tight) Where(Modifier.scrollable(list, Orientation.Vertical, reverseDirection = true))
         }
         FormatBar(end, open, { looks = true }, {
             val link = context.copied()
