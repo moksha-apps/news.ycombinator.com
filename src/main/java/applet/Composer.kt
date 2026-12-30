@@ -280,10 +280,26 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         val density = LocalDensity.current
         var room by remember { mutableIntStateOf(Int.MAX_VALUE) }
         var hint by remember { mutableIntStateOf(0) }
-        val tight = room - hint < with(density) { 132.sp.roundToPx() }
+        val tight by remember(density) { derivedStateOf { room - hint < with(density) { 132.sp.roundToPx() } } }
+        // The box is as tall as drawn, or as what is in sight leaves for it. Only words that need more make it taller.
+        // A notice above it doesn't count: it moves the box down and leaves its size alone.
+        var card by remember { mutableIntStateOf(0) }
+        val top = if (onStory) 20.dp else 18.dp
+        val sight by remember { derivedStateOf { if (tight) room else room - hint } }
+        fun Density.least(): Dp {
+            val free = sight.toDp() - top - UNDER
+            // Three lines at least, unless even these don't fit.
+            return (free - card.toDp()).coerceAtMost(if (tight) free else if (onStory) 320.dp else 240.dp)
+                .coerceAtLeast(minOf(22.sp.toDp() * 3 + 24.dp, free)).coerceAtLeast(0.dp)
+        }
+        var box by remember { mutableIntStateOf(0) }
+        // Under a tall card the smallest box may still not fit. Then the card moves up as far as the box needs.
+        LaunchedEffect(sight, card, box) {
+            if (!editor.stranded && !list.isScrollInProgress && box <= sight && card + box > sight) list.requestScrollToItem(2, box - sight)
+        }
         @Composable
         fun Where() = Label("You post it on Hacker News’s own page. We copy your words, so you only paste them there.", 13f,
-            Modifier.onSizeChanged { hint = it.height }.padding(start = Gutter, end = Gutter, top = 10.dp, bottom = 24.dp), muted, height = 1.45f)
+            Modifier.onSizeChanged { hint = it.height }.padding(start = Gutter, end = Gutter, top = 10.dp - UNDER, bottom = 24.dp), muted, height = 1.45f)
         Column(Modifier.weight(1f).fillMaxWidth().background(page).onSizeChanged { room = it.height }) { LazyColumn(Modifier.weight(1f, false).fillMaxWidth(), list) {
             // It scrolls with the words, so that large text and the keyboard leave every answer in reach.
             item("kept") {
@@ -299,11 +315,13 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
                     Action("Leave anyway", tone = Tone.PLAIN, small = true) { reader.leaveKept(editor, place, context, true) }
                 }
             }
-            item("parent") { Reveal(comment != null) { if (comment != null) Quoted(comment) { whole = comment } } }
+            item("parent") { Box(Modifier.onSizeChanged { card = it.height }) {
+                Reveal(comment != null) { if (comment != null) Quoted(comment) { whole = comment } }
+            } }
             item("text") {
                 Area(current.value, "Say something you’d say to them in person.",
-                    Modifier.padding(start = Gutter, end = Gutter, top = if (onStory) 20.dp else 18.dp).fillMaxWidth().caret(caret),
-                    least = maxOf(if (onStory) 320.dp else 240.dp, if (tight) with(density) { room.toDp() } else 0.dp), enabled = open) { type(it) }
+                    Modifier.onSizeChanged { box = it.height }.padding(start = Gutter, end = Gutter, top = top, bottom = UNDER).fillMaxWidth().caret(caret),
+                    least = with(density) { least() }, enabled = open) { type(it) }
             }
             if (tight) item("last") { Where() }
         }
@@ -335,6 +353,9 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         TextLooks(if (looks) text else null, reader, help::tap) { looks = false }
     }
 }
+
+/** What stays free under the box, so that its edge is seen whole. */
+private val UNDER = 4.dp
 
 /** The words being answered, short enough to leave room for the answer. */
 @Composable
