@@ -1889,7 +1889,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     /** Leaves the finished post for the new stories, where it stands first. Words written since are [kept] as a draft. */
     internal fun submitted(id: String, kept: Boolean) {
         if (formShown && path == "@post" && !kept) return leaveForm { submitted(id, false) }
-        if (kept) return say("Submitted. Your words are still in your drafts.", "View") { open("@drafts") }
+        if (kept) return say("Submitted. What you wrote since is still on this phone.", if (path == "@post") "" else "View") { open("@post") }
         if (path != "@post") return say("Submitted", "View") { item(id) }
         unsaved = null
         tab("/newest")
@@ -1901,11 +1901,12 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     internal fun answered(story: String, id: String, kept: Boolean) {
         if (formShown) return leaveForm { answered(story, id, kept) }
         unsaved = null
+        val form = path
         val page = "/item?id=$story"
         // The page behind was read before the comment existed.
         if (history.lastOrNull()?.path == page) { history.last().kept = null; back() } else open(page, false)
         landing = page to id
-        if (kept) say("Posted. Your words are still in your drafts.", "View") { open("@drafts") }
+        if (kept) say("Posted. What you wrote since is still on this phone.", "View") { open(form) }
         else say("Posted", "Edit") { site("/edit?id=$id") }
         if (activityChecks?.firstReply(account) == true) offerReplies = true
     }

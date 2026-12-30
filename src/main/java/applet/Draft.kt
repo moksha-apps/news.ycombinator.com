@@ -24,12 +24,12 @@ class DraftStore : androidx.lifecycle.ViewModel() {
         session = null
     }
 
-    /** The list of drafts was repaired. The open ones it could not name before go on it now. */
+    /** The list of drafts was repaired. The ones it could not name before go on it now, and none of them left here. */
     internal fun relist() = drafts.values.forEach { it.relist() }
 
     fun editor(address: String): Draft = drafts.getOrPut(address) {
         if (drafts.size >= 8) {
-            drafts.entries.firstOrNull { !it.value.pending }?.let { drafts.remove(it.key) }
+            drafts.entries.firstOrNull { !it.value.pending && !it.value.unlisted }?.let { drafts.remove(it.key) }
         }
         Draft(address).apply { bind(requireNotNull(session), requireNotNull(lifetime)) }
     }
@@ -113,16 +113,24 @@ class Draft(private val address: String) {
     private var index: DraftIndex? = null
     private var name = ""
     /** The phone has stored that this draft is on the list of drafts. */
-    private var listed by mutableStateOf(false)
+    internal var listed by mutableStateOf(false)
+        private set
     /**
      * The list is damaged and can't take this name until the person has it repaired. The words are stored all the same,
      * and the pages say what is wrong.
      */
     private var apart by mutableStateOf(false)
+    /** The write that is running has asked the list already. After a repair it asks again. */
+    private var asked = false
+    /** The words are stored, and only the page they were written on leads to them. */
+    internal val unlisted get() = apart && stored && !listed
     /** The words are stored, but the list of drafts would not lead to them. */
     private val hidden get() = index != null && stored && !listed && !apart
 
-    internal fun relist() { if (apart) save() }
+    internal fun relist() {
+        asked = false
+        if (apart) save()
+    }
 
     /** From now on [list] names this draft as [target] for as long as there is something in it. */
     internal fun listIn(list: DraftIndex, target: String) {
@@ -134,8 +142,9 @@ class Draft(private val address: String) {
     }
 
     private suspend fun list(present: Boolean): Boolean {
+        asked = true
         val done = index?.update(name, present)
-        if (present && done == null) apart = true
+        if (present) apart = done == null
         listed = done == true && present
         return listed == present
     }
@@ -433,10 +442,11 @@ class Draft(private val address: String) {
                 if (inFlight != null) reconcile(session)
                 var retried = false
                 var wrote = false
-                apart = false
-                while (!conflict && (saved != value.toString() || index != null && listed != stored && !apart)) {
+                asked = false
+                while (!conflict && (saved != value.toString() || index != null && listed != stored && !(apart && asked))) {
                     if (saved == value.toString()) {
                         // Nobody changed anything here. Opening a draft leaves a damaged list as it is.
+                        asked = true
                         if (!wrote && index?.damaged() == true) { apart = true; continue }
                         // A name too many costs the list of drafts one look. A missing one hides somebody's words.
                         if (!list(stored) && stored && !apart) throw IllegalStateException("The list of drafts was not stored")

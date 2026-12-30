@@ -221,7 +221,8 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         val unknown = open && editor.unknown
         LaunchedEffect(sent?.text("id"), answers.handing) { if (sent != null && !answers.handing) answers.look(editor, parent) }
         LaunchedEffect(comment != null) { if (comment != null) editor.address(comment.text("author")) }
-        KeepDraft(reader, editor, "reply:$parent", open && text.isNotBlank(), "Keep this reply?", "You can finish it later from You › Drafts.")
+        KeepDraft(reader, editor, "reply:$parent", open && text.isNotBlank(), "Keep this reply?",
+            "Open Reply " + (if (onStory) "on this same story" else if (comment != null) "on this same comment" else "in the same place") + " to find it.")
         val current = rememberTyped(text)
         fun type(next: TextFieldValue) {
             if (editor.leaving != null) return
@@ -476,9 +477,12 @@ internal fun Reader.thrownAway(owner: String, target: String, index: DraftIndex,
 
 internal const val STILL_HERE = "Your words are still here. Throw them away if you don’t need them."
 
-/** Closing the page with new words on it asks what should become of them. They are kept unless the answer is no. */
+/**
+ * Closing the page with new words on it asks what should become of them. They are kept unless the answer is no. A
+ * damaged list of drafts can't lead to them, and then [way] says how to come back to this page.
+ */
 @Composable
-internal fun KeepDraft(reader: Reader, editor: Draft, target: String, written: Boolean, title: String, text: String) {
+internal fun KeepDraft(reader: Reader, editor: Draft, target: String, written: Boolean, title: String, way: String) {
     val context = LocalContext.current
     // Words that were kept before and are still the same leave without a question.
     val asks = written && editor.undecided
@@ -488,6 +492,8 @@ internal fun KeepDraft(reader: Reader, editor: Draft, target: String, written: B
         fun current() = reader.account == owner && reader.path == here
         fun leave() { reader.unsaved = null; reader.back() }
         // The page stays until the phone has stored what was chosen, and a form left open on the site has its say too.
+        val text = if (editor.listed) "You can finish it later from You › Drafts." else if (editor.unlisted) "It is saved on this phone, but your list of drafts can’t show it now. $way"
+            else "It stays on this phone."
         reader.unsaved = if (!asks) null else Question(title, text, "Keep draft", "", other = "Throw away", loses = true,
             owner = owner,
             otherwise = { reader.leaveForm { reader.foreground()?.launch {
@@ -495,7 +501,7 @@ internal fun KeepDraft(reader: Reader, editor: Draft, target: String, written: B
                 val before = editor.value
                 val done = editor.discarded { if (current()) reader.say("This phone is slow to answer. We’ll say when it is gone.") }
                 if (reader.account != owner) return@launch
-                if (!done) return@launch reader.say("Couldn’t throw it away, so it is still in your drafts.")
+                if (!done) return@launch reader.say("Couldn’t throw it away, so it is still on this phone.")
                 if (current()) leave()
                 val who = owner.ifEmpty { GUEST_AUTHOR }
                 reader.thrownAway(who, target, reader.draftList(context, who), before)
@@ -503,7 +509,14 @@ internal fun KeepDraft(reader: Reader, editor: Draft, target: String, written: B
                 val done = editor.confirmed()
                 if (!current()) return@launch
                 if (!done) reader.say("This phone hasn’t stored the draft. Copy it before you leave.")
-                else reader.leaveForm { editor.agree(); leave(); reader.say("Draft kept", "View") { reader.open("@drafts") } }
+                else reader.leaveForm {
+                    editor.agree()
+                    val words = listOf("title", "url", "text").map { editor.value.text(it) }.filter { it.isNotBlank() }.joinToString("\n")
+                    val lost = editor.unlisted
+                    leave()
+                    if (lost) reader.say("Saved on this phone. $way", "Copy") { context.copyPrivately(words) }
+                    else reader.say("Draft kept", "View") { reader.open("@drafts") }
+                }
             } }
     }
     DisposableEffect(Unit) { onDispose { reader.unsaved = null } }
