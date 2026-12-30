@@ -210,6 +210,12 @@ open class MainActivity : ComponentActivity() {
 
     private var incoming: Job? = null
 
+    /** A sheet can come up a moment after the press that asked for it. Whatever is touched here in between counts too. */
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN || event.actionMasked == android.view.MotionEvent.ACTION_POINTER_DOWN) landed()
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val shared = sharedPost(intent)

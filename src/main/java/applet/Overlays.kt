@@ -115,10 +115,11 @@ private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     if (event.changes.all { it.changedToDownIgnoreConsumed() }) {
                         val opened = opener()
-                        second = opened != null && opened.first() && event.changes.all { change ->
+                        second = opened != null && event.changes.all { change ->
                             here[0]?.takeIf { it.isAttached }?.let { opened.again(it.localToScreen(change.position), change.uptimeMillis, viewConfiguration.doubleTapTimeoutMillis) } == true
                         }
                     }
+                    if (event.changes.any { it.changedToDownIgnoreConsumed() }) landed()
                     if (leaving || second) event.changes.forEach { it.consume() }
                 }
             }

@@ -287,13 +287,19 @@ fun Modifier.held(label: String, action: () -> Unit): Modifier {
     }
 }
 
+private var downs = 0
+
+/** A finger came down somewhere in the applet. The page and whatever is open over it have windows of their own. */
+internal fun landed() { downs++ }
+
 /** A finger's press of a control: where that control was on the screen, and when the finger went up. */
 internal class Tap(private val bounds: Rect, private val up: Long) {
-    private var asked = false
-    /** Another finger at [place] on the screen at [time] is the second half of a double tap on the same control. */
-    fun again(place: Offset, time: Long, limit: Long) = time - up in 0..limit && bounds.contains(place)
-    /** True for the first touch after it, wherever that lands. No later one can be the second half. */
-    fun first() = !asked.also { asked = true }
+    private val seen = downs
+    /**
+     * Another finger at [place] on the screen at [time] is the second half of a double tap on the same control. That can
+     * only be the first one to come down since, wherever the others landed.
+     */
+    fun again(place: Offset, time: Long, limit: Long) = seen == downs && time - up in 0..limit && bounds.contains(place)
 }
 private var pressing: Tap? = null
 
