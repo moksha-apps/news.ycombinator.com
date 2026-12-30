@@ -574,18 +574,17 @@ private fun Reader.leaveKept(editor: Draft, place: String, context: Context, any
 }
 
 /**
- * Closing the page with new words on it asks what should become of them. They are kept unless the answer is no. A
- * damaged list of drafts can't lead to them, and then [place] says what does.
+ * Closing the page with new words on it asks what should become of them. They are kept unless the answer is no. When a
+ * damaged list of drafts can't lead to them afterwards, [place] says what does.
  */
 @Composable
 internal fun KeepDraft(reader: Reader, editor: Draft, target: String, written: Boolean, title: String, place: String) {
     val context = LocalContext.current
     // Words that were kept before and are still the same leave without a question.
     val asks = written && editor.undecided
-    // The newest words may not be stored yet, so the question only says what keeping them will do.
-    val text = if (editor.listed) "You can finish it later from You › Drafts."
-        else if (editor.unlisted) "If you keep it, it will be stored on this phone. Your list of drafts is damaged and can’t show it. Open $place to find it."
-        else "If you keep it, it will be stored on this phone."
+    // The newest words may not be stored yet and the list of drafts can change while this is open, so the question only
+    // says what keeping them will do. What follows says where they are.
+    val text = "If you keep it, this phone stores it and you can finish it later."
     SideEffect {
         val owner = reader.account
         val here = reader.path
