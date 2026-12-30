@@ -1477,7 +1477,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 nameless = target?.substringBefore('?').let { it in barePages || it in staticPages }
                 if (target?.startsWith("/login") == true) signingIn = Long.MAX_VALUE
                 if (context == "primary") formShown = true
-                shown = session.showWebsite(context, target?.let(::signIn) ?: sheet("", detail))
+                shown = session.showWebsite(context, target?.let(::signIn)
+                    ?: (target ?: route).let(::siteText).let { sheet(it?.first.orEmpty(), detail.ifEmpty { it?.second.orEmpty() }) })
                 if (!shown) signingIn = 0
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { signingIn = 0; recordFailure(error); unavailable() }

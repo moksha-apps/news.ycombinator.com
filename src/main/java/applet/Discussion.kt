@@ -60,6 +60,17 @@ internal val barePages = listOf("/newsguidelines.html", "/newsfaq.html", "/forma
 /** Fixed texts of the site that the applet has no page for. */
 internal val staticPages = listOf("/newswelcome.html", "/showhn.html", "/security.html", "/bookmarklet.html")
 
+/** What a fixed text of the site is called, and a line about it, for the sheet that shows the site's own page. */
+internal fun Reader.siteText(path: String): Pair<String, String>? = when (path) {
+    "/showhn.html" -> "Show HN rules" to if (account.isEmpty()) "" else "Your sign-in carries over"
+    "/newsguidelines.html" -> "Guidelines" to "The site’s own rules page"
+    "/newsfaq.html" -> "Questions and answers" to ""
+    "/newswelcome.html" -> "Welcome" to ""
+    "/security.html" -> "Security" to ""
+    "/bookmarklet.html" -> "Bookmarklet" to ""
+    else -> null
+}
+
 /** Opens a link from a text. On Hacker News itself only pages known to be for reading open. */
 internal fun Reader.link(value: String, title: String = "", detail: String = "") {
     if (value.length > 2048) return
