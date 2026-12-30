@@ -154,9 +154,7 @@ private fun CategoryMenu(reader: Reader, folder: JSONObject) {
     val library = reader.library
     val id = folder.text("id")
     val count = library.count(id)
-    val open = reader.path == "@saved/$id"
-    SheetTitle(folder.text("name"), stories(count))
-    if (open && count > 0) Entry("Select stories", symbol = "Check") { shelf.show(null); shelf.ticked = emptyMap() }
+    SheetTitle(folder.text("name"))
     Entry("Rename", symbol = "Edit") { shelf.show(ShelfSheet.Naming(folder)) }
     Entry("Change colour", symbol = "Palette") { shelf.show(ShelfSheet.Naming(folder)) }
     if (library.folders.size > 1) Entry("Reorder categories", symbol = "Drag") { shelf.show(null); reader.open("@saved-order") }

@@ -317,7 +317,7 @@ internal fun ResultLine(reader: Reader) {
     val text = when {
         // The search site cannot count one site's posts, so only what is on the page is counted.
         site.isNotEmpty() -> "${reader.rows.orEmpty().size} from $site so far"
-        request.query.isBlank() -> "Everything, " + searchOrders.getValue(request.sort).replaceFirstChar { it.lowercase() }
+        request.query.isBlank() -> "Everything, " + if (request.sort == "byDate") "newest first" else "most popular first"
         request.type == "comment" -> plural(total, "comment")
         else -> plural(total, "result")
     }
