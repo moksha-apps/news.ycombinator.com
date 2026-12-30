@@ -267,6 +267,9 @@ private fun Job(story: JSONObject, head: JSONObject, reader: Reader) {
     }
 }
 
+/** The address of any page of a thread but its first. */
+private val later = Regex("[?&]p=0*([2-9]|1\\d)")
+
 @Composable
 private fun CountRow(story: JSONObject, reader: Reader) {
     val rows = reader.rows.orEmpty()
@@ -275,12 +278,18 @@ private fun CountRow(story: JSONObject, reader: Reader) {
     val folded = tops.isNotEmpty() && tops.all(reader::folded)
     val fresh = rows.count(reader.threadFilter::fresh)
     // The folded ones are only part of them until the whole thread is here. How many it has is known only when it fits on one page.
-    val whole = reader.detail?.let { if (it.isNull("rest") && it.isNull("more")) it.optInt("tops") else 0 } ?: 0
+    val ends = reader.detail?.let { it.isNull("rest") && it.isNull("more") && it.optInt("tops") > 0 } == true
+    val whole = if (ends) reader.detail?.optInt("tops") ?: 0 else 0
     val loaded = reader.detail?.let { reader.partsLoaded >= it.optInt("parts") } == true
-    val folds = when {
-        whole > 0 && loaded -> plural(tops.size, "top comment")
-        whole > tops.size -> "${tops.size} of " + plural(whole, "top comment")
-        else -> plural(tops.size, "top comment") + " so far"
+    val folds = plural(tops.size, "top comment").let {
+        when {
+            !ends -> "$it so far"
+            // The last page says nothing about the ones before it.
+            later.containsMatchIn(reader.path) -> if (loaded) "$it on this page" else "$it so far"
+            loaded -> it
+            whole > tops.size -> "${tops.size} of " + plural(whole, "top comment")
+            else -> "$it so far"
+        }
     }
     val total = maxOf(count(story.text("comments")).toIntOrNull() ?: 0, rows.size)
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = Gutter, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {

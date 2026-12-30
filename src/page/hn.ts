@@ -129,13 +129,15 @@ export function publishHn(page: PageRuntime, doc: Document, key: string) {
     // Every comment also says where it was read, which the split does not count.
     const bytes = THREAD_BYTES - THREAD_MAX * JSON.stringify({ ...from, reading: `${documentId(doc)}.99999` }).length;
     const thread = tree ? threadParts(tree, { max: THREAD_MAX, parts: THREAD_PARTS, bytes }) : { parts: [[]], total: 0, rest: null };
+    // A comment that could not be read may be one of those that answer the story, so then nobody knows how many do.
+    const every = tree?.querySelectorAll("tr.athing.comtr").length === thread.total;
     const value: ItemValue = {
       ...from,
       reading: "",
       head: table ? head.read(table) : null,
       parts: thread.parts.length,
       total: thread.total,
-      tops: thread.parts.flat().filter(entry => entry.value.depth === 0).length,
+      tops: !every ? 0 : thread.parts.flat().filter(entry => entry.value.depth === 0).length,
       rest: thread.rest,
       more: moreOf(doc),
     };
