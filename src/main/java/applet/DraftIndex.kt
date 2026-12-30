@@ -43,6 +43,9 @@ internal class DraftIndex(private val context: Context, private val namespace: S
      */
     enum class Mended { YES, DAMAGED, NO, FULL }
 
+    /** Whether [other] is the list of the same person. */
+    fun same(other: DraftIndex) = namespace == other.namespace
+
     fun entries(): Set<String> = (store.names(namespace) + spare.names(namespace)).filter { it.matches(target) }.toSet()
 
     /** The list, or what the second copy says when it has one, did not reach the phone's storage. */

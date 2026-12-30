@@ -24,8 +24,8 @@ class DraftStore : androidx.lifecycle.ViewModel() {
         session = null
     }
 
-    /** The list of drafts was repaired. The ones it could not name before go on it now, and none of them left here. */
-    internal fun relist() = drafts.values.forEach { it.relist() }
+    /** [list] is whole. The drafts of that person which it could not name before go on it now, and none of them left here. */
+    internal fun relist(list: DraftIndex) = drafts.values.forEach { if (it.isOn(list)) it.relist() }
 
     fun editor(address: String): Draft = drafts.getOrPut(address) {
         if (drafts.size >= 8) {
@@ -139,6 +139,9 @@ class Draft(private val address: String) {
     /** The words are stored, but the list of drafts would not lead to them. */
     private val hidden get() = index != null && stored && !listed && !apart
 
+    internal fun isOn(list: DraftIndex) = index?.same(list) == true
+
+    /** Asks the list again. A damaged one stays as it is. */
     internal fun relist() {
         asked = false
         if (apart) save()

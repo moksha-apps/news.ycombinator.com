@@ -448,7 +448,8 @@ internal fun rememberCare(reader: Reader, index: DraftIndex?): Care {
         val state = if (care.presses == 0) index.look() else index.mend()
         care.repaired = index.repaired()
         care.state = state
-        if (care.presses > 0 && care.state == DraftIndex.Mended.YES) reader.relistDrafts()
+        // Whoever pressed Repair may have left before it ended, so every look at a whole list does this.
+        if (state == DraftIndex.Mended.YES) reader.relistDrafts(index)
     }
     return care
 }
