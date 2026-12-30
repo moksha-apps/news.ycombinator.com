@@ -148,14 +148,21 @@ private fun Modifier.answersWhen(shifts: () -> Int, ready: () -> Boolean) = poin
     }
 }
 
-/** A finger that lands while something still moves presses nothing here. It can take hold of the sheet and drag it. */
-private fun Modifier.pressedAt(rest: () -> Boolean) = pointerInput(Unit) {
-    awaitPointerEventScope {
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            if (!rest()) event.changes.forEach { if (it.changedToDown()) it.consume() }
+/**
+ * Nothing in here can be pressed while something still moves, not by a finger, a key or a screen reader. A finger can
+ * take hold of the sheet and drag it, and Back and Escape still close it.
+ */
+@Composable
+private fun Modifier.pressedAt(rest: () -> Boolean): Modifier {
+    val moving by remember { derivedStateOf { !rest() } }
+    return onPreviewKeyEvent { !rest() && it.key != Key.Back && it.key != Key.Escape }.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (!rest()) event.changes.forEach { if (it.changedToDown()) it.consume() }
+            }
         }
-    }
+    }.then(if (moving) Modifier.clearAndSetSemantics { } else Modifier)
 }
 
 /**
