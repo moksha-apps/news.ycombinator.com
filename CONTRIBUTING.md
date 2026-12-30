@@ -37,7 +37,7 @@ Each comparison should exit successfully without output. If the trust file is ab
 
 - Open a story, load another thread part and return to the same row. Rotate during search and draft editing. Repeat with large text, TalkBack and motion disabled.
 - Save a synthetic item with a note and two folders. Remove one membership, reopen offline and check the other folder and note. Remove and undo. Restore a backup twice and check the duplicate count.
-- Use synthetic forms for posting, voting, moderation and sign-out. Change owners during a delayed action and interrupt another after dispatch. Check that private rows disappear and recovery never sends a second command.
+- Check that posting, voting, moderation and sign-out open the website without a native write. Some Android cases still expect native votes or Hide. Report these separately. Keep the switches off. Use controlled fixtures for adapter commands, delayed account changes and interrupted dispatch. Check that private rows disappear and recovery never sends a second command.
 
 ## Share the result
 

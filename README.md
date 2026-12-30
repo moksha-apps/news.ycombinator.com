@@ -1,6 +1,6 @@
 # Hacker News for Android
 
-See which Hacker News discussions have grown since you last read them. The story list shows the increase in each comment count. Open a discussion and tap **New since last visit** to filter the loaded comments to just the new replies.
+Browse Hacker News, search the archive and save stories and comments on Android. A story's count shows how much the discussion has grown since your last visit. In the thread, choose **New since my last visit** to move branches with new comments up while keeping older branches available.
 
 <p align="center">
   <a href="docs/screenshots/top.png"><img src="docs/screenshots/top.png" width="248" alt="Top stories with an Ask HN question about paper, its comment count and a bookmark button"></a>
@@ -8,22 +8,32 @@ See which Hacker News discussions have grown since you last read them. The story
   <a href="docs/screenshots/search.png"><img src="docs/screenshots/search.png" width="248" alt="Search results for maps with matches highlighted in story titles and excerpts"></a>
 </p>
 
-*Android Layoutlib rendered these screens in the Moksha theme with sample stories, comments and search results.*
+*Android Layoutlib rendered these earlier examples in the Moksha theme with sample stories, comments and search results.*
 
 ## Reading and saving
 
-You can read, search and save without an account. Voting requires signing in to Hacker News.
+On first launch, read as a guest or sign in on Hacker News. An upgrade opens directly. Finish any typing on the website before updating. Replacing the app can close the page and lose unfinished website input.
 
-- **Follow a discussion.** Tap a story row for comments or the separate article button for the linked page. Use **Find** to look for a phrase or an author. In long threads, **Search more comments** loads another part of the page and keeps your query.
-- **Find an old story.** In **Search**, try `maps points>99` to find stories about maps with at least 100 points. If you remember a reply, choose **Comments** and search for a phrase from it.
-- **Browse hiring posts.** In **Jobs**, tap **Who is hiring?** and open a monthly hiring thread. Choose **Job listings** to filter loaded top-level comments by location or look for **Remote** in the headings.
-- **Remember why you saved a story.** Hold the bookmark button to choose folders and add a note. Search for words from the note in **Saved**. Guests and signed-in readers share the library on this installation. Saving leaves your votes and public favorites unchanged.
+- **Stories.** Swipe between Top, New, Best, Ask, Show and Jobs. Tap a row for the discussion or the link button for the article. Hold a row for options. Find searches thread text and authors and can load more parts while you search. Open More lists for past front pages, comment lists and Leaders. Choose Who is hiring? for monthly posts and local filters.
+- **Search.** Try `maps points>99` for stories about maps with at least 100 points. Choose Comments for replies. Algolia can receive partial queries as you type, even with recent history off. Name a search to keep it.
+- **Saved.** Tap the bookmark or hold it for categories and a note. Search notes offline. Guests and signed-in readers share this installation's library. Saving does not vote or add a public favourite. Export a backup before uninstalling. Include notes explicitly to keep them in the file.
+- **You.** Open replies, personal lists, drafts and settings. Private controls depend on a current account check. Opening discussions and replies changes local visits and unread counts. The site can also mark pages seen.
+
+Opening the applet can update its local library and run previously enabled imports and checks for replies, submission activity and saved searches. These checks run while open. Leaders reads public profiles for points. Opening Drafts can reconcile readable lists. Repair asks before replacing a damaged list.
+
+## Writing and site actions
+
+Points can be a vote button. Votes, public favourites, moderation, profile changes and sign-out open Hacker News for the final action. The applet sends none of those changes itself.
+
+Write a comment or reply, choose **Copy and open**, then paste, review and send on the site. For Submit, the site form receives the title and link. Paste the copied body if present. Return to check whether the post appeared. If unsure, inspect your comments or submissions before trying again.
+
+**Keep** saves locally. Wait for confirmation and use **View** to check Drafts. A sudden stop can lose edits still being saved. If a reply is missing from the list, try Reply on the same parent with the same account. **Leave anyway** can close an unlisted draft whose parent may later be unavailable. Copy is temporary. Repair can recover known entries but cannot guarantee finding every reply.
 
 ## For developers
 
 This applet uses Kotlin and Compose. See the [source map](#source-map), [local build](#local-build) and [contribution guide](CONTRIBUTING.md).
 
-[The product spec](SPEC.md) describes the intended experience. [The task list](TODO.md) separates implemented behavior from open work and device checks.
+[The product spec](SPEC.md) describes the current experience. [The task list](TODO.md) separates implemented behavior from open work and device checks.
 
 ## Source map
 
@@ -32,11 +42,13 @@ The [manifest](moksha.json), [Android build](build.gradle.kts) and [page entry](
 | Start here | Responsibility |
 | --- | --- |
 | [MainActivity](src/main/java/applet/MainActivity.kt), [Reader](src/main/java/applet/Reader.kt), [Routes](src/main/java/applet/Routes.kt) | Open the session, select feeds, handle incoming links and restore visits. |
-| [News](src/main/java/applet/News.kt), [Discussion](src/main/java/applet/Discussion.kt), [DiscussionTools](src/main/java/applet/DiscussionTools.kt) | Display stories, threads, profiles and hiring filters. |
-| [Search](src/main/java/applet/Search.kt), [Algolia reader](src/page/search.ts) | Keep the query, filters and result page together in a separate search context. |
+| [Shell](src/main/java/applet/Shell.kt), [Feed](src/main/java/applet/Feed.kt), [Thread](src/main/java/applet/Thread.kt), [Discussion](src/main/java/applet/Discussion.kt), [DiscussionTools](src/main/java/applet/DiscussionTools.kt) | Display stories, threads and hiring filters. |
+| [Lists](src/main/java/applet/Lists.kt), [Hiring](src/main/java/applet/Hiring.kt), [You](src/main/java/applet/You.kt), [Person](src/main/java/applet/Person.kt) | Browse special lists, hiring months, personal lists and public profiles. |
+| [SearchScreen](src/main/java/applet/SearchScreen.kt), [Search](src/main/java/applet/Search.kt), [Algolia reader](src/page/search.ts) | Keep the query, filters and result page together in a separate search context. |
+| [Draft](src/main/java/applet/Draft.kt), [DraftIndex](src/main/java/applet/DraftIndex.kt), [Posting](src/main/java/applet/Posting.kt) | Store words and targets separately and check publication on return. |
 | [Composer](src/main/java/applet/Composer.kt), [Actions](src/main/java/applet/Actions.kt), [page module](src/page/module.ts) | Preserve drafts, check the site controls and reconcile action receipts. |
 | [Library](src/main/java/applet/Library.kt), [LibraryFiles](src/main/java/applet/LibraryFiles.kt) | Store bookmarks, folders and notes locally. Export or restore through Android's file picker. |
-| [Appearance](src/main/java/applet/Appearance.kt), [Reading](src/main/java/applet/Reading.kt) | Manage themes, reading preferences, history and mutes. |
+| [Settings](src/main/java/applet/Settings.kt), [ActivityChecks](src/main/java/applet/ActivityChecks.kt), [Appearance](src/main/java/applet/Appearance.kt), [Reading](src/main/java/applet/Reading.kt) | Manage themes, reading preferences, history, mutes and foreground checks. |
 
 See [site and storage decisions](docs/site.md) before changing readers, actions or Saved.
 

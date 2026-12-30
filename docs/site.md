@@ -4,23 +4,55 @@
 
 [page.ts](../page.ts) starts the [page module](../src/page/module.ts) once. It uses [adapter functions](../src/adapter) and publishes keyed feeds through [start.ts](../src/page/start.ts). [src/page.ts](../src/page.ts) adds direct DOM readers for tests only. Keep extraction and command guards in the page module. Render only data the site supplies or the applet can derive locally.
 
-The primary context owns Hacker News. Match list paths and queries, discussion IDs and part numbers before accepting rows. Preserve parent and depth when paging. A long comment can arrive truncated. Keep the link to its full text and the website fallback for the rest of a thread. Find and the hiring filters cover loaded rows only.
+The primary context owns Hacker News. Match list paths and queries, discussion IDs and part numbers before accepting rows. Preserve parent and depth when paging. A long comment can arrive truncated. Keep the link to its full text and the website fallback for the rest of a thread. Find and hiring filters work on the rows read so far. Find can request more parts. [The item feed](../src/page/hn.ts) separates parts of one document from the site's next page. A reading ID ties the parts together. Treat `tops` as page-local. Zero can mean unknown. A first page with no omitted comments and no next page can establish a whole-thread count. A repeated next page stops automatic paging and leaves Load more available.
 
-Search starts a separate Algolia context on demand. [The search reader](../src/page/search.ts) checks the endpoint, index, query, filters and page before using a copied search response. Use the rendered results when the response cannot establish the filters. Discard late results when the query changes. Search never proves a Hacker News identity.
+Search starts a separate Algolia context on demand. [The search reader](../src/page/search.ts) checks the endpoint, index, query, filters and page before using a copied search response. Use the rendered results when the response cannot establish the filters. Discard late results when the query changes. Search never proves a Hacker News identity. Prefix requests can send incomplete words. [Earlier discussions](../src/main/java/applet/Earlier.kt) checks up to 50 results per query for title and eligible link, excludes the current story and merges by ID. A missing response leaves the search incomplete. An empty result does not rule out older matches.
 
 Keep the discussion and article targets separate. The text reader displays Hacker News posts. Outside articles open without the Hacker News session, with optional story context or in the system browser. Back leaves the website before moving through applet history. A shared URL is a suggestion. Require a tap before changing a draft. Incoming links may open public reads only.
 
-[Reader](../src/main/java/applet/Reader.kt) can restore a visit at its scroll position while refreshing. In-memory visit previews require the same owner and path and expire after 15 minutes. The separate public list preview lasts up to five minutes. The launch feed allows only selected public fields. Exclude private routes, form contents and action permissions from previews.
+[Reader](../src/main/java/applet/Reader.kt) can restore a visit at its scroll position while refreshing. In-memory visit previews require the same owner and path and expire after 15 minutes. The separate public list preview lasts up to five minutes and is unavailable to a verified account. The launch feed allows only selected public fields. Exclude private routes, form contents and action permissions from previews.
+
+### Website pages and form exits
+
+[Fixed text handling](../src/page/fixed.ts) recognises seven Hacker News paths. They are `/newsguidelines.html`, `/newsfaq.html`, `/formatdoc`, `/newswelcome.html`, `/showhn.html`, `/security.html` and `/bookmarklet.html`. It adds a missing mobile viewport and limits wide content only on plain documents without forms, fields, frames, embedded content, editors or custom or shadow elements. Show HN rules and Guidelines from Submit and About use the site's page with its own title. Discussion links can use native guidance. The host owns the sheet footer.
+
+[Form checks](../src/page/forms.ts) compare the completed document with the original or known filled values. The applet asks before leaving if the page could hold edits or the check is inconclusive. A replacement process cannot restore text typed only on the website.
 
 ## Account proof and actions
 
 A username identifies the current account, `false` means signed out and `null` means the site has supplied no proof. Keep credentials and challenges on the visible site. Recheck ownership on return and after document replacement. Hide private data and reject stale deliveries immediately when proof changes.
 
-Require an explicit action, the current owner, the exact target and the site's own control. Keep tokens on the page. A missing row cannot confirm a vote or hide. Check [toggle evidence](../src/page/evidence.ts) for the matching inverse control. Offer Unhide only with current evidence for that owner and item.
+A page without an account header cannot establish sign-out. The applet can return to a page that identifies the reader. When proof and rows come from different documents, it can read the page again. [Profile reads](../src/page/people.ts) check both the foreground and fetched pages for private settings. Latest reads a separate public comments page. Leaders reads only public names and karma. Neither establishes foreground identity. A publication lookup on an unnamed form needs the fetched page to prove its own owner and rejects conflicting foreground proof.
 
-[Actions](../src/main/java/applet/Actions.kt) records the operation key under the verified owner before dispatch, including scroll commands. Reconcile the receipt before another attempt. Save the review decision before acknowledging it. Retry only the acknowledgement after an interrupted review. Never replay a write on restoration.
+### Where changes happen
 
-[Drafts](../src/main/java/applet/Draft.kt) preserve local edits on revision conflicts. Compare a post with the current form before submitting. A reply goes to Hacker News for final review and submission. Opening the form cannot establish that the reply was sent.
+Every site effect in [Actions](../src/main/java/applet/Actions.kt) is off. Dispatch checks the switch again. The separate movement commands only scroll. Adapter handlers and synthetic tests do not enable live changes. Story and comment votes, poll choices, favourites, Hide, flags, downvotes, vouching and reversals go to Hacker News. The reader also finishes replies, posts, edits, deletions, profile changes, password changes and logout there.
+
+The November 9, 2026 phone record in `fc35ccf:.specs/acceptance.archive.md` covered votes in both directions, one story submission and sign-out followed by sign-in. It recorded outcomes without the markup. No comment was submitted. It cannot establish a current vote or inverse control. In particular, distinguish unvote from undoing a downvote.
+
+Before enabling any operation, review that direction separately. Require an explicit choice, matching account and document, exact target, unique visible control, starting state and a single recorded attempt. For a poll, identify the option as well as the story. Require positive resulting state for the same target. [Toggle evidence](../src/page/evidence.ts) checks the inverse control. A missing row, a redirect or a timeout proves nothing. Keep all authorisation values on the page.
+
+### Hide controls observed on December 29, 2026
+
+[The strict reader](../src/adapter/moderation.ts) uses `seenHide` to recognise these controls. All use the same-origin `/hide` path. The query has one matching item ID, one nonempty authorisation field and one nonempty return destination. Only the reverse direction adds `un=t`. No other or repeated parameters qualify.
+
+| Document | Visible label | Classes | What was observed |
+| --- | --- | --- | --- |
+| Front page without a query | `hide` | `clicky hider` | Forward link only. Nobody verified the result of pressing it. |
+| Exact item page | `hide` or `un-hide` | None | Manual website action and reversal, including the return to the item. |
+| Current owner's Hidden list | `un-hide` | None | The matching row agreed with the hidden item. |
+
+The document must have one visible account name, no base override and one matching submission row. Its following metadata row must contain one visible candidate without an inline click handler. Ambiguous or concealed alternatives fail the check. A front-page reverse link and a separate `/unhide` path do not qualify. The prepared one-use press is restricted to a fresh, uncovered front-page control in the same document. No caller arms it. The item and Hidden observations do not establish an in-place front-page change or a native Undo.
+
+### Interrupted actions and drafts
+
+An earlier action can leave an owner-specific record. While dispatch or lookup is unsettled, a delay can start again after another lookup or a proof change. There is no fixed deadline measured from the tap. A failed record lookup can keep actions on hold until retry. Review an unreadable or older record explicitly. Opening the exact story or checking Hidden can supply fresh evidence. A reader acknowledging review does not establish that the site changed. Recovery never replays a write.
+
+[Drafts](../src/main/java/applet/Draft.kt) store revisions separately from the [target list](../src/main/java/applet/DraftIndex.kt). Healthy copies can reconcile automatically. Repair of a damaged list requires a tap and preserves a copy. Damaged files share a 1 MiB limit. If the new copy would exceed it, repair stops. If both copies lack a new reply when the process stops, reopening its parent can rediscover it. A missing or closed parent can prevent that route. The latest unconfirmed edit can be lost.
+
+[Formatting preview](../src/main/java/applet/DraftPreview.kt) treats two leading spaces as code. It approximates rendering locally. [Composer](../src/main/java/applet/Composer.kt) copies a reply for the matching form. [Posting](../src/main/java/applet/Posting.kt) opens the site's submission form with title and link and copies any body. A loose duplicate match can warn before opening. It cannot confirm publication.
+
+A new matching submission or direct reply under the same owner can resolve a recorded attempt. Compare the baseline, target and full content. The text comparison preserves paragraph breaks, emphasis and link destinations. Code or strong emphasis cannot prove a match. The site’s treatment of code indentation is unverified. Missing coverage, ambiguous matches or incomplete text call for review. Identical publications cannot establish which attempt produced them. Only an explicit untouched marker and matching fields allow confirmed publication to clear the words. Later edits and legacy words without that marker survive.
 
 ## Private data
 
