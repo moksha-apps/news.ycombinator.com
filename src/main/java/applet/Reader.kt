@@ -196,7 +196,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     // account, without vote, reply or moderation controls. The live page replaces it.
     private class Kept(val path: String, val owner: String, val saved: Long, val rows: List<JSONObject>, val detail: JSONObject?,
                        val results: JSONObject?, val more: String, val parts: Int, val collapsed: Map<String, Boolean>,
-                       val older: List<Read>, val tail: String, val passed: Set<String>, val filter: DiscussionFilter)
+                       val older: List<Read>, val tail: String, val passed: Set<String>, val barren: Int, val filter: DiscussionFilter)
     private class Destination(val path: String, val readerOffset: Int, kept: Kept? = null, var search: Search? = null) {
         var kept by mutableStateOf(kept)
     }
@@ -210,7 +210,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         // Repeated visits to a page that never became live must not make it look newer.
         val saved = android.os.SystemClock.elapsedRealtime() - (previewAge ?: 0)
         return Kept(path, known, saved, source.map(::previewRow), detail?.let(::previewRow),
-            results, more, parts, collapsed.toMap(), older, tail, passed, threadFilter)
+            results, more, parts, collapsed.toMap(), older, tail, passed, barren, threadFilter)
     }
 
     private fun restoreKept(): Boolean {
@@ -222,6 +222,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         older = kept.older
         tail = kept.tail
         passed = kept.passed
+        barren = kept.barren
         detail = kept.detail
         more = kept.more
         parts = kept.parts
@@ -306,7 +307,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     internal val tiring get() = barren >= BARREN
     private fun grow(page: Read) {
         val fresh = page.without(older.flatMapTo(HashSet()) { it.ids })
-        if (extending) barren = if (fresh.ids.isEmpty()) barren + 1 else 0
+        // Reading the last page again after Back is no reason to go on by itself. Rows that were not there before are.
+        val had = if (extending) emptySet() else reads.orEmpty().flatMapTo(HashSet()) { it.ids }
+        if (fresh.ids.any { it !in had }) barren = 0 else if (extending) barren++
         unlink()
         place(older + fresh)
     }
