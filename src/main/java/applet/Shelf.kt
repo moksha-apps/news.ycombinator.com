@@ -84,7 +84,7 @@ internal class Shelf(private val reader: Reader) {
         if (clean.isNotEmpty()) recent = (listOf(clean) + recent.filterNot { it.equals(clean, true) }).take(8)
     }
 
-    fun show(next: ShelfSheet?) { problem = ""; sheet = next }
+    fun show(next: ShelfSheet?, by: Tap? = pressed()) { problem = ""; reader.desk.shelves.open(next, by) }
 
     /** Closes the sheet, or goes back to the one that opened it. */
     fun close() = show(when (val now = sheet) {
@@ -93,8 +93,11 @@ internal class Shelf(private val reader: Reader) {
         else -> null
     })
 
-    /** Runs one change at a time. A sheet stays open and says why when it fails. */
-    fun act(change: suspend () -> Unit) {
+    /**
+     * Runs one change at a time. A sheet stays open and says why when it fails. [change] gets the press that asked for
+     * it, for what it opens at its end.
+     */
+    fun act(by: Tap? = pressed(), change: suspend (Tap?) -> Unit) {
         if (busy) return
         val scope = reader.foreground() ?: return
         busy = true
@@ -102,7 +105,7 @@ internal class Shelf(private val reader: Reader) {
         val from = sheet
         scope.launch {
             try {
-                change()
+                change(by)
             } catch (stopped: CancellationException) {
                 throw stopped
             } catch (error: Exception) {
@@ -114,8 +117,8 @@ internal class Shelf(private val reader: Reader) {
     }
 
     /** The bookmark under a story. One tap saves it, and a saved one opens its categories. */
-    fun keep(story: JSONObject) {
-        if (reader.preferences?.prompt == true || library.has(story.text("id"))) return choose(story)
+    fun keep(story: JSONObject, by: Tap? = pressed()) {
+        if (reader.preferences?.prompt == true || library.has(story.text("id"))) return choose(story, by)
         act {
             library.load()
             if (!library.has(story.text("id"))) library.save(reader.whole(story), null, "", reader.defaultFolders())
@@ -123,10 +126,10 @@ internal class Shelf(private val reader: Reader) {
         }
     }
 
-    fun choose(story: JSONObject) = act {
+    fun choose(story: JSONObject, by: Tap? = pressed()) = act(by) {
         library.load()
         val record = library.find(story.getString("id"))
-        show(if (record != null) ShelfSheet.Sorting(listOf(record)) else ShelfSheet.Save(story, null, reader.defaultFolders()))
+        show(if (record != null) ShelfSheet.Sorting(listOf(record)) else ShelfSheet.Save(story, null, reader.defaultFolders()), it)
     }
 
     fun save(form: ShelfSheet.Save) = act {
@@ -207,28 +210,28 @@ internal class Shelf(private val reader: Reader) {
     }
 
     /** Removes a story. One with a note or categories asks first, because they go too. */
-    fun remove(record: JSONObject, done: () -> Unit = {}) = remove(record, false, done)
+    fun remove(record: JSONObject, done: () -> Unit = {}) = remove(record, false, pressed(), done)
 
     /** [changed] when another window changed the story since the first question. */
-    private fun remove(record: JSONObject, changed: Boolean, done: () -> Unit) {
+    private fun remove(record: JSONObject, changed: Boolean, by: Tap?, done: () -> Unit) {
         show(null)
         val places = record.folderIds().size
         val note = record.savedNote().isNotBlank()
         fun go() = act {
             // Only what the person saw goes. A newer one may hold a note they never read.
             val now = library.removeAll(listOf(record)).firstOrNull()
-            if (now != null) return@act remove(now, true, done)
+            if (now != null) return@act remove(now, true, it, done)
             done()
             reader.say("Removed from saved", "Undo") { act { library.restore(record) } }
         }
         if (places == 0 && !note && !changed) return go()
         val inside = "It’s in " + if (places == 1) "1 category" else "$places categories"
-        reader.asking = Question(if (changed) "This changed. Still remove it?" else "Remove from saved?", when {
+        reader.questions.open(Question(if (changed) "This changed. Still remove it?" else "Remove from saved?", when {
             places > 0 && note -> "$inside and has a note. Both go too."
             places > 0 -> "$inside."
             !note -> "It has no note and is in no category now."
             else -> "It has a note. That goes too."
-        }, "Remove", "Keep", harmful = true, act = ::go)
+        }, "Remove", "Keep", harmful = true, act = ::go), by)
     }
 
     fun takeOut(record: JSONObject, folder: JSONObject) {
@@ -259,22 +262,22 @@ internal class Shelf(private val reader: Reader) {
     }
 
     /** Asks before everything saved goes. */
-    fun clear() = act { askToClear(false) }
+    fun clear() = act { askToClear(false, it) }
 
-    private suspend fun askToClear(changed: Boolean) {
+    private suspend fun askToClear(changed: Boolean, by: Tap?) {
         fun waits() = (reader.savedFiles.working.isNotEmpty() || reader.siteLists?.busy == true).also { if (it) reader.say("Stories are still being copied. Wait or stop that first.") }
         if (waits()) return
         // The answer holds for exactly what is counted here. Whatever arrives later has to be asked about again.
         val stock = library.stock()
         if (stock.stories == 0 && stock.folders == 0) return reader.say("Nothing is saved")
-        reader.asking = Question(if (changed) "This changed. Delete everything saved?" else "Delete everything saved?",
+        reader.questions.open(Question(if (changed) "This changed. Delete everything saved?" else "Delete everything saved?",
             stories(stock.stories) + when (stock.folders) { 0 -> ""; 1 -> ", 1 category"; else -> ", ${stock.folders} categories" } +
                 " and all notes go from this phone. This can’t be undone.", "Delete all", harmful = true) {
             act {
                 if (waits()) return@act
-                if (library.clearLibrary(stock)) reader.say("Everything saved is deleted") else askToClear(true)
+                if (library.clearLibrary(stock)) reader.say("Everything saved is deleted") else askToClear(true, it)
             }
-        }
+        }, by)
     }
 
     fun discard(folder: JSONObject, done: () -> Unit = {}) {
@@ -289,7 +292,7 @@ internal class Shelf(private val reader: Reader) {
             act {
                 val undo = library.discard(folder)
                 done()
-                reader.say("“$name” deleted", "Undo") { act(undo) }
+                reader.say("“$name” deleted", "Undo") { act { undo() } }
             }
         }
     }
@@ -316,7 +319,7 @@ internal class Shelf(private val reader: Reader) {
             return@act
         }
         val same = form.name == name && form.hue == hue
-        if (sheet === form && same) show(form.back)
+        if (sheet === form && same) show(form.back, it)
         form.then(id)
         if (sheet !== form || same) return@act
         // It exists now, so what was typed since changes it and makes no second one.

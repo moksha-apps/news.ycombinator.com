@@ -173,7 +173,7 @@ private fun Belongs(row: JSONObject, reader: Reader) {
 }
 
 @Composable
-internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.commentMenu = null }) { row ->
+internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.commentMenu = null }, reader.commentMenus::tap) { row ->
     val context = LocalContext.current
     val id = row.text("id")
     val author = row.text("author")

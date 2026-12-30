@@ -71,7 +71,8 @@ internal fun longDay(day: LocalDate): String = day.format(DateTimeFormatter.ofPa
 @Composable
 internal fun DayBar(reader: Reader) {
     val day = dayOf(reader.path)
-    var choosing by remember { mutableStateOf(false) }
+    val dates = remember { Opened(false) }
+    var choosing by dates
     fun show(next: LocalDate) = reader.replace("/front?day=$next")
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         IconAction("Previous", "Day before", enabled = day > firstDay) { show(day.minusDays(1)) }
@@ -79,7 +80,7 @@ internal fun DayBar(reader: Reader) {
         IconAction("Next", "Day after", enabled = day < LocalDate.now()) { show(day.plusDays(1)) }
     }
     Divider()
-    Sheet(day.takeIf { choosing }, { choosing = false }) { from ->
+    Sheet(day.takeIf { choosing }, { choosing = false }, dates::tap) { from ->
         var picked by remember { mutableStateOf(from) }
         var month by remember { mutableStateOf(YearMonth.from(from)) }
         val first = YearMonth.from(firstDay)

@@ -22,7 +22,7 @@ import org.json.JSONObject
 
 @Composable
 internal fun SavedSheets(reader: Reader) {
-    Sheet(reader.shelf.sheet, reader.shelf::close) { ShelfPage(reader, it) }
+    Sheet(reader.shelf.sheet, reader.shelf::close, reader.desk.shelves::tap) { ShelfPage(reader, it) }
 }
 
 @Composable

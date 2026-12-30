@@ -39,11 +39,11 @@ internal fun Overlays(reader: Reader) {
         activity?.files?.lost = ""
         reader.say(words)
     }
-    Asking(reader.asking) { reader.asking = null }
+    Asking(reader.asking, reader.questions::tap) { reader.asking = null }
 }
 
 @Composable
-private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMenu = null }) { row ->
+private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMenu = null }, reader.storyMenus::tap) { row ->
     val id = row.text("id")
     fun close() { reader.storyMenu = null }
     val article = row.text("articleUrl").takeIf { articleUri(it) != null }
@@ -122,7 +122,7 @@ internal fun FavoriteEntry(actions: Actions, row: JSONObject, on: Boolean, who: 
 }
 
 @Composable
-private fun ShareSheet(reader: Reader) = Sheet(reader.sharing, { reader.sharing = null }) { row ->
+private fun ShareSheet(reader: Reader) = Sheet(reader.sharing, { reader.sharing = null }, reader.shares::tap) { row ->
     val context = LocalContext.current
     fun close() { reader.sharing = null }
     val article = row.text("articleUrl").takeIf { articleUri(it) != null }
@@ -144,7 +144,7 @@ internal fun timeToEdit(left: Long) =
 
 /** What an account is for, at the moment someone reaches for it. */
 @Composable
-private fun AccountSheet(reader: Reader) = Sheet(reader.needs.takeIf { it.isNotEmpty() }, { reader.needs = "" }) { purpose ->
+private fun AccountSheet(reader: Reader) = Sheet(reader.needs.takeIf { it.isNotEmpty() }, { reader.needs = "" }, reader.needing::tap) { purpose ->
     SheetTitle("Sign in to $purpose")
     Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
         Label("Voting, commenting, submitting and hiding need a Hacker News account. Saving works without one, on this phone.", 15.5f,

@@ -357,10 +357,13 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     class Said(val text: String, val offer: String, val act: () -> Unit)
     var said: Said? by Owned { searcher }
     fun say(text: String, offer: String = "", act: () -> Unit = {}) { said = Said(text, offer, act) }
-    var asking: Question? by Owned { searcher }
+    internal val questions = Owned<Question> { searcher }
+    var asking: Question? by questions
     /** What the person wanted to do when it turned out to need an account. */
-    var needs by mutableStateOf("")
-    var sharing: JSONObject? by Owned { searcher }
+    internal val needing = Opened("")
+    var needs by needing
+    internal val shares = Owned<JSONObject> { searcher }
+    var sharing: JSONObject? by shares
     /** How many stories a refresh brought, for a moment after it. */
     var arrivals by mutableStateOf<Int?>(null)
     private var before: Set<String> = emptySet()
@@ -447,7 +450,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     internal var preferences: Reading? = null
     internal var browse: (String) -> Unit = {}
     private var firstTextPost = false
-    private var storyRow by mutableStateOf<JSONObject?>(null)
+    internal val storyMenus = Opened<JSONObject?>(null)
+    private var storyRow by storyMenus
     private val shownStory by derivedStateOf { storyRow?.let(::current) }
     var storyMenu: JSONObject?
         get() = shownStory
@@ -468,7 +472,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     internal fun defaultFolders() = library.folders.map { it.text("id") }
         .filter { it == preferences?.defaultFolder }.toSet()
 
-    internal var sharedPost by mutableStateOf<SharedPost?>(null)
+    internal val sharedPosts = Opened<SharedPost?>(null)
+    internal var sharedPost by sharedPosts
     var home = "/"
     private class Visit(val page: Int, val position: LazyListState, var kept: Kept? = null)
     private val pages = mutableListOf<Visit>()
@@ -702,8 +707,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (positions.size >= 24) positions.keys.firstOrNull { it != floor }?.let(positions::remove)
         LazyListState()
     }
-    var options by mutableStateOf(false)
-    var ordering by mutableStateOf(false)
+    internal val pageMenus = Opened(false)
+    var options by pageMenus
+    internal val orders = Opened(false)
+    var ordering by orders
     /** The first page after installing is open. */
     var welcoming by mutableStateOf(false)
         internal set
@@ -715,7 +722,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
     internal var earlier by mutableStateOf<EarlierPosts?>(null)
     /** The comment whose menu is open. */
-    private var commentRow by mutableStateOf<JSONObject?>(null)
+    internal val commentMenus = Opened<JSONObject?>(null)
+    private var commentRow by commentMenus
     private val shownComment by derivedStateOf { commentRow?.let(::current) }
     var commentMenu: JSONObject?
         get() = shownComment
@@ -1063,6 +1071,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (!formShown || scope == null) return act()
         if (inWebsite) return
         val source = path
+        val by = pressed()
         leavingForm?.cancel()
         leavingForm = scope.launch {
             val here = visit
@@ -1073,12 +1082,12 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             fun leave() { formShown = false; act() }
             if (clean == true || !formShown) return@launch leave()
             val asked = visit
-            asking = Question("Leave the form on Hacker News?",
+            questions.open(Question("Leave the form on Hacker News?",
                 if (clean == false) "You changed something there and did not send it. Leaving throws it away."
                 else "The page does not say whether something is still written there. Leaving would throw it away.",
                 "Go back to it", "Cancel", other = "Discard it", loses = true,
                 // The answer is about the page it was asked for.
-                otherwise = { if (path == source && !inWebsite) { if (asked == visit) leave() else leaveForm(act) } }) { if (path == source) site() }
+                otherwise = { if (path == source && !inWebsite) { if (asked == visit) leave() else leaveForm(act) } }) { if (path == source) site() }, by)
         }
     }
     var form by mutableStateOf<JSONObject?>(null)

@@ -360,7 +360,7 @@ internal fun NothingSaid(reader: Reader) {
 // ---- Order ----------------------------------------------------------------
 
 @Composable
-internal fun OrderSheet(reader: Reader) = Sheet(if (reader.ordering) reader.threadFilter else null, { reader.ordering = false }) { filter ->
+internal fun OrderSheet(reader: Reader) = Sheet(if (reader.ordering) reader.threadFilter else null, { reader.ordering = false }, reader.orders::tap) { filter ->
     fun choose(newest: Boolean, fresh: Boolean) {
         filter.newest = newest
         filter.freshFirst = fresh

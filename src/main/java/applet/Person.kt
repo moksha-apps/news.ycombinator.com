@@ -21,7 +21,8 @@ internal fun ColumnScope.PersonPage(reader: Reader, end: Dp) {
     val name = reader.path.substringAfter("id=")
     val user = reader.profile
     val missing = user == null && reader.rows != null
-    var menu by remember { mutableStateOf(false) }
+    val menus = remember { Opened(false) }
+    var menu by menus
     // Someone else can be shown other comments, so an answer stays with whoever asked for it.
     val asker = reader.searcher
     var latest by remember(name, asker) { mutableStateOf<JSONObject?>(null) }
@@ -60,11 +61,11 @@ internal fun ColumnScope.PersonPage(reader: Reader, end: Dp) {
             }
         }
     }
-    PersonMenu(name.takeIf { menu }, reader) { menu = false }
+    PersonMenu(name.takeIf { menu }, reader, menus::tap) { menu = false }
 }
 
 @Composable
-private fun PersonMenu(person: String?, reader: Reader, close: () -> Unit) = Sheet(person, close) { name ->
+private fun PersonMenu(person: String?, reader: Reader, by: () -> Tap?, close: () -> Unit) = Sheet(person, close, by) { name ->
     val context = LocalContext.current
     val rules = reader.preferences
     val muted = name.lowercase() in rules?.muted(Mute.AUTHOR).orEmpty()

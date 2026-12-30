@@ -134,7 +134,8 @@ internal enum class CommentMark(val on: String, val off: String, val command: St
 /** Persist only the identifiers for receipt lookup, never website controls or draft text. */
 class Actions(private val reader: Reader) {
     lateinit var client: Session
-    internal var decision by mutableStateOf<Decision?>(null)
+    internal val decisions = Opened<Decision?>(null)
+    internal var decision by decisions
     var prepared by mutableStateOf("")
     var failedReply by mutableStateOf("")
         private set
@@ -856,7 +857,7 @@ internal class Vote(val on: Boolean, val known: Boolean, val score: Int?, privat
 @Composable
 fun ActionStatus(reader: Reader) {
     val actions = reader.actions
-    Sheet(actions.decision, { actions.decision = null }) { choice ->
+    Sheet(actions.decision, { actions.decision = null }, actions.decisions::tap) { choice ->
         SheetTitle(choice.label + "?", "As " + choice.owner + " on Hacker News")
         Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp), Arrangement.spacedBy(12.dp)) {
             Action("Cancel", Modifier.weight(1f)) { actions.decision = null }

@@ -66,7 +66,7 @@ fun <T : Any> Passing(value: T?, text: String, close: () -> Unit, offer: String,
             .semantics { liveRegion = LiveRegionMode.Polite }.padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Label(words.first, 14.5f, Modifier.weight(1f).padding(top = 12.dp, bottom = 12.dp, end = 10.dp), colors.onMessage)
             if (words.second.isNotEmpty()) Box(Modifier.heightIn(min = 44.dp).clip(Corner)
-                .clickable(enabled = value != null, role = Role.Button) { value?.let(act) }.padding(horizontal = 10.dp), Alignment.Center) {
+                .opener().clickable(enabled = value != null, role = Role.Button) { value?.let(act) }.padding(horizontal = 10.dp), Alignment.Center) {
                 Label(words.second, 14.5f, color = colors.messageAction, weight = FontWeight.Bold)
             }
         }
@@ -76,11 +76,11 @@ fun <T : Any> Passing(value: T?, text: String, close: () -> Unit, offer: String,
 /**
  * The window under a sheet or a question. It keeps the last value on screen until [open] has run back to zero, unless
  * the account is no longer verified. Then it is gone at once. What it holds takes no answer before it is [ready]. The
- * shade and Back close it at any time. Only the second half of a double tap on what opened it does nothing. [content]
- * puts the modifier it is given on whatever can be pressed.
+ * shade and Back close it at any time. Only the second half of a double tap does nothing, and [by] says which press
+ * opened it. [content] puts the modifier it is given on whatever can be pressed.
  */
 @Composable
-private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>, enter: AnimationSpec<Float>, close: () -> Unit,
+private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>, enter: AnimationSpec<Float>, close: () -> Unit, by: () -> Tap?,
                            speed: () -> Float = { 0f }, shifts: () -> Int = { 0 }, ready: () -> Boolean, content: @Composable BoxScope.(T, Modifier) -> Unit) {
     var last by remember(LocalProof.current) { mutableStateOf(value) }
     LaunchedEffect(value) {
@@ -94,8 +94,6 @@ private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>
             last = null
         } else open.snapTo(0f)
     }
-    val tap = remember { arrayOfNulls<Tap>(1) }
-    DisposableEffect(value) { tap[0] = if (value == null) null else openingTap(); onDispose { } }
     val shown = value ?: last ?: return
     // A sheet on its way out is closed already. Whatever closes it a second time could close what comes next.
     val dismiss by rememberUpdatedState(if (value == null) ({}) else close)
@@ -106,6 +104,7 @@ private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>
             window?.setWindowAnimations(0)
         }
         val leaving by rememberUpdatedState(value == null)
+        val opener by rememberUpdatedState(by)
         val early by remember { derivedStateOf { !ready() } }
         val here = remember { arrayOfNulls<LayoutCoordinates>(1) }
         // While it closes, a second tap, a key or a screen reader must not repeat the choice.
@@ -115,10 +114,8 @@ private fun <T : Any> Over(value: T?, open: Animatable<Float, AnimationVector1D>
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     if (event.changes.all { it.changedToDownIgnoreConsumed() }) {
-                        // Only the first touch can be it, wherever it lands.
-                        val opened = tap[0]
-                        tap[0] = null
-                        second = opened != null && event.changes.all { change ->
+                        val opened = opener()
+                        second = opened != null && opened.first() && event.changes.all { change ->
                             here[0]?.takeIf { it.isAttached }?.let { opened.again(it.localToScreen(change.position), change.uptimeMillis, viewConfiguration.doubleTapTimeoutMillis) } == true
                         }
                     }
@@ -184,9 +181,12 @@ internal fun Lasting(what: Any?) {
 /** More rows than a sheet shows without scrolling. */
 private const val SHEET_ROWS = 16
 
-/** A bottom sheet for menus and choices. It follows the finger, also when its own list is already at the top. */
+/**
+ * A bottom sheet for menus and choices. It follows the finger, also when its own list is already at the top. [by] says
+ * which press opened it, if one did.
+ */
 @Composable
-fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnScope.(T) -> Unit) {
+internal fun <T : Any> Sheet(value: T?, close: () -> Unit, by: () -> Tap?, content: @Composable ColumnScope.(T) -> Unit) {
     val open = remember { Animatable(0f) }
     var speed by remember { mutableFloatStateOf(0f) }
     val current by rememberUpdatedState(value)
@@ -205,7 +205,7 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
     val rest = remember { { open.value == 1f && !open.isRunning } }
     // Counts how often the rows may have changed places. Only a touch asks, so nothing is drawn again for it.
     val shifts = remember { intArrayOf(0) }
-    Over(value, open, Motion.sheet(), { dismiss() }, { speed.also { speed = 0f } }, { shifts[0] }, { steady }) { shown, panel ->
+    Over(value, open, Motion.sheet(), { dismiss() }, by, { speed.also { speed = 0f } }, { shifts[0] }, { steady }) { shown, panel ->
         val scope = rememberCoroutineScope()
         var height by remember { mutableIntStateOf(0) }
         val drag = remember {
@@ -338,9 +338,9 @@ class Question(val title: String, val text: String, val yes: String, val no: Str
                val otherwise: () -> Unit = {}, val act: () -> Unit)
 
 @Composable
-fun Asking(value: Question?, close: () -> Unit) {
+internal fun Asking(value: Question?, by: () -> Tap?, close: () -> Unit) {
     val open = remember { Animatable(0f) }
-    Over(value, open, Motion.quick(), close, ready = { open.value >= .5f }) { question, panel ->
+    Over(value, open, Motion.quick(), close, by, ready = { open.value >= .5f }) { question, panel ->
         Column(Modifier.align(Alignment.Center).systemBarsPadding().padding(24.dp).widthIn(max = 420.dp).fillMaxWidth()
             .graphicsLayer {
                 alpha = open.value

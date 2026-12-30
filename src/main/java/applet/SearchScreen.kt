@@ -115,8 +115,8 @@ internal fun SearchTop(reader: Reader) {
         if (saved != null && reader.results != null && (saved.fresh > 0 || saved.seen == 0L))
             history.found(saved) { it.copy(seen = System.currentTimeMillis() / 1000, fresh = 0) }
     }
-    Sheet(sheet.takeIf { it.isNotEmpty() }, { sheet = "" }) { name -> SearchSheet(reader, name, { sheet = it }, history) }
-    Sheet(reader.desk.edit.takeIf { history != null }, { reader.desk.edit = null }) { SaveSearch(reader, it, history) }
+    Sheet(sheet.takeIf { it.isNotEmpty() }, { sheet = "" }, reader.desk.pages::tap) { name -> SearchSheet(reader, name, { sheet = it }, history) }
+    Sheet(reader.desk.edit.takeIf { history != null }, { reader.desk.edit = null }, reader.desk.edits::tap) { SaveSearch(reader, it, history) }
 }
 
 @Composable
@@ -158,7 +158,8 @@ internal fun SearchSheet(reader: Reader, name: String, show: (String) -> Unit, h
 internal fun SearchHome(reader: Reader, end: Dp) {
     val history = searchesOf(reader)
     // It closes when somebody else is here, or nobody is verified.
-    var menu by remember(history) { mutableStateOf<SavedSearch?>(null) }
+    val menus = remember(history) { Opened<SavedSearch?>(null) }
+    var menu by menus
     fun change(act: SearchHistory.() -> Unit) { if (history != null && history.current(reader)) history.act() }
     val plain = reader.searchDefault
     fun top(next: Search) = reader.submit(next.copy(query = "", type = "story", sort = "byPopularity"), null, browse = true)
@@ -207,7 +208,7 @@ internal fun SearchHome(reader: Reader, end: Dp) {
             }
         }
     }
-    Sheet(menu, { menu = null }) { entry ->
+    Sheet(menu, { menu = null }, menus::tap) { entry ->
         val telling = history != null && reader.looksFor(history, entry)
         SheetTitle(entry.name)
         Entry("Rename or change", symbol = "Edit") { menu = null; reader.desk.edit = SearchEdit(entry, entry) }
@@ -557,7 +558,8 @@ internal fun SearchSettings(reader: Reader, end: Dp) {
     val context = LocalContext.current
     val history = searchesOf(reader)
     var usual by remember { mutableStateOf(reader.searchDefault) }
-    var choosing by remember { mutableStateOf("") }
+    val choices = remember { Opened("") }
+    var choosing by choices
     fun set(next: Search) {
         choosing = ""
         usual = next
@@ -582,7 +584,7 @@ internal fun SearchSettings(reader: Reader, end: Dp) {
             }
         }
     }
-    Sheet(choosing.ifEmpty { null }, { choosing = "" }) { name ->
+    Sheet(choosing.ifEmpty { null }, { choosing = "" }, choices::tap) { name ->
         when (name) {
             "type" -> Choices("Search in", searchTypes, usual.type) { set(usual.copy(type = it)) }
             "order" -> OrderChoice(usual.sort) { set(usual.copy(sort = it)) }

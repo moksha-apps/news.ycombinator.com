@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
+import kotlin.reflect.KProperty
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -288,18 +289,36 @@ fun Modifier.held(label: String, action: () -> Unit): Modifier {
 
 /** A finger's press of a control: where that control was on the screen, and when the finger went up. */
 internal class Tap(private val bounds: Rect, private val up: Long) {
+    private var asked = false
     /** Another finger at [place] on the screen at [time] is the second half of a double tap on the same control. */
     fun again(place: Offset, time: Long, limit: Long) = time - up in 0..limit && bounds.contains(place)
+    /** True for the first touch after it, wherever that lands. No later one can be the second half. */
+    fun first() = !asked.also { asked = true }
 }
-private var tapped: Tap? = null
+private var pressing: Tap? = null
 
-/** The press that just opened what asks. Only the first to ask gets it. */
-internal fun openingTap() = tapped.also { tapped = null }
+/**
+ * The press that is running its click right now. Whatever that click opens later has to take it along. There is none
+ * for a long press, a key, a screen reader or an answer that arrives by itself.
+ */
+internal fun pressed() = pressing
+
+/** What a sheet or a question shows, with the press that asked for it. That press goes with whatever is opened next. */
+@Stable
+internal class Opened<T>(first: T) {
+    private var shown by mutableStateOf(first)
+    var tap: Tap? = null
+        private set
+    operator fun getValue(at: Any?, property: KProperty<*>) = shown
+    operator fun setValue(at: Any?, property: KProperty<*>, next: T) = open(next)
+    /** [by] is the press that asked for it when the answer took a while. */
+    fun open(next: T, by: Tap? = pressed()) { shown = next; tap = by }
+}
 
 /**
  * Goes before the click of a control that can open a sheet or a question, so that a double tap on it does not close or
- * press what the first tap opened. A long press, a key and a screen reader leave nothing here. On a sheet it also gives
- * up a press when the control has moved to another place among the rows.
+ * press what the first tap opened. On a sheet it also gives up a press when the control has moved to another place
+ * among the rows.
  */
 internal fun Modifier.opener() = this then Opener
 private data object Opener : ModifierNodeElement<OpenerNode>() {
@@ -313,6 +332,7 @@ private class OpenerNode : Modifier.Node(), PointerInputModifierNode, Compositio
         currentValueOf(LocalFill)?.rows?.takeIf { it.isAttached }?.localPositionOf(own, own.size.center.toOffset())
     }
     private var lifts = false
+    private var around: Tap? = null
     override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
         if (pass == PointerEventPass.Initial) {
             val now = place()
@@ -321,17 +341,21 @@ private class OpenerNode : Modifier.Node(), PointerInputModifierNode, Compositio
             if (moved) pointerEvent.changes.forEach { it.consume() }
         }
         val change = pointerEvent.changes.singleOrNull()
-        if (pass == PointerEventPass.Initial) lifts = change?.changedToUp() == true
-        // The click inside has used the finger by now, and what it opens is not on screen before the next frame.
-        else if (pass == PointerEventPass.Main && lifts && change?.isConsumed == true && isAttached) {
+        // The click is inside and runs between these two, before what is around it hears of the lift.
+        if (pass == PointerEventPass.Initial && change?.changedToUp() == true) {
             val place = requireLayoutCoordinates()
-            val tap = Tap(Rect(place.localToScreen(Offset.Zero), place.size.toSize()), change.uptimeMillis)
-            tapped = tap
-            // What opens later than that was opened by something else.
-            coroutineScope.launch { try { repeat(3) { withFrameNanos { } } } finally { if (tapped === tap) tapped = null } }
-        }
+            around = pressing
+            lifts = true
+            pressing = Tap(Rect(place.localToScreen(Offset.Zero), place.size.toSize()), change.uptimeMillis)
+        } else if (pass == PointerEventPass.Main) finish(around)
     }
-    override fun onCancelPointerInput() { lifts = false }
+    private fun finish(next: Tap?) {
+        if (lifts) pressing = next
+        lifts = false
+        around = null
+    }
+    override fun onCancelPointerInput() = finish(null)
+    override fun onDetach() = finish(null)
 }
 
 /** A sideways action on a row. The row follows the finger and the icon behind it lights up when letting go will act. */

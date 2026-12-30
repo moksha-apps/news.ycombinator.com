@@ -193,8 +193,10 @@ internal fun HiringBar(reader: Reader, back: () -> Unit) {
     val (name, month) = hiringName(reader.threadStory) ?: return
     val total = remember(rows) { rows.count(DiscussionFilter::isPost) }
     val shown = remember(rows, filter.term, filter.kind, filter.kinds) { reader.displayedRows(rows).size }
-    var narrowing by remember { mutableStateOf(false) }
-    var choosing by remember { mutableStateOf(false) }
+    val filters = remember { Opened(false) }
+    var narrowing by filters
+    val months = remember { Opened(false) }
+    var choosing by months
     // A filter over half the posts would hide the other half, so all of them are read at once.
     LaunchedEffect(reader.partsLoaded, reader.parts, reader.previewAge) { reader.loadNextPart() }
     val soFar = if (reader.allPosts) "" else " so far"
@@ -218,8 +220,8 @@ internal fun HiringBar(reader: Reader, back: () -> Unit) {
         }
     }
     Divider()
-    Sheet(filter.takeIf { narrowing }, { narrowing = false }) { NarrowJobs(it, shown, soFar) { narrowing = false } }
-    Sheet(reader.hiringThreads.takeIf { choosing }, { choosing = false }) { threads ->
+    Sheet(filter.takeIf { narrowing }, { narrowing = false }, filters::tap) { NarrowJobs(it, shown, soFar) { narrowing = false } }
+    Sheet(reader.hiringThreads.takeIf { choosing }, { choosing = false }, months::tap) { threads ->
         SheetTitle("Choose a thread")
         for (thread in threads.take(18)) {
             val (kind, date) = hiringName(thread) ?: continue

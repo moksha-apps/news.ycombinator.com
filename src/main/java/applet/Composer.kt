@@ -232,8 +232,10 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         val caret = rememberCaret()
         // Someone who chose to reply came to write.
         LaunchedEffect(Unit) { if (text.isEmpty()) caret.take { editor.leaving == null } }
-        var whole by remember { mutableStateOf<JSONObject?>(null) }
-        var looks by remember { mutableStateOf(false) }
+        val quote = remember { Opened<JSONObject?>(null) }
+        var whole by quote
+        val help = remember { Opened(false) }
+        var looks by help
         val context = LocalContext.current
         Bar(title, back = { reader.back() }, close = true) {
             Action(if (answers.handing) "Opening…" else "Copy and open", Modifier.padding(end = 12.dp), Tone.MAIN,
@@ -295,14 +297,14 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
                 }
             }
         }) { before, after -> type(formatDraft(current.value, before, after)); caret.ask() }
-        Sheet(whole, { whole = null }) { said ->
+        Sheet(whole, { whole = null }, quote::tap) { said ->
             SheetTitle(listOf(said.text("author"), said.text("age")).filter { it.isNotEmpty() }.joinToString(", "))
             Column(Modifier.padding(horizontal = Gutter, vertical = 14.dp), Arrangement.spacedBy(14.dp)) {
                 Rich(said.optJSONArray("parts"), reader, Modifier.fillMaxWidth(), 16.5f, 1.55f)
                 Action("Back to your reply", Modifier.fillMaxWidth()) { whole = null }
             }
         }
-        TextLooks(if (looks) text else null, reader) { looks = false }
+        TextLooks(if (looks) text else null, reader, help::tap) { looks = false }
     }
 }
 
@@ -330,7 +332,7 @@ private fun FormatBar(end: Dp, open: Boolean, help: () -> Unit, paste: () -> Uni
 
 /** What the site does with plain text, and the person's own words the way they will come out. */
 @Composable
-private fun TextLooks(text: String?, reader: Reader, close: () -> Unit) = Sheet(text, close) { written ->
+private fun TextLooks(text: String?, reader: Reader, by: () -> Tap?, close: () -> Unit) = Sheet(text, close, by) { written ->
     SheetTitle("How text looks")
     Entry("*italic*", "Shows as italic")
     Entry("Two spaces at the start of a line", "Shows as code")

@@ -61,7 +61,8 @@ private fun ColumnScope.Settings(reader: Reader, settings: Appearance, body: Mod
     val checks = reader.activityChecks
     val owner = reader.account
     val activity = LocalContext.current as? Activity
-    var choice by remember(owner) { mutableStateOf<Choice?>(null) }
+    val choices = remember(owner) { Opened<Choice?>(null) }
+    var choice by choices
     LaunchedEffect(owner) { people.read() }
     val size = savedSize(reader)
     Rows("Settings", reader, body, end) {
@@ -118,7 +119,7 @@ private fun ColumnScope.Settings(reader: Reader, settings: Appearance, body: Mod
                 "On Hacker News’s own page. Saved stories, categories and drafts stay on this phone.") { reader.signOut() }
         }
     }
-    Sheet(choice, { choice = null }) { ChoicePage(it, reader, settings) { choice = null } }
+    Sheet(choice, { choice = null }, choices::tap) { ChoicePage(it, reader, settings) { choice = null } }
 }
 
 private fun startName(path: String) = if (path == "@saved") "Saved" else feeds.firstOrNull { it.path == path }?.label ?: "Top"
@@ -173,7 +174,8 @@ internal fun ColumnScope.SizeChoice(settings: Appearance) {
 @Composable
 private fun ColumnScope.Muted(reader: Reader, body: Modifier, end: Dp) {
     val rules = reader.preferences ?: return
-    var adding by remember { mutableStateOf<Mute?>(null) }
+    val forms = remember { Opened<Mute?>(null) }
+    var adding by forms
     val parts = listOf(Triple(Mute.AUTHOR, "People", "Comments are folded"), Triple(Mute.DOMAIN, "Sites", "Stories are hidden"), Triple(Mute.TITLE, "Words in titles", "Stories are hidden"))
     Rows("Muted on this phone", reader, body, end) {
         for ((kind, title, effect) in parts) {
@@ -193,7 +195,7 @@ private fun ColumnScope.Muted(reader: Reader, body: Modifier, end: Dp) {
             }
         }
     }
-    Sheet(adding, { adding = null }) { kind ->
+    Sheet(adding, { adding = null }, forms::tap) { kind ->
         var text by remember { mutableStateOf("") }
         val (title, name) = when (kind) {
             Mute.AUTHOR -> "Mute a person" to "User name"

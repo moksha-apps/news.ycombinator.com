@@ -126,7 +126,7 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
             }
         }
     }
-    Sheet(posting.twin.takeIf { open }, { posting.twin = null }) { story ->
+    Sheet(posting.twin.takeIf { open }, { posting.twin = null }, posting.twins::tap) { story ->
         SheetTitle("Someone posted this already")
         Column(Modifier.padding(horizontal = Gutter, vertical = 14.dp), Arrangement.spacedBy(8.dp)) {
             val comments = count(story.text("comments")).toIntOrNull() ?: 0
@@ -142,7 +142,7 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
 
 /** Asks what to do with a shared link. Nothing is written or saved before the answer. */
 @Composable
-internal fun SharedSheet(reader: Reader) = Sheet(reader.sharedPost, { reader.sharedPost = null }) { shared ->
+internal fun SharedSheet(reader: Reader) = Sheet(reader.sharedPost, { reader.sharedPost = null }, reader.sharedPosts::tap) { shared ->
     val name = shared.title.ifEmpty { suggestTitle(shared.url) ?: shared.url }
     SheetTitle("Submit to Hacker News")
     Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -167,10 +167,11 @@ internal fun SharedSheet(reader: Reader) = Sheet(reader.sharedPost, { reader.sha
 
 /** Puts a shared link in the post draft. Words that are already there are only replaced after a question. */
 private fun Reader.beginPost(shared: SharedPost, owner: String, index: DraftIndex) {
-    posting.with { fillPost(shared, owner, index) }
+    val by = pressed()
+    posting.with { fillPost(shared, owner, index, by) }
 }
 
-private suspend fun Reader.fillPost(shared: SharedPost, owner: String, index: DraftIndex) {
+private suspend fun Reader.fillPost(shared: SharedPost, owner: String, index: DraftIndex, by: Tap?) {
     // A guest has a draft of their own, and so has everyone who signs in.
     fun here() = (if (signedOut && account.isEmpty()) GUEST_AUTHOR else account) == owner
     val editor = draft(owner, "post", index)
@@ -193,14 +194,14 @@ private suspend fun Reader.fillPost(shared: SharedPost, owner: String, index: Dr
         !here() -> Unit
         !editor.ready || editor.conflict -> if (editor.conflict) open("@post") else say("Couldn’t open your draft. Try again.")
         written.isEmpty() || exactLink(old.text("url"), shared.url) -> fill(old)
-        else -> asking = Question("Replace your draft?", "You already started a post: " + old.text(written.first()).trim().take(80),
+        else -> questions.open(Question("Replace your draft?", "You already started a post: " + old.text(written.first()).trim().take(80),
             "Replace it", "Cancel", harmful = true, other = "Open my draft", owner = owner.takeIf { it != GUEST_AUTHOR }.orEmpty(),
-            otherwise = { if (here() && path != "@post") open("@post") }) { fill(JSONObject()) }
+            otherwise = { if (here() && path != "@post") open("@post") }) { fill(JSONObject()) }, by)
     }
 }
 
 @Composable
-internal fun RepliesSheet(reader: Reader) = Sheet(if (reader.offerReplies) reader.activityChecks else null, { reader.offerReplies = false }) { checks ->
+internal fun RepliesSheet(reader: Reader) = Sheet(if (reader.offerReplies) reader.activityChecks else null, { reader.offerReplies = false }, { null }) { checks ->
     SheetTitle("Hear about replies?")
     Column(Modifier.padding(horizontal = Gutter, vertical = 14.dp), Arrangement.spacedBy(8.dp)) {
         Label("Hacker News never tells you when someone answers. This applet can check once an hour while it is open.", 15.5f,

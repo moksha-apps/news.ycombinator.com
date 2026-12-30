@@ -25,7 +25,8 @@ internal class Desk {
     class Searches(val now: Search, val asker: String?, val words: String, val typing: Boolean, val trail: List<Search?>)
     var searches: Searches? = null
 
-    private var sheet by mutableStateOf("")
+    val pages = Opened("")
+    private var sheet by pages
     /** The sheet of choices open over the results. */
     var page
         get() = sheet
@@ -34,10 +35,12 @@ internal class Desk {
     /** The filters for [query], with what was typed into them so far. */
     fun filtersOf(query: String) = filters?.takeIf { it.first == query }?.second
         ?: ArchiveFilters(query).also { filters = query to it }
-    var edit by mutableStateOf<SearchEdit?>(null)
+    val edits = Opened<SearchEdit?>(null)
+    var edit by edits
 
     // Saved stories belong to the phone, not to an account, so these stay when somebody else signs in.
-    var shelf by mutableStateOf<ShelfSheet?>(null)
+    val shelves = Opened<ShelfSheet?>(null)
+    var shelf by shelves
     /** Why the last change of that sheet did not happen. It stays with the sheet when the screen is turned. */
     var problem by mutableStateOf("")
     var words by mutableStateOf("")
@@ -54,10 +57,13 @@ internal class SearchEdit(val entry: SavedSearch, val was: SavedSearch?) {
 
 /** Something made for whoever is here now. It is out of sight while nobody is verified, and back only for them. */
 internal class Owned<T : Any>(private val who: () -> String?) {
-    private var value by mutableStateOf<T?>(null)
+    private val opened = Opened<T?>(null)
+    private var value by opened
+    val tap get() = opened.tap
     private var owner by mutableStateOf<String?>(null)
     operator fun getValue(at: Any?, property: KProperty<*>) = value?.takeIf { owner == null || owner == who() }
-    operator fun setValue(at: Any?, property: KProperty<*>, next: T?) { value = next; owner = who().takeIf { next != null } }
+    operator fun setValue(at: Any?, property: KProperty<*>, next: T?) = open(next)
+    fun open(next: T?, by: Tap? = pressed()) { opened.open(next, by); owner = who().takeIf { next != null } }
 }
 
 /** Who is verified. What floats over a page leaves without its closing movement when this changes. */

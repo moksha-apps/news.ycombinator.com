@@ -177,7 +177,7 @@ internal fun Status(reader: Reader, quiet: Boolean = false) {
 }
 
 @Composable
-private fun PageOptions(reader: Reader) = Sheet(if (reader.options) reader else null, { reader.options = false }) {
+private fun PageOptions(reader: Reader) = Sheet(if (reader.options) reader else null, { reader.options = false }, reader.pageMenus::tap) {
     SheetTitle(reader.screenTitle())
     Entry("Refresh", symbol = "Refresh") { reader.refresh() }
     Entry("Open the original page", symbol = "Website") { reader.options = false; reader.site() }

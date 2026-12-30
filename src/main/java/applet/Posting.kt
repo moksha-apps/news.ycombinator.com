@@ -29,7 +29,8 @@ internal class Posting(private val reader: Reader) {
     var stage by mutableStateOf(Stage.WRITING)
         private set
     /** A story that already has this link. */
-    var twin by mutableStateOf<JSONObject?>(null)
+    val twins = Opened<JSONObject?>(null)
+    var twin by twins
     private var warned = ""
     /** On the way back to a page that shows who is signed in. */
     var coming by mutableStateOf(false)
@@ -71,8 +72,9 @@ internal class Posting(private val reader: Reader) {
         val allowed = if (anyway) warned else ""
         twin = null
         warned = ""
+        val by = pressed()
         // Every way from here opens another page of the site. The person may have worked on the one that is there.
-        reader.leaveForm { if (reader.account == owner && open) dispatch(next, allowed) }
+        reader.leaveForm { if (reader.account == owner && open) dispatch(next, allowed, by) }
     }
 
     private fun changed(next: Attempt): Stage {
@@ -81,7 +83,7 @@ internal class Posting(private val reader: Reader) {
         return Stage.WRITING
     }
 
-    private fun dispatch(tapped: Attempt, allowed: String) {
+    private fun dispatch(tapped: Attempt, allowed: String, by: Tap?) {
         val actions = reader.actions
         val owner = tapped.owner
         val editor = tapped.editor
@@ -105,7 +107,7 @@ internal class Posting(private val reader: Reader) {
             if (!tapped.same) return@work changed(tapped)
             if (posted != null) {
                 warned = link
-                twin = posted
+                twins.open(posted, by)
                 return@work Stage.WRITING
             }
             val next = tapped.since(newest?.newest.orEmpty())
@@ -270,11 +272,14 @@ internal class Posting(private val reader: Reader) {
     fun with(step: suspend () -> Unit) { reader.foreground()?.launch { step() } }
 
     /** Saved holds stories from Hacker News, so a link is saved through the story that has it. */
-    fun saveShared(link: String) = with {
-        reader.say("Looking for it on Hacker News…")
-        val story = earlier(link, ::exactLink)
-        if (story != null) reader.keep(story)
-        else reader.say("Nobody has posted this link, so there is no story to save.", "Submit it") { reader.sharedPost = SharedPost(link, "") }
+    fun saveShared(link: String) {
+        val by = pressed()
+        with {
+            reader.say("Looking for it on Hacker News…")
+            val story = earlier(link, ::exactLink)
+            if (story != null) { reader.storyMenu = null; reader.shelf.keep(story, by) }
+            else reader.say("Nobody has posted this link, so there is no story to save.", "Submit it") { reader.sharedPost = SharedPost(link, "") }
+        }
     }
 
     private suspend fun named(owner: String, wait: Long) =
