@@ -186,6 +186,8 @@ internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.co
     fun close() { reader.commentMenu = null }
     SheetTitle(if (own) "Your comment" else author.ifBlank { "Comment" })
     if (own) {
+        if (!row.optBoolean("canEdit") && !row.optBoolean("canDelete") && row.has("publishedAt") && left < 0)
+            Label("Editing and deleting closed after two hours.", 13.5f, Modifier.padding(horizontal = Gutter, vertical = 14.dp), muted)
         // The site keeps the last word: its own page shows the form, and its own button saves or deletes.
         if (row.optBoolean("canEdit")) {
             val (line, note) = actions.words("Check your comment", "Edit", if (left > 0) timeToEdit(left) else "Finish on Hacker News")
@@ -238,7 +240,5 @@ internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.co
             val (line, note) = actions.words("Check if it’s still there", "Delete", "Finish on Hacker News")
             Entry(line, note, symbol = "Delete", tint = danger) { close(); reader.site("/item?id=$id", actions.caution) }
         }
-        if (!row.optBoolean("canEdit") && !row.optBoolean("canDelete") && row.has("publishedAt") && left < 0)
-            Label("Editing and deleting closed after two hours.", 13.5f, Modifier.padding(horizontal = Gutter, vertical = 14.dp), muted)
     }
 }

@@ -187,11 +187,8 @@ class Actions(private val reader: Reader) {
         val possible = !own && !row.jobRow && !row.optBoolean("maybeJob") && (reader.signedOut || !known || on || away || row.optBoolean("canVote"))
         val open = tried(if (on) Effect.UNVOTE else Effect.UPVOTE, id)
         return Vote(on, known, shown, open != null, !known || unclear, if (!possible) null else ({
-            if (!known) reader.site("/item?id=$id", when {
-                open != null -> open.check
-                unclear -> MAYBE
-                else -> "Your vote shows here. Change it here too"
-            })
+            // Without an attempt that is still open there is no vote to speak of, only one that nobody has seen.
+            if (!known) reader.site("/item?id=$id", open?.check ?: MAYBE)
             else mark(if (on) Effect.UNVOTE else Effect.UPVOTE, Wish("vote:$id", !on, wish?.was ?: on, wish?.score ?: score, if (!on) done else if (reader.route == "/item") "Vote removed" else "Vote taken back"),
                 "vote", "setVoted", (if (on) "unvote:" else "vote:") + id, JSONObject().put("id", id).put("voted", !on),
                 if (away) "/item?id=$id" else null, known) { voteOf(row, done).act?.invoke() }
