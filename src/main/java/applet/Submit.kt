@@ -45,7 +45,7 @@ internal fun ColumnScope.SubmitPage(reader: Reader, end: Dp) {
             else -> WritingBones(true)
         }
     }
-    Writing(reader, owner, "post") { editor -> PostForm(reader, editor, guest, owner, end) }
+    Writing(reader, owner, "post") { editor, _ -> PostForm(reader, editor, guest, owner, end) }
 }
 
 @Composable
@@ -65,7 +65,7 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
         if (guest) reader.needs = "submit" else posting.submit(editor, anyway, context::copyPrivately)
     }
     LaunchedEffect(editor, posting.stage, editor.sent != null) { if (!guest) posting.resume(editor, context::copyPrivately) }
-    KeepDraft(reader, editor, "post", open && listOf(title, url, text).any { it.isNotBlank() } && !posting.busy, "Keep this for later?", "Open Submit to find it.")
+    KeepDraft(reader, editor, "post", open && listOf(title, url, text).any { it.isNotBlank() } && !posting.busy, "Keep this for later?", "Submit")
     Bar("Submit", back = { reader.back() }, close = true) {
         Action(when (posting.stage) {
             Posting.Stage.CHECKING, Posting.Stage.LOOKING -> "Checking…"

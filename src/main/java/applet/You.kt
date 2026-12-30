@@ -276,6 +276,12 @@ private fun ColumnScope.Drafts(reader: Reader, body: Modifier, end: Dp) {
                 Divider()
             }
         }
-        if (names.isEmpty() && care.state == DraftIndex.Mended.YES) item("none") { Middle { Empty(Art.STILL, "No drafts", "Anything you start and leave is kept here.") } }
+        if (names.isEmpty() && care.state == DraftIndex.Mended.YES) item("none") {
+            Middle {
+                // What was damaged once may have lost a name, and then nothing here can tell.
+                if (care.repaired) Empty(Art.STILL, "No drafts listed", "Your list of drafts was damaged before, so a reply may be missing here. To look for one, open Reply on the same comment.")
+                else Empty(Art.STILL, "No drafts", "Anything you start and leave is kept here.")
+            }
+        }
     }
 }

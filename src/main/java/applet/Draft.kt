@@ -124,6 +124,18 @@ class Draft(private val address: String) {
     private var asked = false
     /** The words are stored, and only the page they were written on leads to them. */
     internal val unlisted get() = apart && stored && !listed
+    /** The words that were kept here while the list could not take their name. */
+    private var parted by mutableStateOf<String?>(null)
+    /** Someone kept these very words, and they are stored, but no list leads to them. Newer words have to be kept again. */
+    internal val stranded get() = parted != null && unlisted && saved == value.toString() && fieldsOf(value).toString() == parted
+    /** How often that was said. */
+    internal var strands by mutableIntStateOf(0)
+        private set
+    internal fun strand() {
+        if (!unlisted || pending) return
+        parted = fieldsOf(value).toString()
+        strands++
+    }
     /** The words are stored, but the list of drafts would not lead to them. */
     private val hidden get() = index != null && stored && !listed && !apart
 

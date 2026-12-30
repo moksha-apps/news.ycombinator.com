@@ -7,6 +7,7 @@ import android.os.PersistableBundle
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -211,7 +212,7 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
             else -> WritingBones(false)
         }
     }
-    Writing(reader, owner, "reply:$parent") { editor ->
+    Writing(reader, owner, "reply:$parent") { editor, care ->
         val answers = reader.answers
         val text = editor.shown.text("text")
         // From the tap that throws the words away until storage has answered, nothing here can be written or sent.
@@ -221,8 +222,8 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         val unknown = open && editor.unknown
         LaunchedEffect(sent?.text("id"), answers.handing) { if (sent != null && !answers.handing) answers.look(editor, parent) }
         LaunchedEffect(comment != null) { if (comment != null) editor.address(comment.text("author")) }
-        KeepDraft(reader, editor, "reply:$parent", open && text.isNotBlank(), "Keep this reply?",
-            "Open Reply " + (if (onStory) "on this same story" else if (comment != null) "on this same comment" else "in the same place") + " to find it.")
+        val place = "Reply " + if (onStory) "on this same story" else if (comment != null) "on this same comment" else "in the same place"
+        KeepDraft(reader, editor, "reply:$parent", open && text.isNotBlank(), "Keep this reply?", place)
         val current = rememberTyped(text)
         fun type(next: TextFieldValue) {
             if (editor.leaving != null) return
@@ -270,7 +271,23 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
             Action("Keep editing", tone = Tone.PLAIN, small = true) { editor.resumeEditing() }
         }
         Status(reader)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().background(page)) {
+        val list = rememberLazyListState()
+        LaunchedEffect(editor.strands) { if (editor.stranded) list.requestScrollToItem(0) }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().background(page), list) {
+            // It scrolls with the words, so that large text and the keyboard leave every answer in reach.
+            item("kept") {
+                Notice(open && editor.stranded, "This reply is stored on this phone, but " + when (care.state) {
+                    DraftIndex.Mended.FULL -> "your list of drafts is damaged, and there is no room to repair it"
+                    DraftIndex.Mended.NO -> "your list of drafts can’t be read or repaired right now"
+                    else -> "your list of drafts is damaged and can’t show it"
+                } + ". $place is the only way back to it, and that button can disappear.", "Warning") {
+                    Action("Copy", tone = Tone.PLAIN, small = true) { context.copyPrivately(editor.value.text("text")) }
+                    // Without room another try would change nothing.
+                    if (care.state != DraftIndex.Mended.FULL)
+                        Action(if (care.state == DraftIndex.Mended.NO) "Try again" else "Repair", tone = Tone.PLAIN, small = true) { care.presses++ }
+                    Action("Leave anyway", tone = Tone.PLAIN, small = true) { reader.leaveKept(editor, place, context, true) }
+                }
+            }
             item("parent") { Reveal(comment != null) { if (comment != null) Quoted(comment) { whole = comment } } }
             item("text") {
                 Area(current.value, "Say something you’d say to them in person.",
@@ -347,16 +364,16 @@ private fun TextLooks(text: String?, reader: Reader, by: () -> Tap?, close: () -
 // ---- What both kinds of writing share --------------------------------------
 
 /**
- * Loads the draft of [target]. [page] is shown once it is here.
+ * Loads the draft of [target]. [page] is shown once it is here, and learns how the list of drafts stands.
  */
 @Composable
 internal fun ColumnScope.Writing(reader: Reader, owner: String, target: String,
-                                 page: @Composable ColumnScope.(Draft) -> Unit) =
+                                 page: @Composable ColumnScope.(Draft, Care) -> Unit) =
     key(owner, target) { Loaded(reader, owner, target, page) }
 
 @Composable
 private fun ColumnScope.Loaded(reader: Reader, owner: String, target: String,
-                               page: @Composable ColumnScope.(Draft) -> Unit) {
+                               page: @Composable ColumnScope.(Draft, Care) -> Unit) {
     val context = LocalContext.current
     val index = remember(owner) { reader.draftList(context, owner) }
     val care = rememberCare(reader, index)
@@ -399,12 +416,13 @@ private fun ColumnScope.Loaded(reader: Reader, owner: String, target: String,
         }
         return
     }
-    page(editor)
+    page(editor, care)
     // Storage is quick as a rule. Only a wait someone would notice is worth a line.
     var slow by remember(editor) { mutableStateOf(false) }
     LaunchedEffect(editor.writing) { slow = false; if (editor.writing) { delay(700); slow = true } }
     if (slow && editor.writing && leaving == null) Note("Saving on this phone. The last words are not stored yet.", symbol = "Clock")
-    if (care.wrong) Damage(care, "The list of your drafts is damaged, so this one may be missing there. Repairing it keeps a copy of the damaged list.",
+    // A reply that was kept beside the damage has a notice of its own.
+    if (care.wrong && !editor.stranded) Damage(care, "The list of your drafts is damaged, so this one may be missing there. Repairing it keeps a copy of the damaged list.",
         "The list of your drafts can’t be read, so this one may be missing there.",
         "The list of your drafts is damaged, and there is no room to keep a copy of it. This draft may be missing there.")
     if (editor.failure.isNotEmpty()) Note(editor.failure, symbol = "Warning") {
@@ -417,6 +435,8 @@ private fun ColumnScope.Loaded(reader: Reader, owner: String, target: String,
 internal class Care {
     var state by mutableStateOf<DraftIndex.Mended?>(null)
     var presses by mutableIntStateOf(0)
+    /** A list was damaged on this phone before, so a whole one may still lack a name. */
+    var repaired by mutableStateOf(false)
     val wrong get() = state != null && state != DraftIndex.Mended.YES
 }
 
@@ -425,7 +445,9 @@ internal fun rememberCare(reader: Reader, index: DraftIndex?): Care {
     val care = remember(index) { Care() }
     LaunchedEffect(care, care.presses) {
         if (index == null) return@LaunchedEffect
-        care.state = if (care.presses == 0) index.look() else index.mend()
+        val state = if (care.presses == 0) index.look() else index.mend()
+        care.repaired = index.repaired()
+        care.state = state
         if (care.presses > 0 && care.state == DraftIndex.Mended.YES) reader.relistDrafts()
     }
     return care
@@ -478,17 +500,47 @@ internal fun Reader.thrownAway(owner: String, target: String, index: DraftIndex,
 internal const val STILL_HERE = "Your words are still here. Throw them away if you don’t need them."
 
 /**
+ * Closes the page once the phone has stored these words, and says where they are. A reply that no list can name stays
+ * open until the person leaves [anyway], because the button that leads back to it can go. There is always a way back to
+ * a post.
+ */
+private fun Reader.leaveKept(editor: Draft, place: String, context: Context, anyway: Boolean) {
+    val owner = account
+    val here = path
+    foreground()?.launch {
+        fun current() = account == owner && path == here
+        // The list may have been repaired since it was asked.
+        if (editor.unlisted) editor.relist()
+        val done = editor.confirmed()
+        if (!current()) return@launch
+        if (!done) return@launch say("This phone hasn’t stored the draft. Copy it before you leave.")
+        if (editor.unlisted && !anyway && here != "@post") return@launch editor.strand()
+        leaveForm {
+            // The form on the site may have asked its own question first.
+            if (editor.pending) return@leaveForm say("This phone hasn’t stored the draft. Copy it before you leave.")
+            editor.agree()
+            val words = listOf("title", "url", "text").map { editor.value.text(it) }.filter { it.isNotBlank() }.joinToString("\n")
+            val lost = editor.unlisted
+            unsaved = null
+            back()
+            if (lost) say("Saved on this phone. Open $place to find it.", "Copy") { context.copyPrivately(words) }
+            else say("Draft kept", "View") { open("@drafts") }
+        }
+    }
+}
+
+/**
  * Closing the page with new words on it asks what should become of them. They are kept unless the answer is no. A
- * damaged list of drafts can't lead to them, and then [way] says how to come back to this page.
+ * damaged list of drafts can't lead to them, and then [place] says what does.
  */
 @Composable
-internal fun KeepDraft(reader: Reader, editor: Draft, target: String, written: Boolean, title: String, way: String) {
+internal fun KeepDraft(reader: Reader, editor: Draft, target: String, written: Boolean, title: String, place: String) {
     val context = LocalContext.current
     // Words that were kept before and are still the same leave without a question.
     val asks = written && editor.undecided
     // The newest words may not be stored yet, so the question only says what keeping them will do.
     val text = if (editor.listed) "You can finish it later from You › Drafts."
-        else if (editor.unlisted) "If you keep it, it will be stored on this phone. Your list of drafts is damaged and can’t show it. $way"
+        else if (editor.unlisted) "If you keep it, it will be stored on this phone. Your list of drafts is damaged and can’t show it. Open $place to find it."
         else "If you keep it, it will be stored on this phone."
     SideEffect {
         val owner = reader.account
@@ -507,21 +559,7 @@ internal fun KeepDraft(reader: Reader, editor: Draft, target: String, written: B
                 if (current()) leave()
                 val who = owner.ifEmpty { GUEST_AUTHOR }
                 reader.thrownAway(who, target, reader.draftList(context, who), before)
-            } } }) { reader.foreground()?.launch {
-                val done = editor.confirmed()
-                if (!current()) return@launch
-                if (!done) reader.say("This phone hasn’t stored the draft. Copy it before you leave.")
-                else reader.leaveForm {
-                    // The form on the site may have asked its own question first.
-                    if (editor.pending) return@leaveForm reader.say("This phone hasn’t stored the draft. Copy it before you leave.")
-                    editor.agree()
-                    val words = listOf("title", "url", "text").map { editor.value.text(it) }.filter { it.isNotBlank() }.joinToString("\n")
-                    val lost = editor.unlisted
-                    leave()
-                    if (lost) reader.say("Saved on this phone. $way", "Copy") { context.copyPrivately(words) }
-                    else reader.say("Draft kept", "View") { reader.open("@drafts") }
-                }
-            } }
+            } } }) { reader.leaveKept(editor, place, context, false) }
     }
     DisposableEffect(Unit) { onDispose { reader.unsaved = null } }
 }

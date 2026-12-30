@@ -78,6 +78,12 @@ internal class DraftIndex(private val context: Context, private val namespace: S
         return if (stored) true else if (state == Mended.DAMAGED) null else false
     }
 
+    /**
+     * Whether a list on this phone was damaged before. What was set aside then may have lost names that nothing else
+     * knows. A folder that can't be read proves nothing.
+     */
+    suspend fun repaired() = withContext(Dispatchers.IO) { context.filesDir.list()?.any { it.startsWith("$FILE-damaged-") } ?: true }
+
     /** Names from a damaged file, of whoever used this phone. */
     private fun found() = store.names(FOUND) + spare.names(FOUND)
 
