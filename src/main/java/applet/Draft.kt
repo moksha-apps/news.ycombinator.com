@@ -24,6 +24,9 @@ class DraftStore : androidx.lifecycle.ViewModel() {
         session = null
     }
 
+    /** The list of drafts was repaired. The open ones it could not name before go on it now. */
+    internal fun relist() = drafts.values.forEach { it.relist() }
+
     fun editor(address: String): Draft = drafts.getOrPut(address) {
         if (drafts.size >= 8) {
             drafts.entries.firstOrNull { !it.value.pending }?.let { drafts.remove(it.key) }
@@ -111,8 +114,15 @@ class Draft(private val address: String) {
     private var name = ""
     /** The phone has stored that this draft is on the list of drafts. */
     private var listed by mutableStateOf(false)
+    /**
+     * The list is damaged and can't take this name until the person has it repaired. The words are stored all the same,
+     * and the pages say what is wrong.
+     */
+    private var apart by mutableStateOf(false)
     /** The words are stored, but the list of drafts would not lead to them. */
-    private val hidden get() = index != null && stored && !listed
+    private val hidden get() = index != null && stored && !listed && !apart
+
+    internal fun relist() { if (apart) save() }
 
     /** From now on [list] names this draft as [target] for as long as there is something in it. */
     internal fun listIn(list: DraftIndex, target: String) {
@@ -124,7 +134,9 @@ class Draft(private val address: String) {
     }
 
     private suspend fun list(present: Boolean): Boolean {
-        listed = index?.update(name, present) == true && present
+        val done = index?.update(name, present) == true
+        if (present && !done) apart = index?.damaged() == true
+        listed = done && present
         return listed == present
     }
 
@@ -420,20 +432,25 @@ class Draft(private val address: String) {
             try {
                 if (inFlight != null) reconcile(session)
                 var retried = false
-                while (!conflict && (saved != value.toString() || index != null && listed != stored)) {
+                var wrote = false
+                apart = false
+                while (!conflict && (saved != value.toString() || index != null && listed != stored && !apart)) {
                     if (saved == value.toString()) {
+                        // Nobody changed anything here. Opening a draft leaves a damaged list as it is.
+                        if (!wrote && index?.damaged() == true) { apart = true; continue }
                         // A name too many costs the list of drafts one look. A missing one hides somebody's words.
-                        if (!list(stored) && stored) throw IllegalStateException("The list of drafts was not stored")
+                        if (!list(stored) && stored && !apart) throw IllegalStateException("The list of drafts was not stored")
                         continue
                     }
                     // The name comes first, so the process can end anywhere after it and the words are still found.
-                    if (index != null && kept(value) && !listed && !list(true)) throw IllegalStateException("The list of drafts was not stored")
+                    if (index != null && kept(value) && !listed && !list(true) && !apart) throw IllegalStateException("The list of drafts was not stored")
                     val copy = value
                     inFlight = copy.toString()
                     try {
                         revision = session.put("drafts", address, copy, revision, Json)
                         ensureActive()
                         saved = copy.toString()
+                        wrote = true
                         inFlight = null
                         interrupted = null
                     } catch (e: CancellationException) { throw e }

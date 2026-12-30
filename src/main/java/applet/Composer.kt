@@ -355,7 +355,9 @@ internal fun ColumnScope.Writing(reader: Reader, owner: String, target: String,
 private fun ColumnScope.Loaded(reader: Reader, owner: String, target: String,
                                page: @Composable ColumnScope.(Draft) -> Unit) {
     val context = LocalContext.current
-    val editor = remember(owner, target) { reader.draft(owner, target, reader.draftList(context, owner)) }
+    val index = remember(owner) { reader.draftList(context, owner) }
+    val care = rememberCare(reader, index)
+    val editor = remember(owner, target) { reader.draft(owner, target, index) }
     LaunchedEffect(editor) { editor.load() }
     val name = if (target == "post") "Submit" else "Reply"
     if (!editor.ready) {
@@ -399,9 +401,40 @@ private fun ColumnScope.Loaded(reader: Reader, owner: String, target: String,
     var slow by remember(editor) { mutableStateOf(false) }
     LaunchedEffect(editor.writing) { slow = false; if (editor.writing) { delay(700); slow = true } }
     if (slow && editor.writing && leaving == null) Note("Saving on this phone. The last words are not stored yet.", symbol = "Clock")
+    if (care.wrong) Damage(care, "The list of your drafts is damaged, so this one may be missing there. Repairing it keeps a copy of the damaged list.",
+        "The list of your drafts can’t be read, so this one may be missing there.",
+        "The list of your drafts is damaged, and there is no room to keep a copy of it. This draft may be missing there.")
     if (editor.failure.isNotEmpty()) Note(editor.failure, symbol = "Warning") {
         Action("Try again", tone = Tone.PLAIN, small = true) { editor.save() }
     }
+}
+
+/** How a list of drafts stands. It is only looked at until the person asks for its repair. */
+@Stable
+internal class Care {
+    var state by mutableStateOf<DraftIndex.Mended?>(null)
+    var presses by mutableIntStateOf(0)
+    val wrong get() = state != null && state != DraftIndex.Mended.YES
+}
+
+@Composable
+internal fun rememberCare(reader: Reader, index: DraftIndex?): Care {
+    val care = remember(index) { Care() }
+    LaunchedEffect(care, care.presses) {
+        if (index == null) return@LaunchedEffect
+        care.state = if (care.presses == 0) index.look() else index.mend()
+        if (care.presses > 0 && care.state == DraftIndex.Mended.YES) reader.relistDrafts()
+    }
+    return care
+}
+
+/** Says what is wrong with the list of drafts. When there is no room, another try would change nothing. */
+@Composable
+internal fun Damage(care: Care, damaged: String, unread: String, full: String) = when (care.state) {
+    DraftIndex.Mended.DAMAGED -> Note(damaged, symbol = "Warning") { Action("Repair", tone = Tone.PLAIN) { care.presses++ } }
+    DraftIndex.Mended.NO -> Note(unread, symbol = "Warning") { Action("Try again", tone = Tone.PLAIN) { care.presses++ } }
+    DraftIndex.Mended.FULL -> Note(full, symbol = "Warning")
+    else -> Unit
 }
 
 /** Said while storage has not answered, because until then nobody knows whether the words are gone. */

@@ -48,6 +48,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     internal fun draft(owner: String, target: String, index: DraftIndex) =
         draft(actions.draftKey(owner, target)).also { it.listIn(index, target) }
 
+    internal fun relistDrafts() = drafts.relist()
+
     /** Whether something is stored for this draft. What can't be read may be somebody's words, so it counts. */
     internal suspend fun holdsDraft(owner: String, target: String): Boolean {
         val client = session

@@ -221,31 +221,28 @@ private fun ColumnScope.Drafts(reader: Reader, body: Modifier, end: Dp) {
     val account = reader.account
     val index = remember(owner) { reader.draftList(context, owner) }
     val names = remember(owner, DraftIndex.changes) { if (owner.isEmpty()) emptyList() else index.entries().sortedDescending() }
-    // Names may be missing after a damaged file. They are looked for before anything else is written to the list.
-    var asked by remember(owner) { mutableIntStateOf(0) }
-    var mended by remember(owner) { mutableStateOf(DraftIndex.Mended.YES) }
-    LaunchedEffect(owner, asked) {
-        if (owner.isEmpty()) return@LaunchedEffect
-        mended = index.mend()
+    val care = rememberCare(reader, index.takeIf { owner.isNotEmpty() })
+    LaunchedEffect(care, care.state) {
         // An earlier version could store a post without its name. There is one per person, so it can be looked up here.
-        if (mended == DraftIndex.Mended.YES && "post" !in index.entries()) reader.draft(owner, "post", index).load()
+        if (care.state == DraftIndex.Mended.YES && "post" !in index.entries()) reader.draft(owner, "post", index).load()
     }
     Bar("Drafts", detail = if (names.isEmpty()) "" else "Kept on this phone", back = { reader.back() })
     Status(reader)
     LazyColumn(body.background(page), reader.scroll, PaddingValues(bottom = end + 24.dp)) {
-        if (mended == DraftIndex.Mended.NO) item("incomplete") {
-            Note("The list of your drafts can’t be read, so some may be missing here. Their words are still on this phone.", symbol = "Warning") {
-                Action("Try again", tone = Tone.PLAIN) { asked++ }
+        // It is always there, so the list keeps its top when the storage answers after the first rows are shown.
+        item("incomplete") {
+            Box(Modifier.fillMaxWidth().heightIn(min = 1.dp)) {
+                Damage(care, "The list of your drafts is damaged, so some may be missing here. Their words are still on this phone. Repairing it keeps a copy of the damaged list.",
+                    "The list of your drafts can’t be read, so some may be missing here. Their words are still on this phone.",
+                    "The list of your drafts is damaged, and there is no room to keep a copy of it. So it wasn’t repaired, and some drafts may be missing here. Their words are still on this phone.")
             }
-        }
-        // Trying again would change nothing. What is stored has to stay as it is.
-        if (mended == DraftIndex.Mended.FULL) item("incomplete") {
-            Note("The list of your drafts is damaged, and there is no room to keep a copy of it. So it wasn’t repaired, and some drafts may be missing here. Their words are still on this phone.", symbol = "Warning")
         }
         items(names, key = { it }) { name ->
             val draft = remember(owner, name) { reader.draft(owner, name, index) }
             LaunchedEffect(draft) { draft.load() }
             val value = draft.value
+            // The name of an empty draft goes once the list can be written again.
+            if (care.wrong && draft.ready && !draft.kept && draft.leaving == null) return@items
             // Without words the row stands for an attempt that may have reached the site. Only its page can close it.
             val leaving = draft.leaving
             val shown = leaving ?: if (draft.words) value else draft.sent ?: value
@@ -279,6 +276,6 @@ private fun ColumnScope.Drafts(reader: Reader, body: Modifier, end: Dp) {
                 Divider()
             }
         }
-        if (names.isEmpty() && mended == DraftIndex.Mended.YES) item("none") { Middle { Empty(Art.STILL, "No drafts", "Anything you start and leave is kept here.") } }
+        if (names.isEmpty() && care.state == DraftIndex.Mended.YES) item("none") { Middle { Empty(Art.STILL, "No drafts", "Anything you start and leave is kept here.") } }
     }
 }

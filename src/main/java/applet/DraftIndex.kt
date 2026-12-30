@@ -27,8 +27,9 @@ import org.xmlpull.v1.XmlPullParser
  *
  * The records can't be listed, so a lost name would hide somebody's words. There are two copies of the list. A name
  * that only one of them has is looked up before it goes from there. The platform opens a file it can't read as an
- * empty one, and the next write would replace it. Such a file is set aside as it is first, and every name that can be
- * read in it is looked up as well. When there is no room to set it aside, it stays where it is.
+ * empty one, and the next write would replace it. So nothing is written to such a file until the person asks for its
+ * repair. That sets it aside as it is first, and looks up every name that can be read in it as well. When there is no
+ * room to set it aside, it stays where it is.
  */
 internal class DraftIndex(private val context: Context, private val namespace: String, private val holds: suspend (String) -> Boolean = { true }) {
     private val store = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -36,21 +37,33 @@ internal class DraftIndex(private val context: Context, private val namespace: S
     private val target = Regex("post|reply:[1-9][0-9]{0,19}")
     private val checked = "checked:$namespace"
 
-    /** What came of looking for lost names. With [FULL], a damaged file is still there, as there is no room to keep it. */
-    enum class Mended { YES, NO, FULL }
+    /**
+     * How the list stands. With [DAMAGED], nobody has asked for the repair yet. With [FULL], somebody did, and a
+     * damaged file is still there, as there is no room to keep it.
+     */
+    enum class Mended { YES, DAMAGED, NO, FULL }
 
     fun entries(): Set<String> = (store.names(namespace) + spare.names(namespace)).filter { it.matches(target) }.toSet()
 
     /** The list, or what the second copy says when it has one, did not reach the phone's storage. */
     private val behind get() = late.isNotEmpty() || spare.contains(namespace) && spare.names(namespace) != store.names(namespace)
 
-    /** Finds the names that are missing. Nothing is written when both copies are whole and agree. */
-    suspend fun mend(): Mended {
-        val whole = withContext(Dispatchers.IO) { !damaged(store, FILE) && !damaged(spare, SPARE) }
+    /** Whether either copy can't be read. This only looks. */
+    suspend fun damaged() = withContext(Dispatchers.IO) { damaged(store, FILE) || damaged(spare, SPARE) }
+
+    /**
+     * Finds the names that are missing, as long as both copies can be read. Beside a damaged one nothing is written,
+     * and nothing is written either when both are whole and agree.
+     */
+    suspend fun look(): Mended {
+        if (damaged()) return Mended.DAMAGED
         val found = found()
         val known = found.isEmpty() || store.flag(checked) && found == store.names(FOUND)
-        return if (whole && known && !behind) Mended.YES else write { it }.first
+        return if (known && !behind) Mended.YES else write { it }.first
     }
+
+    /** Repairs a damaged list. Only for a press that asks for it. */
+    suspend fun mend(): Mended = look().let { if (it == Mended.DAMAGED) write(repair = true) { names -> names }.first else it }
 
     /** Whether the phone has stored now that [name] is on the list, or no longer is. */
     suspend fun update(name: String, present: Boolean) = name.matches(target) && write { if (present) it + name else it - name }.second
@@ -59,13 +72,15 @@ internal class DraftIndex(private val context: Context, private val namespace: S
     private fun found() = store.names(FOUND) + spare.names(FOUND)
 
     // Every draft writes for itself, and each write replaces the whole list.
-    private suspend fun write(change: (Set<String>) -> Set<String>): Pair<Mended, Boolean> {
+    // Without [repair] a damaged copy stays as it is, and only the other one takes the change.
+    private suspend fun write(repair: Boolean = false, change: (Set<String>) -> Set<String>): Pair<Mended, Boolean> {
         val caller = currentCoroutineContext()[ContinuationInterceptor] ?: EmptyCoroutineContext
         val done = one.withLock { withContext(Dispatchers.IO) {
             val torn = damaged(store, FILE)
             val tornSpare = damaged(spare, SPARE)
-            val first = if (torn) aside(FILE) else Kept()
-            val second = if (tornSpare) aside(SPARE) else Kept()
+            fun care(torn: Boolean, name: String) = if (!torn) Kept() else if (repair) aside(name) else Kept(Mended.DAMAGED)
+            val first = care(torn, FILE)
+            val second = care(tornSpare, SPARE)
             val mended = maxOf(first.state, second.state)
             if (first.state != Mended.YES) {
                 // The damaged list stays as it is. The other copy can still name what is written now.
@@ -89,7 +104,7 @@ internal class DraftIndex(private val context: Context, private val namespace: S
                 if (found.isNotEmpty()) edit.putBoolean(checked, true)
                 stored = edit.putStringSet(namespace, next).kept(FILE)
             }
-            // A damaged second copy that could not be set aside may know a name that nothing else does.
+            // A damaged second copy that was not set aside may know a name that nothing else does.
             // The list is whole without the second one. When that isn't stored, the next write or [mend] stores it.
             if (stored && second.state == Mended.YES) copy()
             (if (stored) mended else Mended.NO) to stored
