@@ -486,14 +486,16 @@ internal fun KeepDraft(reader: Reader, editor: Draft, target: String, written: B
     val context = LocalContext.current
     // Words that were kept before and are still the same leave without a question.
     val asks = written && editor.undecided
+    // The newest words may not be stored yet, so the question only says what keeping them will do.
+    val text = if (editor.listed) "You can finish it later from You › Drafts."
+        else if (editor.unlisted) "If you keep it, it will be stored on this phone. Your list of drafts is damaged and can’t show it. $way"
+        else "If you keep it, it will be stored on this phone."
     SideEffect {
         val owner = reader.account
         val here = reader.path
         fun current() = reader.account == owner && reader.path == here
         fun leave() { reader.unsaved = null; reader.back() }
         // The page stays until the phone has stored what was chosen, and a form left open on the site has its say too.
-        val text = if (editor.listed) "You can finish it later from You › Drafts." else if (editor.unlisted) "It is saved on this phone, but your list of drafts can’t show it now. $way"
-            else "It stays on this phone."
         reader.unsaved = if (!asks) null else Question(title, text, "Keep draft", "", other = "Throw away", loses = true,
             owner = owner,
             otherwise = { reader.leaveForm { reader.foreground()?.launch {
@@ -510,6 +512,8 @@ internal fun KeepDraft(reader: Reader, editor: Draft, target: String, written: B
                 if (!current()) return@launch
                 if (!done) reader.say("This phone hasn’t stored the draft. Copy it before you leave.")
                 else reader.leaveForm {
+                    // The form on the site may have asked its own question first.
+                    if (editor.pending) return@leaveForm reader.say("This phone hasn’t stored the draft. Copy it before you leave.")
                     editor.agree()
                     val words = listOf("title", "url", "text").map { editor.value.text(it) }.filter { it.isNotBlank() }.joinToString("\n")
                     val lost = editor.unlisted
