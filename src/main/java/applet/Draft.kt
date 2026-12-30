@@ -378,6 +378,9 @@ class Draft(private val address: String) {
         save()
     }
 
+    /** Whom these words, or the ones that were sent, answer. Empty for a comment on a story. */
+    val whom get() = (leaving ?: if (words) value else sent ?: value).text("to").ifEmpty { value.text("to") }
+
     /** Remembers whom a reply is for, so the list of drafts can say it. */
     fun address(author: String) {
         if (author.isNotEmpty() && value.text("to") != author) edit("to", author)

@@ -70,7 +70,7 @@ internal class Replying(private val reader: Reader) {
             fun same(): Boolean {
                 if (editor.edits == edits && !editor.conflict) return true
                 told = true
-                reader.say("You changed your reply while the form was being opened. Tap again.")
+                reader.say("You changed your words while the form was being opened. Tap again.")
                 return false
             }
             try {
@@ -125,7 +125,7 @@ internal class Replying(private val reader: Reader) {
                 else if (reader.account == owner) {
                     // One write closes the attempt and clears the words that were sent. Anything written since stays.
                     if (!editor.settle(attempt.text("id"), true)) {
-                        reader.say("Couldn’t save that on this phone, so the question about your reply stays open.")
+                        reader.say("Couldn’t save that on this phone, so the question about it stays open.")
                         return@launch
                     }
                     if (reader.path == "@reply:$parent") reader.answered(match.text("storyId").ifEmpty { parent }, match.text("id"), editor.words)
@@ -163,7 +163,7 @@ internal class Replying(private val reader: Reader) {
         val id = editor.sent?.text("id") ?: return editor.resumeEditing()
         search?.cancel()
         reader.foreground()?.launch {
-            if (!editor.settle(id, false)) reader.say("Couldn’t save that on this phone, so the question about your reply stays open.")
+            if (!editor.settle(id, false)) reader.say("Couldn’t save that on this phone, so the question about it stays open.")
         }
     }
 
@@ -174,7 +174,7 @@ internal class Replying(private val reader: Reader) {
         val here = reader.path
         search?.cancel()
         reader.foreground()?.launch {
-            if (!editor.settle(id, true)) return@launch reader.say("Couldn’t save that on this phone, so the question about your reply stays open.")
+            if (!editor.settle(id, true)) return@launch reader.say("Couldn’t save that on this phone, so the question about it stays open.")
             if (reader.account != owner || reader.path != here) return@launch
             if (editor.words) reader.say(STILL_HERE) else reader.back()
         }
@@ -195,6 +195,16 @@ internal class Replying(private val reader: Reader) {
     fun forget() = stop()
 }
 
+/** What is written under [parent]: a comment on a story or a reply to someone. The list of [draft]s says the same. */
+internal fun Reader.answering(parent: String, draft: Draft? = null): String {
+    val head = detail?.optJSONObject("head")
+    return when {
+        head?.optJSONObject("story")?.text("id") == parent -> "Comment"
+        head?.optJSONObject("comment")?.text("id") == parent || draft == null || !draft.kept || draft.whom.isNotEmpty() -> "Reply"
+        else -> "Comment"
+    }
+}
+
 @Composable
 internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
     val parent = reader.path.substringAfter(':')
@@ -202,8 +212,8 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
     val head = reader.detail?.optJSONObject("head")
     val comment = head?.optJSONObject("comment")?.takeIf { it.text("id") == parent }
     val onStory = head?.optJSONObject("story")?.text("id") == parent
-    val title = if (onStory) "Comment" else "Reply"
     if (owner.isEmpty()) {
+        val title = reader.answering(parent)
         Bar(title, back = { reader.back() }, close = true)
         Status(reader)
         return when {
@@ -216,6 +226,8 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
     }
     Writing(reader, owner, "reply:$parent") { editor, care ->
         val answers = reader.answers
+        val title = reader.answering(parent, editor)
+        val kind = title.lowercase()
         val text = editor.shown.text("text")
         // From the tap that throws the words away until storage has answered, nothing here can be written or sent.
         val open = editor.leaving == null
@@ -223,9 +235,9 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         val asks = open && sent != null && editor.value.optBoolean("reviewed") && !answers.handing
         val unknown = open && editor.unknown
         LaunchedEffect(sent?.text("id"), answers.handing) { if (sent != null && !answers.handing) answers.look(editor, parent) }
-        LaunchedEffect(comment != null) { if (comment != null) editor.address(comment.text("author")) }
+        LaunchedEffect(comment != null, editor.words) { if (comment != null) editor.address(comment.text("author")) }
         val place = "Reply " + if (onStory) "on this same story" else if (comment != null) "on this same comment" else "in the same place"
-        KeepDraft(reader, editor, "reply:$parent", open && text.isNotBlank(), "Keep this reply?", place)
+        KeepDraft(reader, editor, "reply:$parent", open && text.isNotBlank(), "Keep this $kind?", place)
         val current = rememberTyped(text)
         fun type(next: TextFieldValue) {
             if (editor.leaving != null) return
@@ -245,10 +257,10 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
             Action(if (answers.handing) "Opening…" else "Copy and open", Modifier.padding(end = 12.dp), Tone.MAIN,
                 enabled = open && text.isNotBlank() && !answers.handing && !reader.actions.stops("reply:$parent") && !asks && !unknown, small = true) { answers.hand(editor, parent, context::copyPrivately) }
         }
-        Notice(open && answers.failed, "Not sent. Your reply is safe here.", "Warning") {
+        Notice(open && answers.failed, "Not sent. Your $kind is safe here.", "Warning") {
             Action("Try again", tone = Tone.PLAIN, small = true) { answers.hand(editor, parent, context::copyPrivately) }
         }
-        Notice(unknown, "This reply was opened on Hacker News earlier. We can’t tell if it was posted as $owner. Look at your comments first.", "Info") {
+        Notice(unknown, "This $kind was opened on Hacker News earlier. We can’t tell if it was posted as $owner. Look at your comments first.", "Info") {
             Action("My comments", tone = Tone.PLAIN, small = true) { reader.open("/threads?id=$owner") }
             Action("It was posted", tone = Tone.PLAIN, small = true) {
                 if (reader.account == owner) {
@@ -262,7 +274,7 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         Notice(asks, when (answers.sight) {
             Replying.Sight.LOOKING -> "Looking for it among your comments…"
             Replying.Sight.UNKNOWN -> "Did that send? We can’t tell if it was posted as $owner. Look at your comments before you send it again."
-            Replying.Sight.ABSENT -> "It isn’t among the comments of $owner. Your reply is safe here."
+            Replying.Sight.ABSENT -> "It isn’t among the comments of $owner. Your $kind is safe here."
         }, if (answers.sight == Replying.Sight.LOOKING) "Clock" else "Info") {
             if (answers.sight != Replying.Sight.LOOKING) {
                 Action("Check again", tone = Tone.PLAIN, small = true) { answers.look(editor, parent) }
@@ -303,7 +315,7 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         Column(Modifier.weight(1f).fillMaxWidth().background(page).onSizeChanged { room = it.height }) { LazyColumn(Modifier.weight(1f, false).fillMaxWidth(), list) {
             // It scrolls with the words, so that large text and the keyboard leave every answer in reach.
             item("kept") {
-                Notice(open && editor.stranded, "This reply is stored on this phone, but " + when (care.state) {
+                Notice(open && editor.stranded, "This $kind is stored on this phone, but " + when (care.state) {
                     DraftIndex.Mended.FULL -> "your list of drafts is damaged, and there is no room to repair it"
                     DraftIndex.Mended.NO -> "your list of drafts can’t be read or repaired right now"
                     else -> "your list of drafts is damaged and can’t show it"
@@ -336,7 +348,7 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
                 // It goes in whole or not at all, and what is written and selected stays as it is.
                 !fullLink(link) -> reader.say("What you copied is not a full web address, so nothing was pasted.")
                 now.text.length - (now.selection.max - from) + link.length > 10000 ->
-                    reader.say("This link doesn’t fit. A reply can have 10,000 characters.")
+                    reader.say("This link doesn’t fit. A $kind can have 10,000 characters.")
                 else -> {
                     type(TextFieldValue(now.text.replaceRange(from, now.selection.max, link), TextRange(from + link.length)))
                     caret.ask()
@@ -410,7 +422,7 @@ private fun ColumnScope.Loaded(reader: Reader, owner: String, target: String,
     val care = rememberCare(reader, index)
     val editor = remember(owner, target) { reader.draft(owner, target, index) }
     LaunchedEffect(editor) { editor.load() }
-    val name = if (target == "post") "Submit" else "Reply"
+    val name = if (target == "post") "Submit" else reader.answering(target.substringAfter(':'), editor)
     if (!editor.ready) {
         Bar(name, back = { reader.back() }, close = true)
         if (editor.failure.isEmpty()) WritingBones(target == "post")

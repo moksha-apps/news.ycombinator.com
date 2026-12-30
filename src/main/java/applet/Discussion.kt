@@ -20,7 +20,7 @@ import org.json.JSONObject
 
 fun Reader.screenTitle() = chosen?.title ?: when {
     path == "/submit" || path == "@post" -> "Post"
-    path.startsWith("@reply:") -> "Reply"
+    path.startsWith("@reply:") -> answering(path.substringAfter(':'))
     path == "@me" -> "You"
     path.startsWith("@earlier:") -> "Earlier discussions"
     path == "@lists" -> "More lists"

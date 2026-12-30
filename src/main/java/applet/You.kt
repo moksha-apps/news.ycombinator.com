@@ -249,7 +249,7 @@ private fun ColumnScope.Drafts(reader: Reader, body: Modifier, end: Dp) {
             val words = listOf("title", "text", "url").map { shown.text(it).trim() }.filter { it.isNotEmpty() }
             Column(Modifier.animateItem(Motion.quick(), Motion.page(), Motion.quickOut())) {
                 val post = name == "post"
-                val title = if (post) { if (draft.words || leaving != null) "Unfinished post" else "Your last post" } else shown.text("to").ifEmpty { value.text("to") }.let { if (it.isEmpty()) "Reply" else "Reply to $it" }
+                val title = if (post) { if (draft.words || leaving != null) "Unfinished post" else "Your last post" } else draft.whom.let { if (it.isEmpty()) "Comment" else "Reply to $it" }
                 Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Go on writing") { reader.open("@$name") }
                     .padding(start = Gutter, end = 4.dp, top = 12.dp, bottom = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                     Symbol(if (post) "Guide" else "Reply", muted, 20)
