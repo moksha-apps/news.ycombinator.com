@@ -1,6 +1,6 @@
 # Hacker News
 
-Use this applet's pinned MStack guide when present, otherwise the matching Moksha checkout's `mstack/START.md`. Without either, start with the [reviewed guide](https://github.com/nirvanacp/mstack/blob/b239d5b85543328c68567f7d34f4dfd35c94af77/START.md). Follow its repository and safety guidance. In a platform workspace also follow the workspace branch and device rules.
+Use this applet's pinned MStack guide when present, otherwise the matching Moksha checkout's `mstack/START.md`. Without either, start with the [reviewed guide](https://github.com/nirvanacp/mstack/blob/0741e89aeea8ad0f4dba74dba16e1a16ac786705/START.md). Follow its repository and safety guidance. In a platform workspace also follow the workspace branch and device rules.
 
 Read the relevant [product spec](SPEC.md) and [tasks](TODO.md) alongside the [build guide](README.md) and [contribution guide](CONTRIBUTING.md). The spec defines the target. Check the source for current behavior. A target grants no permission to edit or perform a site action.
 
@@ -16,7 +16,7 @@ Keep status marks in TODO.md only. Check verified features or completed notes wi
 - Follow [the source map](README.md#source-map) and [site boundaries](docs/site.md). Use controlled fixtures for account changes and writes. Keep credentials, session data and personal content out of Git, logs and evidence.
 - Keep Saved local to the `hn` namespace. Build only with a clean companion checkout at the full revision in [tools/service.mjs](tools/service.mjs). Verify the packaged Wasm and digest. Leave generated bindings and the historical files under `published/` untouched.
 - Run the [relevant checks](CONTRIBUTING.md#check-your-change). Use only the default Dev APK for development. Report revisions, checks and gaps. Use an assigned emulator and explicit serial. Pass `--application computer.nirvana.moksha.dev` to applet device commands. Never use untargeted adb commands.
-- Production operations require an explicit request naming the target and operation. Use a phone only on explicit request. Obtain separate approval for each phone install, upgrade or removal. Verify the signer and version before updates. Stop on mismatch. Never uninstall, erase data or risk a session without informed approval.
+- Production operations require an explicit request naming the target and operation. Use a phone only on explicit request. Follow MStack's device safety rules. Reuse approval for routine in-place Dev updates on the same phone and package only for the agreed scope of this thread. Ask separately for removal, a different target or any risk to data or sessions. Verify the signer and version before updates. Stop on mismatch. Never uninstall, erase data or risk a session without informed approval.
 
 ## Applet commits
 
