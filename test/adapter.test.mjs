@@ -5,9 +5,8 @@ import { test } from "node:test";
 import { parseHTML } from "linkedom";
 import { submit } from "../src/adapter/submit.ts";
 import module from "../src/page.ts";
-import { ROUTES, signInUrl, whenScreen } from "../src/routes.ts";
 import { showComment, threadParts } from "../src/adapter/item.ts";
-import { ageText, COMMENT_TEXT_MAX, fitComment, linkify, story as readStory } from "../src/adapter/read.ts";
+import { ageText, publishedAt, COMMENT_TEXT_MAX, fitComment, linkify, story as readStory } from "../src/adapter/read.ts";
 import { publishHn } from "../src/page/hn.ts";
 import { FEEDS, THREAD_MAX, threadPartKey } from "../src/shared/feeds.ts";
 
@@ -105,18 +104,17 @@ test("the account reader reports the name, false when signed out, and null witho
   assert.equal(read("signedOut", parse(feedPage({ signedIn: false }), "https://news.ycombinator.com/")), true);
   assert.equal(read("account", parse(feedPage(), "https://hn.algolia.com/?query=x")), null, "the search site shows no account");
   assert.equal(read("account", parse(feedPage())), null, "a page without a URL says nothing");
-  // Sign-in returns to the page that needed it.
-  assert.equal(signInUrl("https://news.ycombinator.com/upvoted?id=alice"), "/login?goto=upvoted%3Fid%3Dalice");
 });
 
-test("the route table keeps HN's routes in match order", () => {
-  assert.equal(ROUTES.length, 29);
-  assert.deepEqual(ROUTES.slice(0, 3).map(route => route.id), ["account", "search", "home"]);
-  for (const id of ["account", "hidden", "upvoted", "submit", "submit-result"]) {
-    assert.equal(ROUTES.find(route => route.id === id).requiresAccount, true, id);
+test("directory pages use their own keyed feeds and never replace the public launch list", () => {
+  for (const key of ["/active", "/front?day=2026-12-01", "/submitted?id=whoishiring", "/pool", "/classic"]) {
+    const doc = parse(feedPage({ signedIn: false }), "https://news.ycombinator.com" + key);
+    const lists = new Map();
+    publishHn({ feed: (name, page) => ({ set() {}, publish: rows => lists.set(name, { page, rows }) }) }, doc, key);
+    assert.equal(lists.has(FEEDS.front), false);
+    assert.equal(lists.get(FEEDS.stories).page, key);
+    assert.deepEqual(lists.get(FEEDS.stories).rows.map(row => row.key), ["1001", "1002"]);
   }
-  assert.ok(whenScreen("feed").some(guard => guard.pattern === "/newest"));
-  assert.equal(whenScreen("feed"), whenScreen("feed"), "one guard array per screen");
 });
 
 test("feed stories are keyed by item id and read their subtext row", () => {
@@ -125,7 +123,7 @@ test("feed stories are keyed by item id and read their subtext row", () => {
   assert.deepEqual(stories.map(story => story.key), ["1001", "1002"]);
   assert.deepEqual(stories[0].data, {
     id: "1001", title: "A story about parsers", articleUrl: "https://example.com/parsers", domain: "example.com",
-    submitter: "bob", score: "120 points", age: "3 hours ago", comments: "12 comments", rank: "1",
+    submitter: "bob", score: "120 points", age: "3 hours ago", publishedAt: Date.parse("2026-11-08T08:00:00Z") / 1000, comments: "12 comments", rank: "1",
     canVote: true, voted: false,
   });
   assert.equal(stories[1].data.articleUrl, null, "a text post links to its own discussion");
@@ -406,4 +404,170 @@ test("only a signed-out front page qualifies for a public launch preview", () =>
       } else assert.equal(lists.has(FEEDS.front), false);
     }
   }
+});
+
+test("publication times use UTC, never a guessed relative age", () => {
+  const read = title => publishedAt(parse(layout('<span class="age" title="' + title + '">1 day ago</span>')).querySelector("#bigbox"));
+  const expected = Date.parse("2026-11-08T08:00:00Z") / 1000;
+  assert.equal(read("2026-11-08T08:00:00 " + expected), expected);
+  assert.equal(read("2026-11-08T08:00:00"), expected);
+  assert.equal(read("2026-02-31T13:00:00"), undefined);
+  assert.equal(read(""), undefined);
+});
+
+import { archiveRequest } from "../src/page/archive.ts";
+test("archive queries bind the original owner, thread, threshold and interval without leaking parameters", () => {
+  const key = (q, period = "custom") => "archive:" + JSON.stringify([q, "comment", "byDate", period, 120, 240, 1, 20, true, false, false]);
+  const request = archiveRequest(key("C++ & x author:dev story:12 points>99 comments>4 site:Example.org"));
+  assert.equal(request.url.origin, "https://hn.algolia.com");
+  assert.equal(request.url.pathname, "/api/v1/search_by_date");
+  assert.equal(request.domain, "example.org");
+  assert.equal(request.url.searchParams.get("query"), "C++ & x example.org");
+  assert.equal(request.url.searchParams.get("tags"), "comment,author_dev,story_12");
+  assert.equal(request.url.searchParams.get("numericFilters"), "points>99,num_comments>4,created_at_i>=120,created_at_i<240");
+  assert.equal(archiveRequest(key("a", "pastWeek"), 700000).url.searchParams.get("numericFilters"), "created_at_i>=95200");
+  assert.throws(() => archiveRequest(key("a", "unknown")));
+  assert.throws(() => archiveRequest(key("story:0")));
+});
+
+test("public favorites need the exact live item and owner, then the inverse action", async () => {
+  const { toggleEvidence } = await import("../src/page/evidence.ts");
+  const doc = parse(feedPage(), "https://news.ycombinator.com/");
+  const row = doc.querySelector("tr.athing");
+  const link = doc.createElement("a");
+  link.textContent = "favorite";
+  link.setAttribute("href", "fave?id=1001&auth=fixture");
+  row.nextElementSibling.querySelector(".subtext").append(link);
+  const args = { id: "1001", account: "alice", undo: false, receipt: "s" };
+  assert.equal(readStory(row).canFavorite, true);
+  assert.throws(() => call("setFavorite", doc, { ...args, account: "bob" }));
+  assert.throws(() => call("setFavorite", doc, { ...args, id: "1002" }));
+  const command = call("setFavorite", doc, args);
+  assert.equal(command.guard(link), true);
+  assert.equal(toggleEvidence(doc, { target: "favorite:1001" }).accepted, false);
+  link.textContent = "un-favorite";
+  link.setAttribute("href", "fave?id=1001&un=t&auth=fixture");
+  assert.equal(command.guard(link), false);
+  assert.equal(readStory(row).canUnfavorite, true);
+  assert.equal(toggleEvidence(doc, { target: "favorite:1001" }).accepted, true);
+  link.remove();
+  assert.equal(toggleEvidence(doc, { target: "favorite:1001" }), null);
+});
+
+test("poll options retain their own vote identities", () => {
+  const body = '<table class="fatitem">' + storyRows("200", { title: "Poll", href: "item?id=200", user: "bob" }) +
+    '<tr class="athing pollopt" id="201"><td><a id="up_201" href="vote?id=201&how=up&auth=fixture">up</a></td>' +
+    '<td class="comment"><span class="commtext">First</span></td></tr><tr><td class="subtext"><span class="score">7 points</span></td></tr>' +
+    '<tr class="athing pollopt" id="202"><td class="comment">Second</td></tr></table>';
+  const result = readOne(parse(layout(body), "https://news.ycombinator.com/item?id=200"), "story");
+  assert.deepEqual(result.poll.map(({ id, text, score, canVote }) => [id, text, score, canVote]),
+    [["201", "First", "7 points", true], ["202", "Second", "", false]]);
+});
+
+import { libraryPath, libraryRows } from "../src/page/library.ts";
+test("local import requires the current account and excludes page controls", () => {
+  for (const path of ["https://example.org/favorites?id=alice", "/upvoted?id=alice", "/favorites?id=bob",
+    "/favorites?id=alice&id=bob", "/favorites?id=alice&auth=unused"]) {
+    assert.throws(() => libraryPath(path, "alice", "favorites"));
+  }
+  assert.equal(libraryPath("favorites?id=alice&p=2", "alice", "favorites").searchParams.get("p"), "2");
+  const doc = parse(feedPage(), "https://news.ycombinator.com/favorites?id=alice");
+  doc.querySelector("a.morelink")?.remove();
+  const rows = libraryRows(doc, "alice", "favorites");
+  assert.ok(rows.length > 1);
+  assert.equal(rows[0].value.expected, rows.length - 1);
+  assert.doesNotMatch(JSON.stringify(rows), /canVote|auth=|canHide/);
+  assert.throws(() => libraryRows(doc, "bob", "upvoted"));
+  doc.querySelector("#me").remove();
+  assert.throws(() => libraryRows(doc, "alice", "favorites"));
+});
+
+import { siteNotice } from "../src/page/hn.ts";
+test("standalone notices respect a site break without leaking the page or mistaking a story for one", () => {
+  const url = "https://news.ycombinator.com/";
+  const page = parse(layout("Get back to work! Try again in 15 minutes."), url);
+  const before = Date.now();
+  const result = siteNotice(page);
+  assert.equal(result.kind, "break");
+  assert.ok(result.until >= before + 900000 && result.until <= Date.now() + 900000);
+  const published = [];
+  publishHn({ feed: name => ({ set: value => published.push([name, value]) }) }, page, "/");
+  assert.deepEqual(published.map(row => row[0]), ["session", "site_notice"]);
+  assert.deepEqual(Object.keys(published[1][1]), ["kind", "until"]);
+  assert.deepEqual(siteNotice(parse(layout("Too many requests"), url)), { kind: "rate" });
+  assert.equal(siteNotice(parse(layout('<div class="commtext">Too many requests</div>'), url)), null);
+  assert.equal(siteNotice(parse(layout('<div class="titleline">Get back to work</div>'), url)), null);
+  assert.equal(siteNotice(parse(feedPage(), url)), null);
+});
+
+test("moderation waits for a single live direction and a matching result", async () => {
+  const { toggleEvidence } = await import("../src/page/evidence.ts");
+  for (const [verb, name, field] of [["hide", "setHidden", "canHide"], ["flag", "setFlagged", "canFlag"]]) {
+    const doc = parse(feedPage(), "https://news.ycombinator.com/");
+    const row = doc.querySelector("tr.athing");
+    const scope = row.nextElementSibling.querySelector(".subtext");
+    const control = doc.createElement("a");
+    control.textContent = verb;
+    scope.append(control);
+    const args = { id: "1001", account: "alice", undo: false, receipt: "example" };
+    const check = () => toggleEvidence(doc, { target: verb + ":1001" });
+    assert.equal(check(), null);
+    control.setAttribute("href", verb + "?id=1001&auth=fixture");
+    assert.equal(readStory(row)[field], true);
+    assert.equal(check().accepted, false);
+    assert.throws(() => call(name, doc, { ...args, account: "bob" }));
+    const command = call(name, doc, args);
+    assert.equal(command.guard(control), true);
+    const undo = control.cloneNode(true);
+    scope.append(undo);
+    assert.equal(command.guard(control), false);
+    assert.equal(check(), null);
+    undo.textContent = "un" + verb;
+    undo.setAttribute("href", verb + "?id=1001&un=t&auth=fixture");
+    assert.equal(readStory(row)[field], undefined);
+    assert.throws(() => call(name, doc, args));
+    assert.equal(check(), null);
+    control.remove();
+    assert.equal(check().accepted, true);
+    if (verb === "hide") {
+      const reverse = call(name, doc, { ...args, undo: true });
+      assert.equal(reverse.guard(undo), true);
+      undo.remove();
+      scope.append(control);
+      assert.equal(reverse.guard(undo), false);
+      assert.equal(toggleEvidence(doc, { target: "unhide:1001" }).accepted, true);
+    }
+    row.remove();
+    assert.equal(check(), null);
+    assert.equal(toggleEvidence(doc, { target: "favorite:1001" }), null);
+  }
+});
+
+test("poll vote checks the selected option and only accepts an unambiguous undo", async () => {
+  const { toggleEvidence } = await import("../src/page/evidence.ts");
+  const doc = parse(layout('<table><tr class="athing pollopt" id="201"><td>' +
+    '<a id="up_201" href="vote?id=201&how=up&auth=fixture">up</a></td></tr></table>'),
+    "https://news.ycombinator.com/item?id=200");
+  const command = call("setVoted", doc, { id: "201", account: "alice", voted: true });
+  const link = doc.getElementById("up_201");
+  const check = () => toggleEvidence(doc, { target: "vote:201" });
+  assert.equal(command.guard(link), true);
+  assert.equal(check().accepted, false);
+  assert.equal(toggleEvidence(doc, { target: "vote:200" }), null);
+  link.parentElement.setAttribute("hidden", "");
+  assert.equal(command.guard(link), false);
+  assert.equal(check(), null);
+  link.parentElement.removeAttribute("hidden");
+  const undo = doc.createElement("a");
+  undo.id = "un_201";
+  undo.setAttribute("href", "vote?id=201&how=un&auth=fixture");
+  link.parentElement.append(undo);
+  assert.equal(command.guard(link), false);
+  assert.equal(check(), null);
+  link.classList.add("nosee");
+  assert.equal(check().accepted, true);
+  undo.setAttribute("href", "vote?id=202&how=un&auth=fixture");
+  assert.equal(check(), null);
+  undo.remove();
+  assert.equal(check(), null);
 });

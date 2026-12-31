@@ -10,6 +10,10 @@
       "DOM",
       "DOM.Iterable"
     ],
+    "paths": {
+      "@nirvanacp/moksha/page": ["../../../sdk/page/dist/index"],
+      "@nirvanacp/moksha/contracts": ["../../../contracts/typescript/dist/index"]
+    },
     "skipLibCheck": true,
     "allowImportingTsExtensions": true
   },
@@ -18,7 +22,6 @@
     "src/page",
     "src/shared/feeds.ts",
     "src/page.ts",
-    "src/routes.ts",
-    "android/page.ts"
+    "page.ts"
   ]
 }

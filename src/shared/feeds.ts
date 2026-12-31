@@ -42,14 +42,15 @@ export const THREAD_PARTS = 12;
 /** The key the part `index` of the thread on the page `key` is published under; `#` never appears in a page key. */
 export const threadPartKey = (key: string, index: number) => (index === 0 ? key : `${key}#${index}`);
 
-export interface PagingValue { more: MoreLink | null }
+export interface PagingValue { seenBy?: string; more: MoreLink | null }
 /**
- * An item page: its head, the number of thread parts published (`threadPartKey`) and the comments
- * they hold, the comments past the last part that stay on HN's page, and HN's "More" link.
+ * An item page: the `reading` it shares with its parts, its head, the number of thread parts published (`threadPartKey`) and the comments
+ * they hold, how many of those answer the story itself (`tops`, 0 when one could not be read), the comments past the last part that stay on HN's page, and HN's "More" link.
  */
-export interface ItemValue { head: ItemHead | null; parts: number; total: number; rest: RestOfThread | null; more: MoreLink | null }
+export interface ItemValue { seenBy?: string; reading: string; head: ItemHead | null; parts: number; total: number; tops: number; rest: RestOfThread | null; more: MoreLink | null }
 export interface SearchMeta { pages?: number; timing?: string; total: string | null; more: MoreLink | null }
-export type SessionValue = AccountData | false;
+/** Who the top bar of the document `page` names, or that it names nobody. */
+export type SessionValue = AccountData & { page: string } | { guest: true; page: string };
 export type { CommentEntry, InfoData, SearchHit, Story, SubmitForm, UserData };
 
 /**

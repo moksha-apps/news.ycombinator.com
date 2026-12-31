@@ -1,5 +1,6 @@
 import { itemIdOf, ORIGIN, validItemId } from "../model.ts";
 import { account, type CommandResult } from "../adapter/read.ts";
+import { remember } from "./forms.ts";
 
 const selector = "table.fatitem form textarea[name=text]";
 
@@ -16,6 +17,7 @@ export function prepareReply(doc: Document, args: unknown): CommandResult {
     doc.querySelectorAll("table.fatitem").length === 1 &&
     form.closest("table.fatitem")?.querySelector("tr.athing")?.id === parent;
   if (!matches() || (editor.value && editor.value !== text)) throw new Error("Reply form changed");
+  remember(editor, text);
   if (editor.value === text) return { satisfied: true };
   return {
     steps: [{ op: "fill", target: { css: selector }, value: text }],

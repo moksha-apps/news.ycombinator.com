@@ -1,13 +1,20 @@
+import { loadLibrary } from "./library.ts";
+import { loadPerson } from "./people.ts";
+import { loadArchive } from "./archive.ts";
 import { readBatch, feed, type PageRuntime } from "@nirvanacp/moksha/page";
 import { ORIGIN, SEARCH_ORIGIN } from "../model.ts";
 import { FEEDS, THREAD_MAX, pageKey } from "../shared/feeds.ts";
 import { publishHn } from "./hn.ts";
+import { fitScreen } from "./fixed.ts";
 import { startSearch } from "./search.ts";
 
 /**
  * Read fresh rows for each account, including on cold start.
  */
 export const feedReaders = {
+  site_notice: feed({ keyed: true, shape: "value" }),
+  library_source: feed({ keyed: true, load: loadLibrary }),
+  person_source: feed({ keyed: true, load: loadPerson }),
   [FEEDS.front]: feed({ keyed: true }),
   [FEEDS.stories]: feed({ keyed: true }),
   [FEEDS.comments]: feed({ keyed: true }),
@@ -17,7 +24,7 @@ export const feedReaders = {
   [FEEDS.profile]: feed({ shape: "value", keyed: true }),
   [FEEDS.info]: feed({ shape: "value", keyed: true }),
   [FEEDS.form]: feed({ shape: "value", keyed: true }),
-  [FEEDS.hits]: feed({ keyed: true }),
+  [FEEDS.hits]: feed({ keyed: true, load: loadArchive }),
   [FEEDS.results]: feed({ shape: "value", keyed: true }),
   [FEEDS.session]: feed({ shape: "value" }),
 };
@@ -52,10 +59,11 @@ export function start(page: PageRuntime) {
   };
 
   page.onDocument(doc => {
+    fitScreen(doc);
     read(doc);
     if (observer) return;
     const batch = readBatch(() => read(doc));
-    if (doc.location.pathname === "/submit") {
+    if (["/submit", "/submitlink", "/r"].includes(doc.location.pathname)) {
       const onInput = () => batch.schedule();
       doc.addEventListener("input", onInput, true);
       doc.defaultView?.addEventListener("pagehide", () => doc.removeEventListener("input", onInput, true), { once: true });

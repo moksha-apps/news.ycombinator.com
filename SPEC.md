@@ -1,81 +1,111 @@
-# Hacker News product specification
+# Hacker News for Android
 
-Readers can scan stories, follow discussions, search the archive and keep a private reading list. Stories, Search, Saved and You are the main destinations. Stories also opens submission and a directory of additional lists.
+Read a discussion, search the archive or save a story without signing in. A bookmark belongs to this installation. A favourite belongs to a Hacker News profile and is public. The applet can prepare a reply, but the reader sends it on Hacker News. The [delivery checklist](TODO.md) maps each screen and journey to these boundaries.
 
-These are target behaviors. Verify site permissions, account eligibility and device support before offering an action. The [task list](TODO.md) tracks delivery and open decisions.
+## Getting around
 
-## 1. Identity and guest access
+Stories, Search, Saved and You sit along the bottom. Switching destinations clears the current page stack. Tapping the selected destination again scrolls to the top. In Search it can also focus the field or return from the top of results to the starting search. More lists and Submit open from Stories. Settings opens from You and the page options menu. That menu also offers Refresh and the original website.
 
-Allow reading, searching and local saves before sign-in. Use a single Hacker News account at a time. Keep registration, password recovery, credentials and security checks on the site. Prompt for identity when a site action needs it. Return to the intended item after reconnecting without repeating a write. Keep local and public effects distinct on sign-out.
+New pages slide in. Back reveals the previous page and restores its position where available. A cancelled Back gesture brings the current page back. Switching destinations replaces the page. With Android animations disabled, page changes and jumps can happen immediately. Tabs underline the selection and scroll it into view when space runs out.
 
-## 2. Story lists and reading
+Menus and questions open over the page. Use Back, Escape or a tap outside to close a sheet, even as it opens. Drag down to dismiss it or release a short drag to let it settle back. A second tap at the opener should not choose a newly exposed action. Moving pages and sheets suppress stray presses. A long press consumes the gesture so lifting the finger does not also press a button. Short notices offer actions such as View, Copy, Retry or Undo when available. Leaving an editor or a site form with unfinished work can require a separate choice.
 
-Swipe across Top, New, Best, Ask, Show and Jobs. Page New chronologically in groups of 30. Include Show guidelines and the monthly hiring thread. Fit title, source, age, points and discussion count into compact rows with read and new-reply marks. Separate the thread target from the external link. Jobs omit unavailable actions.
+## 1. Start and account
 
-Hold a row or open its menu to vote, undo where permitted, save privately, favorite publicly, hide, flag, share the story or discussion, or find more from that domain. Keep the source available over linked pages, tuck it on scroll and expand for comments. Offer reader text sizing, browser handoff, archived copies, copy and share. PDFs need file and page context.
+A fresh launcher start offers sign-in or reading without an account. Updates and incoming links go straight to the destination. Supported public links can open a discussion or profile. A shared link offers a draft and waits for a choice.
 
-## 3. Special lists and hiring
+Hacker News handles sign-in, registration, rejected names or passwords, password reset and any checks in its own visible page. The applet uses one verified account at a time. A guest can browse, search, save and open settings. A protected task explains why sign-in is needed. After returning, choose the action again. Signing in never casts a pending vote.
 
-Offer past front pages by date, active stories, second chances, unfiltered Ask and Show, new contributors, Classic, launches, new and best comments, highlights, leaders and top colors. Open comments within their original thread. Extract top-level monthly hiring entries once and filter locally by text, location, remote, on-site or contract. Show employer, role and summary with the original comment and other months accessible.
+A page that cannot identify the reader leaves the account unknown. Private content disappears immediately while the applet checks again. A failed check offers retry or the website. A signed-out result can show a session-ended notice. Signing out opens the site profile for logout. Local drafts stay under their owner. Everyone using this installation can still open Saved, including notes.
 
-## 4. Discussion and writing
+## 2. Stories and outside pages
 
-Start with story context, text, poll choices or job details as appropriate. Show new replies since the last visit. Fold branches by name, jump to the next root, search, reorder and open deep replies separately after five levels. Allow navigating to parents, authors and past discussions.
+Tap a tab or swipe sideways across Top, New, Best, Ask, Show and Jobs. A short swipe can settle back. Pull down at the top or use Refresh. Scrolling near the end can fetch another page. Short lists offer a button. The site supplies the next page. A repeated page stops automatic loading and offers manual recovery. The end of a list differs from an empty list or one where mutes hide everything.
 
-Offer poll voting and permitted votes, copy, share, local save, public favorite, flag and vouch. Reply to a story or comment with italic, code, links and preview. Preserve drafts on interruption, check for a matching reply after uncertain submission and respect the site's edit and deletion windows.
+Rows show the title and available source, age, points and discussion count. Read rows can dim. The phone remembers up to 500 story counts. A positive change since the last visit appears beside the count. Tap the row or comments to read the discussion. Use the link button for the article. Jobs can open a job page and omit voting and comments. Show opens Show HN rules. Jobs also leads to monthly hiring.
 
-## 5. Submission
+Hold a story or tap More for the available actions. Open the author, browse the domain, find earlier discussions, mute the author or site, or save locally. Share offers separate copy and Android sharing choices for the article and discussion when both exist. Points and the vote arrow can open the item for voting. Public favourites, Hide, Show, Flag and reversals also open Hacker News. Read the resulting state there. The applet does not add a point or promise Undo on a tap.
 
-Accept an incoming shared URL or manual link. Suggest a title, count against the proposed 80-character limit, allow optional text and omit the link for a question. Surface guidelines, check for previous submissions and require a valid form. Preserve unfinished work. Offer owner title edits and confirmed removal only when available.
+Outside links use the platform link panel or the chosen browser. The panel can keep the source name above the page. It handles loading, failed opens, page options, reader view and text sizing where available. PDF handling depends on the platform and available viewer. Eligible public links offer an archived copy from the story menu. Back leaves the panel for the originating page. There is no draggable story with live actions above the article. Reader-first applies to text posts such as Ask HN.
 
-## 6. Archive search
+### Waiting and recovery
 
-Query Algolia separately from the main site. Offer recent and saved searches, historical top lists and search syntax help. Search stories, comments, Ask, Show, Launch, jobs and polls. Combine popularity or date order with date ranges, minimum points or comments, author, domain and thread. Allow clearing filters, sharing results, editing saved searches and opening the search site. Show new matches through optional on-device checks.
+Lists show placeholders while loading. A previous copy can appear with its age while the applet refreshes. A failed refresh can leave that copy readable. A connection problem and an unavailable site can produce the same message. Retry, switch lists or open the original page. A stopped page can be reopened. If the page format changes, the applet offers the original page and an update check.
 
-## 7. Private library
+A request limit shows a wait and retry. A site time limit shows the remaining break when known and offers the site setting. These notices interrupt ordinary reading and suspend dependent activity. A missing item offers a way back to stories. A closed discussion, a flagged story and a deleted comment each keep the available context.
 
-Store a story or comment locally in one tap. Hold Save to assign several categories and an optional note. Never turn that into a site vote or favorite. Support uncategorized items, full library and category views, search and ordering by save date, story date, points or author. Allow note edits, bulk filing and removal, category creation, rename, recoloring, drag ordering, content moves and category deletion.
+## 3. More lists and hiring
 
-Import public favorites and private upvotes by choice. Distinguish importing site items from exporting and restoring a backup file. Show progress and storage cost. Explain uninstall loss and confirm destructive clearing.
+The directory offers Front page by day, Active, Highlights, Second chance pool, newest Show and Ask, New comments, Best comments, stories and comments from new accounts, Classic, Who is hiring?, Launches, Leaders and Top colours. Comment entries lead to the comment and its discussion. The calendar supports adjacent days, browsing months and years and choosing a date. Browsing the calendar keeps the picked day separate until selection.
 
-## 8. People and replies
+Leaders supplements the first ten names with public profile points. A failed read stops the sequence, counts missing scores and pauses retries in memory for ten minutes. Top colours shows the colours without account counts.
 
-Show karma, membership age, biography, submissions, comments, public favorites and latest activity. Reserve upvotes, hidden stories, drafts and account editing for their owner. Restore hidden items and finish or discard drafts. Group the user's comments with replies and story context. Filter new responses and check for replies locally. Support private muting and site password changes.
+Choose a hiring month, search top-level posts and narrow by location and work preferences. Filters recognise remote, on-site and mixed work, contract, full-time, internship and visa terms in the supplied text. These are text matches. Read the heading and excerpt, open the full post, follow its link or jump to the original thread. The jump waits for the matching post. Clear filters after an empty result or choose another month.
 
-## 9. Site and phone preferences
+## 4. Threads, comments and writing
 
-Respect Hacker News time limits and delayed comment visibility. Show when a timed break ends. Keep reading preferences, mute lists, search defaults, local saves and alert checks on the phone. Provide storage cleanup, version checks, site contact, help and original-page access.
+The discussion starts with the story, question text, job details or poll. Read a text post in reader view and return to comments. A poll shows available choices and points. Choosing an answer opens the poll on Hacker News. Select the answer there. An empty open discussion invites the first comment. Closed discussions and job posts explain why writing is unavailable.
 
-## Interaction and library details
+Indented rows show authors, age, links and formatted text. Labels distinguish the submitter, the current reader and new accounts. A folded row shows how much it hides. Tap the name row to fold or unfold outside Find. Fold all, reopen a branch, jump to the next top comment or open a deep conversation separately. The phone remembers up to 400 folds per thread across 100 threads. Use the comment menu for the author, parent or thread. Oversized comments link to the full text. Muted, faded, dead and flagged comments can carry different treatments. The applet explains a hidden post when the account setting is known.
 
-Check account creation constraints on the site. Explain the proposed two-hour comment edit limit and deletion cutoff after a reply. Disable actions the current account cannot perform.
+Choose site order, Newest first or New since my last visit. New activity moves whole branches forward. Older branches remain accessible. Find searches words and authors, highlights matches and moves between them. It can load further parts automatically. Counts cover what has been read so far unless the total is reliable. Close Find to resume folding. An empty search can lead to archive search. Earlier discussions checks up to 50 archive results each for the same link and title. An empty result can miss older matches.
 
-Offer date presets for the last day, week, month and year alongside all time and custom dates. Allow author, site and story qualifiers. Show the original context of each comment result.
+Copy text or a link, share a comment or save it locally. Available votes, downvotes, favourites, flags, vouches and their reversals open the item on the site. Owner edit and delete options also go there. The site decides eligibility and expiry. The applet cannot extend an edit window.
 
-Keep private local saves available to guests and distinct from public favorites. Use the story subject for PDF and reader actions even after navigation.
+### Write, leave and return
 
-Allow one searchable private note of up to 1,000 characters per item. Offer six category colors and reject duplicate names regardless of case.
+Start a comment on the story or reply under a comment. Expand the parent for context. The writing area grows with the text and scrolls. A hint explains where the words go. A swipe on a fixed hint scrolls the editor. Space can run out with a keyboard and large text. Insert italics, indented code, links or paragraphs, preview the result and open formatting help.
 
-Let people choose uncategorized or a dedicated category for imports and opt into checks at launch. Count new and duplicate items, keep partial results and offer stop and resume without changing the site's list.
+Edits save locally as work proceeds. Back offers to keep, discard or continue editing. Keep waits for storage confirmation. View on a normal keep notice opens Drafts. A failed save or conflicting copy requires attention before leaving. Deleting a draft can offer Undo. Restoring words to the screen can precede confirmation that the phone saved them.
 
-Export a readable web page, a CSV table or a restorable backup through the system file picker. Let the owner omit notes. Keep notes off the website.
+A saved record, its entry in Drafts and a reachable parent are separate. A damaged list can omit saved replies. Repair sets damaged copies aside first. If there is no room to preserve them, repair stops. When the list cannot name a kept reply, the editor offers Copy, Repair or Leave anyway. Copy is temporary. Leaving can make the reply hard to find again. Open Reply on the same parent under the same account to recover it. Submit can always look up its own record. An older reply without a saved author can say Comment in the list and editor until the parent loads.
 
-Distinguish removing category membership from removing a saved item. Confirm the scope and irreversible loss before clearing the library.
+Copy and open copies the words and opens the matching form. Paste, review and send there. A refusal or posting limit appears on the site. If the form cannot open, return to the draft. On return the applet can check recent comments for a matching direct reply. A match can lead to the published comment. Code formatting cannot establish a match because indentation matters. An uncertain result offers another check, the reader's comments and a choice about whether it posted. Never infer success from opening a form.
 
-## Preferences
+## 5. Submit
 
-Configure the opening list, text size, link destination, reader-first mode, source panel, read dimming and new-comment counts.
+Enter a title, optional web link and optional text. Leave the link empty for a question. A URL can suggest a title. An incoming share can supply one. Accept, decline or resolve a replacement prompt if there is already a draft. The counter uses the trimmed title in UTF-16 units. An overlong title stays editable and shows how much to cut. A blank title, more than 80 units or an invalid link prevents proceeding.
 
-Manage muted people, domains and title words. Choose reply, submitted-story and saved-search alerts with a check frequency.
+Read Guidelines without abandoning the draft. A known earlier submission offers the thread, a local save or a choice to continue anyway. Check the account before proceeding. Hacker News receives the title and link in its form. Paste any copied body and submit there. On return the applet checks submissions. A match can lead to the story and a prompt about replies. If the result is unclear, check again or review submissions. Edit title and Delete open the website.
 
-Set search type, order, dates, page size, body and username matching, typo tolerance and recent search retention. Set a default save category and whether to ask every time.
+For posts and replies, a match cannot distinguish identical publications. A confirmed attempt can clear only unchanged words with an explicit record that they were untouched. Later edits and older attempts without that evidence keep their words. The applet never resends an uncertain attempt.
 
-## Recovery and decisions
+## 6. Search
 
-Keep local saves available when offline. Separate list, linked-page and search delays from rate limits, site changes, missing items, flagged stories and closed discussions.
+Start with the exact typed words, a recent or saved search, syntax help or historical top stories. Partial queries can reach Algolia while typing. Choose all results, stories, comments, Ask, Show, Launch, jobs or polls. Launch uses words and can match other titles. Order by popularity or date. Choose all time, day, week, month, year or a custom range. Pick the first and last day and apply the inclusive range.
 
-Verify signed-in interactions, edit and deletion windows, the proposed 30-point flag and 500-point downvote thresholds and the availability of Undo.
+Combine minimum points and comments with a person, domain or story. For example, `maps points>99` asks for more than 99 points. Other forms include `comments>`, `author:`, `by:`, `site:` and `story:` followed by a value. A person search can include both stories and comments. Domain checks filter each returned page. Clear filters to widen the search.
 
-Resolve title overrun arithmetic, backup restore, note-loss confirmation, domain muting entry, signed-out You and inactive voting on dead stories.
+Results highlight matches and link comments to their context. Load further pages, copy a results link, share or open the original search page. Empty results suggest changes. A delayed or failed search can offer retry, earlier results or local Saved matches. Archive search is independent of the Hacker News session.
 
-Decide category picker order, substring matches and import counts. Check FAQ and Comments destinations, PDF vote identity, refresh entry and an inconclusive reply lookup.
+Name a saved search, reopen it, change its query or name, manage checks, delete it or undo removal. Recent history is optional. Forget an entry or confirm clearing the list. Guest and account histories are separate. Settings cover type, order, period, 10, 20, 30 or 50 results per page, matching body text and usernames, typo tolerance and retention.
+
+## 7. Saved and categories
+
+Tap Save to keep a story or comment on this installation. A usual category or a prompt can replace the default one-tap behaviour. Hold the story bookmark to open categories. Find or create a category while choosing several. Add one searchable note of up to 1,000 code points. Editing or clearing the note leaves the site untouched.
+
+Browse All, No category or a category. The empty library offers import. An empty category and an empty search have separate messages. Search looks for literal substrings in stored text, notes and category names. Filter by links, Ask, Show or comments. Sort by newest or oldest save, newest story, points or author. A saved copy can remain readable when the original disappears. It does not contain the entire linked article.
+
+Hold a category for options. Rename it, choose one of six colours or drag the handle to reorder. Use a nonblank name of up to 80 code points. Names must differ even ignoring case. Pickers follow that order. Move everything when another category exists and there is something to move. A nonempty category can be exported. Deleting a category leaves its items and offers Undo. Concurrent changes can prompt a choice of which value to keep.
+
+Hold a saved row to select several. File the selection, create a category or confirm bulk removal. Taking an item out of one category preserves other memberships and the note. Removing it from Saved removes the note too. A note prompts confirmation. Single removals can offer Undo. Clearing the library requires confirmation and has no Undo. If the counts change, review the updated scope again.
+
+Bring over favourites or upvoted stories into a chosen category or no category. Copying skips existing IDs and preserves notes. Progress counts additions, duplicates and failures. Stop keeps completed work. Continue resumes at the interrupted page. A missing destination requires another choice. Optional launch checks look for new entries on the first page.
+
+Export HTML, CSV or a full backup through the system file picker. Notes start excluded. Files are readable outside the applet. Only a full backup can be restored. Restore reuses category names and skips existing items. Reopening the file after interruption skips completed rows. Clearing app data or uninstalling loses local data.
+
+## 8. You and other people
+
+Signed-out You offers sign-in and settings. With current proof, open the profile, replies, submissions, comments, upvotes, favourites, hidden stories or drafts. Public profiles show available age, karma, biography and Latest activity. Browse submissions, comments and favourite stories or comments. Open the original profile or mute the person locally. Missing profiles and failed reads offer different ways back. The site does not supply reliable lifetime totals.
+
+Replies groups direct responses with the reader's own comment and available story context. Choose All or New. Opening the list advances the local seen time. New rows keep their marks for that visit. No replies and no new replies are distinct. The You badge shows new replies. Removing a public favourite or showing a hidden story requires the site. Drafts offers reopening, deletion and review of possible sends. After repair an empty list can warn that replies are missing.
+
+## 9. Settings
+
+Account settings display available time limits, comment delay and hidden-post preferences. Change these and the profile on Hacker News. Password changes stay on its own page. Retry a failed settings read.
+
+Start on Top, New, Best, Ask, Show or Saved. A previously selected list can remain available. Choose small, medium or large text and the Moksha, Classic Light or Classic Dark theme. Set the link destination, source name and text-post reader preference. Toggle read dimming and new counts. Add or remove muted people, domains and title words. Muted comments fold. Matching stories disappear. Clearing reading history resets visits and folds.
+
+Choose checks for replies, comments on submissions and saved searches. Set opening only, hourly or every four hours. An older interval can remain selected. Checks use a baseline and recent results while the applet is open. They do not provide system notifications or continuous background coverage.
+
+Open Search or Saved settings, inspect estimated Saved space and counts of in-memory pages, or clear threads and lists without erasing Saved or drafts. Reader pages have no local file cache here. Browser and Moksha settings cover browser availability and diagnostics. About shows the installed version and links to updates, Guidelines, FAQ and contact. Show rules, About and Submit use titled website pages. Discussion links can show guidance in the applet's own layout.

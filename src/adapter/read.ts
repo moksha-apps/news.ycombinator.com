@@ -1,3 +1,4 @@
+import { itemControls } from "./itemActions.ts";
 import { moderationControls } from "./moderation.ts";
 import { FEED_RECORD_BYTES_MAX, type CommandSteps } from "@nirvanacp/moksha/page";
 import { hostOf, itemIdOf, ORIGIN, safeUrl, validItemId, type CommentEntry, type MoreLink, type Story, type TextPart } from "../model.ts";
@@ -14,6 +15,15 @@ const ELEMENT_NODE = 1;
 /** Collapses whitespace and bounds the length of website text. */
 export function clean(value: string | null | undefined, limit = 300): string {
   return (value ?? "").replace(/\s+/g, " ").trim().slice(0, limit);
+}
+
+export function publishedAt(scope: Element | null): number | undefined {
+  const value = scope?.querySelector(".age[title]")?.getAttribute("title")?.trim();
+  const match = value?.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})Z?(?: \d{10})?$/);
+  if (!match) return undefined;
+  const millis = Date.parse(match[1] + "Z");
+  if (!Number.isFinite(millis) || new Date(millis).toISOString().slice(0, 19) !== match[1]) return undefined;
+  return millis / 1000;
 }
 
 /** An item's age as HN writes it, with "0 minutes ago" (and seconds) said as "just now". */
@@ -60,8 +70,15 @@ export const entityPage = (doc: Document) => hnPage(doc) || missingPage(doc);
 export const loginForm = (doc: Document) =>
   [...doc.querySelectorAll("form[method='post'] input[name='pw']")].some(pw => pw.closest("form")?.querySelector("input[name='acct']") != null);
 
-/** The signed-in account: HN's `#me` link in the top bar, or null when signed out. */
-export const account = (doc: Document) => clean(doc.querySelector("#me")?.textContent, 64) || null;
+/** The signed-in account: HN's `#me` link in the top bar. Null without one, and when more than one claims to be it. */
+export function account(within: ParentNode) {
+  const names = within.querySelectorAll("#me");
+  return names.length === 1 ? clean(names[0].textContent, 64) || null : null;
+}
+
+/** HN's top bar offers to sign in and names nobody. A bar that is missing or half there does not prove a sign-out. */
+export const offersLogin = (within: ParentNode) => !within.querySelector("#me") &&
+  within.querySelector(".pagetop a[href^='login'], .pagetop a[href^='/login']") !== null;
 
 /** HN's allowed formatting as text runs. Scripts, styles and form fields are skipped. */
 export function richText(node: Node | null, limit = 12_000): TextPart[] {
@@ -133,8 +150,18 @@ function voteState(id: string, ...holders: (Element | null | undefined)[]) {
   };
   const up = find("up");
   const undo = find("un");
-  const voted = up?.classList.contains("nosee") === true || (!!undo && !undo.closest(".nosee,[hidden]"));
-  return { canVote: up !== null && !voted, voted };
+  // A downvote hides the arrows too, and its link says `undown` instead.
+  const down = undo?.textContent?.trim() === "undown";
+  const voted = !down && (up?.classList.contains("nosee") === true || (!!undo && !undo.closest(".nosee,[hidden]")));
+  return { canVote: up !== null && !voted && !down, voted };
+}
+
+/** Why HN put an item away: its readers flagged it, or it is dead. The mark sits before the title or in the comment's head. */
+function killedAs(holder: Element | null): { killed?: "flagged" | "dead" } {
+  const text = [...(holder?.childNodes ?? [])].filter(node => node.nodeType === 3 || (node as Element).matches?.("span:not([class])"))
+    .map(node => node.textContent ?? "").join(" ");
+  const mark = /\[(flagged|dead)\]/.exec(text)?.[1];
+  return mark ? { killed: mark as "flagged" | "dead" } : {};
 }
 
 /** A story row (`tr.athing.submission`) and the subtext row after it, which is its extent. */
@@ -156,11 +183,14 @@ export function story(row: Element): Story | null {
     domain: clean(row.querySelector(".sitestr")?.textContent, 120) || hostOf(articleUrl),
     submitter: userOf(sub),
     score: clean(sub?.querySelector(".score")?.textContent, 40) || null,
+    publishedAt: publishedAt(sub),
     age: ageText(sub?.querySelector(".age")?.textContent),
     comments: commentsLink ? clean(commentsLink.textContent, 40) : null,
     rank: clean(row.querySelector(".rank")?.textContent, 8).replace(/\.$/, "") || null,
+    ...killedAs(row.querySelector(".titleline")),
     ...voteState(row.id, row, sub),
     ...moderationControls(row),
+    ...itemControls(row),
   };
 }
 
@@ -248,9 +278,16 @@ export function comment(row: Element, { links = false } = {}): CommentEntry | nu
   // One character past the limit tells a text the limit cut from one that just fits.
   const read = text ? richText(text, COMMENT_TEXT_MAX + 1) : [{ text: clean(body.textContent, 100) || "[no text]" }];
   const cut = read.reduce((length, part) => length + part.text.length, 0) > COMMENT_TEXT_MAX;
+  // HN writes the names of new accounts in green, and fades a text that lost votes in steps from c00.
+  const comhead = row.querySelector(".comhead");
+  const fade = text?.className.match(/\bc[0-9a-f]{2}\b/i)?.[0] ?? "c00";
   return fitComment({
     id: row.id,
-    author: userOf(row.querySelector(".comhead")),
+    author: userOf(comhead),
+    ...(comhead?.querySelector('.hnuser font[color="#3c963c" i]') && { newcomer: true }),
+    ...(fade !== "c00" && { faded: true }),
+    ...killedAs(comhead),
+    publishedAt: publishedAt(row),
     age: ageText(row.querySelector(".age")?.textContent),
     depth: Math.min(20, Math.max(0, Number(row.querySelector(".ind")?.getAttribute("indent") ?? 0) || 0)),
     parent: parentOf(row),
@@ -264,6 +301,7 @@ export function comment(row: Element, { links = false } = {}): CommentEntry | nu
     }).slice(0, 6) : [],
     canReply: body.querySelector(".reply a[href^='reply?id=']") !== null,
     ...voteState(row.id, row),
+    ...itemControls(row),
   });
 }
 

@@ -22,8 +22,13 @@ export interface Story {
   articleUrl: string | null;
   domain: string | null;
   submitter: string | null;
+  /** The search service says it is a job, which takes no votes. HN's own rows show it by what they leave out. */
+  job?: true;
+  /** HN put the story away: readers flagged it, or it is dead. */
+  killed?: "flagged" | "dead";
   score: string | null;
   age: string | null;
+  publishedAt?: number;
   /** "123 comments", "discuss", or null for job posts. */
   comments: string | null;
   rank: string | null;
@@ -35,7 +40,13 @@ export interface Story {
 export interface CommentEntry {
   id: string;
   author: string | null;
+  /** The author's account is new. HN writes the name in green. */
+  newcomer?: boolean;
+  /** HN shows the text in grey, because it lost votes. */
+  faded?: boolean;
+  killed?: "flagged" | "dead";
   age: string | null;
+  publishedAt?: number;
   /** Nesting level from HN's indent, 0 for a top-level comment. */
   depth: number;
   /** The id of the comment it answers, from HN's "parent" link, or null at the top level. */
@@ -63,6 +74,7 @@ export interface ItemHead {
   text: TextPart[];
   /** HN shows its add-comment form on the page. */
   canComment: boolean;
+  poll?: { id: string; text: string; score: string; canVote: boolean; voted: boolean }[];
 }
 
 /** HN's "More" link of a paged list or thread. */
@@ -81,11 +93,20 @@ export interface UserData {
   created: string | null;
   karma: string | null;
   about: TextPart[];
+  /** The fields only the account itself sees, on its own profile. */
+  own?: OwnSettings;
 }
+
+/** The account's own profile fields as HN stores them. A field HN does not show is left out. */
+export type OwnSettings = Partial<Record<"about" | "email" | "showdead" | "noprocrast" | "maxvisit" | "minaway" | "delay", string>>;
 
 export interface InfoData {
   title: string;
   parts: TextPart[];
+  /** The leaders in order. HN shows no karma for the first ten. */
+  leaders?: { name: string; karma: string | null }[];
+  /** The top bar colours people chose, as #rrggbb, in the order the site lists them. */
+  colors?: string[];
 }
 
 export interface AccountData {

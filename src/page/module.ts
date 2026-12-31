@@ -1,6 +1,7 @@
-import { toggleEvidence } from "./evidence.ts";
-import { preparePost, formEvidence } from "./forms.ts";
-import { moderate } from "../adapter/moderation.ts";
+import { mark } from "../adapter/itemActions.ts";
+import { shownEvidence, takesBackUpvote, voteControl } from "./evidence.ts";
+import { preparePost, formEvidence, sendsOnly } from "./forms.ts";
+import { hideInPlace, hideOnce, moderate } from "../adapter/moderation.ts";
 import { definePageModule, value } from "@nirvanacp/moksha/page";
 import { ORIGIN } from "../model.ts";
 import { signOut } from "../adapter/account.ts";
@@ -12,6 +13,7 @@ import { searchReady } from "../adapter/search.ts";
 import { setField, submit, submitAccount, submitReady } from "../adapter/submit.ts";
 import { feedReaders, start } from "./start.ts";
 import { prepareReply } from "./reply.ts";
+import { documentId } from "./hn.ts";
 
 /**
  * What the page shows about the account: the name while signed in, `false` while signed out and
@@ -45,17 +47,29 @@ export default definePageModule({
     "ready.submit": value(submitReady),
     "ready.search": value(searchReady),
     account: value(accountEvidence),
-    toggleEvidence: value(toggleEvidence),
+    toggleEvidence: value(shownEvidence),
     formEvidence: value(formEvidence),
     signedOut: value(doc => accountEvidence(doc) === false),
   },
   allowCommand(doc, name, args) {
-    if (!["setHidden", "setFlagged", "prepareReply", "preparePost", "setField", "setVoted", "submit", "signOut"].includes(name)) return true;
+    if (!["setFavorite", "setDownvoted", "setCommentFlagged", "setVouched", "setHidden", "setFlagged", "prepareReply", "preparePost", "setField", "setVoted", "submit", "signOut"].includes(name)) return true;
     const owner = (args as { account?: unknown } | null)?.account;
+    // Only the front page has a Hide link that the site handles in place. It has to be the document the person saw it in.
+    // Nothing takes a Hide back from here.
+    if (name === "setHidden") {
+      const { id, undo, page } = args as { id?: unknown; undo?: unknown; page?: unknown };
+      if (undo !== false || page !== documentId(doc) || !hideInPlace(doc, id)) return false;
+    }
     return typeof owner === "string" && owner.length > 0 && accountEvidence(doc) === owner;
   },
   commands: {
-    setHidden: ({ document }, args) => moderate(document, args, "hide"),
+    setFavorite: ({ document }, args) => mark(document, args, "favorite"),
+    setDownvoted: ({ document }, args) => mark(document, args, "downvote"),
+    setCommentFlagged: ({ document }, args) => mark(document, args, "flagComment"),
+    setVouched: ({ document }, args) => mark(document, args, "vouch"),
+    // Without the name of a document this only looks, or it is refused above.
+    setHidden: ({ document }, args) => typeof args?.page !== "string" ? moderate(document, args, "hide")
+      : hideOnce(document, args, () => args.page === documentId(document) && accountEvidence(document) === args.account),
     setFlagged: ({ document }, args) => moderate(document, args, "flag"),
     preparePost: ({ document }, args) => preparePost(document, args),
     prepareReply: ({ document }, args) => prepareReply(document, args),
@@ -64,21 +78,22 @@ export default definePageModule({
       const same = () => typeof account === "string" && accountEvidence(document) === account;
       const result = setVoted(document, args);
       if (!("steps" in result)) return result;
-      const id = (args.voted ? "up_" : "un_") + args.id;
-      const link = document.getElementById(id);
+      const direction = args.voted ? "up" : "un";
+      const link = document.getElementById(direction + "_" + args.id);
+      const href = link?.getAttribute("href");
       return {
         ...result,
-        guard: (target: Element | null) => same() && !!link && target === link &&
-          link.isConnected && document.querySelectorAll('[id="' + id + '"]').length === 1 &&
-          !link.classList.contains("nosee") && (link as HTMLAnchorElement).origin === ORIGIN &&
-          (link as HTMLAnchorElement).pathname === "/vote" &&
-          new URL((link as HTMLAnchorElement).href).searchParams.get("id") === args.id &&
-          new URL((link as HTMLAnchorElement).href).searchParams.get("how") === (args.voted ? "up" : "un"),
+        guard: (target: Element | null) => {
+          if (!same() || !link || target !== link || !link.isConnected || link.getAttribute("href") !== href) return false;
+          const offered = voteControl(document, args.id);
+          if (direction === "un" && !takesBackUpvote(link)) return false;
+          return offered?.link === link && offered.direction === direction;
+        },
       };
     },
     loadMore: () => loadMore(),
     showRest: ({ document }, args) => showRest(document, args),
-    showCommentForm: ({ document }) => showCommentForm(document),
+    showCommentForm: ({ document }, args) => showCommentForm(document, args),
     showComment: ({ document }, args) => showComment(document, args),
     setField: ({ document }, args) => {
       const result = setField(document, args);
@@ -91,9 +106,7 @@ export default definePageModule({
       if (!form || !args?.title) throw new Error("No pending submission");
       const matches = () => typeof args.account === "string" && accountEvidence(document) === args.account && form.isConnected && document.location.origin === ORIGIN &&
         form.method === "post" && form.action === ORIGIN + "/r" && document.location.pathname === "/submit" &&
-        document.querySelectorAll("form[action='/r']").length === 1 &&
-        (["title", "url", "text"] as const).every(name =>
-          (form.elements.namedItem(name) as HTMLInputElement | null)?.value === args[name]);
+        document.querySelectorAll("form[action='/r']").length === 1 && sendsOnly(form, args);
       if (!matches()) throw new Error("The form changed");
       return { ...submit(document), guard: matches };
     },

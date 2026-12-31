@@ -60,6 +60,7 @@ export function hitOf(raw: AlgoliaHit, doc: Document, now = Date.now()): SearchH
   if (!validItemId(id)) return null;
   const author = validUserName(raw.author) ? raw.author : null;
   const age = ageOf(raw.created_at_i, now);
+  const publishedAt = count(raw.created_at_i) ?? undefined;
   if (typeof raw.comment_text === "string") {
     const highlighted = raw._highlightResult?.comment_text?.value;
     const parts = partsOf(typeof highlighted === "string" ? highlighted : raw.comment_text, doc);
@@ -70,7 +71,7 @@ export function hitOf(raw: AlgoliaHit, doc: Document, now = Date.now()): SearchH
     return {
       kind: "comment",
       comment: {
-        id, author, age, depth: 0, parent, parts,
+        id, author, age, publishedAt, depth: 0, parent, parts,
         onStory: storyId !== null && validItemId(String(storyId)) ? { id: String(storyId), title: text(raw.story_title, 400) } : null,
         links: parent ? [{ label: "parent", url: `https://news.ycombinator.com/item?id=${parent}` }] : [],
         canReply: false, canVote: false, voted: false,
@@ -88,7 +89,7 @@ export function hitOf(raw: AlgoliaHit, doc: Document, now = Date.now()): SearchH
       excerpt: typeof raw.story_text === "string"
         ? clean(partsOf(raw.story_text, doc).map(part => part.text).join(" "), 220) : undefined,
       id, title, articleUrl, domain: hostOf(articleUrl), submitter: author,
-      score: points === null ? null : plural(points, "point"), age,
+      score: points === null ? null : plural(points, "point"), age, publishedAt,
       comments: comments === null ? null : plural(comments, "comment"),
       rank: null, canVote: false, voted: false,
     },
