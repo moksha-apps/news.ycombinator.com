@@ -13,6 +13,7 @@ The [product spec](SPEC.md) describes what readers can do. The [interaction prio
 
 ### 2. Finish the editor and check input
 
+- [ ] Open a thread URL with a numeric comment fragment from another app and from a comment. Check a later part, a missing comment, a drag interruption, Back, and a second link to the open thread. Follow an archive link with type, order, page and dates. On controlled pages, return to an unresolved submission after reviewing submissions. Change the owner while a form is open and verify that no review carries over.
 - [ ] Tap Top, Show, Best and Top consecutively. Check that distant taps go directly to the selected list. Swipe one tab and reverse the swipe. Load three pages and return to the same row. Open another list during a page request and check that it cannot append to the new list. Verify that an older discussion and job display an absolute date without a second "ago".
 - [ ] Repeat an archive search after changing its words and filters. Confirm that only the final attempt supplies suggestions, results and errors. Leave during Show more, return within two minutes and verify the same page and position. Try a site filter that excludes every result from one page. Change accounts during a pending search and check that no earlier rows or words reappear.
 
@@ -234,7 +235,7 @@ See [Thread.kt](src/main/java/applet/Thread.kt), [Comment.kt](src/main/java/appl
 | 4.2 | Jump between top comments | ✅ |
 | 4.3 | Change the order of comments | ✅ |
 | 4.4 | Search inside a thread | ✅ |
-| 4.5 | Open one comment in context | ✅ |
+| 4.5 | Open one comment in context | ✅ · Follow a comment link in its thread or open it separately. |
 | 4.6 | See earlier discussions of a story | ✅ |
 | 4.7 | Vote in a poll | Website |
 | 4.8 | Upvote or downvote a comment | Website |
@@ -261,7 +262,7 @@ See [Submit.kt](src/main/java/applet/Submit.kt), [Posting.kt](src/main/java/appl
 | 05/04 | Title too long | ✅ |
 | 05/05 | Already here | Website |
 | 05/06 | Submitted | Website |
-| 05/07 | Couldn’t submit | Website |
+| 05/07 | Couldn’t submit | Website · Review your submissions within the applet. Submit on the site. |
 | 05/08 | Leave the form | ✅ |
 | 05/09 | Shared from another app | ✅ |
 | 05/10 | Your story | Website |
@@ -322,7 +323,7 @@ See [SearchScreen.kt](src/main/java/applet/SearchScreen.kt), [ArchiveFilters.kt]
 
 | Flow | Journey | Delivery |
 | --- | --- | --- |
-| 6.1 | Search Hacker News | ✅ |
+| 6.1 | Search Hacker News | ✅ · Supported archive links open in Search. |
 | 6.2 | Choose what kind of thing to search | ✅ |
 | 6.3 | Change order or dates | ✅ |
 | 6.4 | Add more filters | ✅ |

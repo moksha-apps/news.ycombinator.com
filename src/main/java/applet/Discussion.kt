@@ -74,16 +74,24 @@ internal fun Reader.siteText(path: String): Pair<String, String>? = when (path) 
 
 /** Opens a link from a text. On Hacker News itself only pages known to be for reading open. */
 internal fun Reader.link(value: String, title: String = "", detail: String = "", story: JSONObject? = null) {
-    if (value.length > 2048) return
-    val url = runCatching { java.net.URI(value) }.getOrNull() ?: return
-    if (url.scheme !in listOf("https", "http") || url.host == null || url.rawUserInfo != null) return
-    if (url.rawAuthority == "news.ycombinator.com" && url.scheme == "https") {
+    val address = articleUri(value) ?: return say("This link can’t be opened.")
+    archiveSearch(address)?.let { findStories(it); return }
+    if (address.host.equals("news.ycombinator.com", ignoreCase = true)) {
+        if (address.port != -1 && address.port != (if (address.scheme == "https") 443 else 80))
+            return say("This link isn’t a Hacker News reading page.")
+        // Old comments contain plain HTTP links. Only rebuild approved read routes, always over HTTPS.
+        val url = java.net.URI("https://news.ycombinator.com" + address.rawPath.ifEmpty { "/" } +
+            (address.rawQuery?.let { "?$it" } ?: ""))
         nativeList(url)?.let { open(it); return }
-        val id = Uri.parse(value).getQueryParameter("id").orEmpty()
+        val input = Uri.parse(value)
+        val id = input.getQueryParameters("id").singleOrNull().orEmpty()
+        val isItem = url.rawPath == "/item" && id.matches(Regex("[1-9][0-9]{0,19}"))
+        val comment = address.rawFragment?.takeIf { it != id && it.matches(Regex("[1-9][0-9]{0,19}")) }
+        val page = input.getQueryParameters("p").singleOrNull()?.takeIf { it.matches(Regex("[1-9][0-9]{0,4}")) }
         when {
-            url.rawPath == "/item" && revealComment(url.rawFragment ?: id) -> return
-            url.rawPath == "/item" && id.matches(Regex("[1-9][0-9]{0,19}")) -> item(id)
-            url.rawPath == "/user" && id.matches(Regex("[A-Za-z0-9_-]{1,64}")) -> user(id)
+            isItem && (comment != null || page != null && page != "1") -> wholeThread(id, comment.orEmpty(), page)
+            isItem -> if (!revealComment(id)) item(id)
+            url.rawPath == "/user" && validUser(id) -> user(id)
             url.rawPath in listOf("/lists", "/leaders", "/topcolors") -> open(url.rawPath)
             (url.rawPath in staticPages || url.rawPath in barePages) && url.rawQuery == null -> guide(url.rawPath)
             // Any other address can change something with the person's session, so a tap in a text never opens it.

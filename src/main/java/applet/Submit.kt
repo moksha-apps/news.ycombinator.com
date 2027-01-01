@@ -79,14 +79,14 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
     Notice(posting.stage == Posting.Stage.FAILED, "Hacker News was not opened, and nothing was sent as $owner. Your post is safe here. Try again.", "Warning")
     Notice(posting.stage == Posting.Stage.UNSURE, "It may have been sent as $owner, and we couldn’t tell from your submissions. Look before you send it again.", "Warning") {
         Action("Check again", tone = Tone.PLAIN, small = true) { posting.look() }
-        Action("Your submissions", tone = Tone.PLAIN, small = true) { reader.site("/submitted?id=$owner") }
+        Action("Your submissions", tone = Tone.PLAIN, small = true, enabled = posting.mayFinish) { reader.reviewContributions(owner) }
         Action("It was posted", tone = Tone.PLAIN, small = true) { posting.answer(true) }
         Action("It wasn’t posted", tone = Tone.PLAIN, small = true) { posting.answer(false) }
     }
     Notice(posting.stage == Posting.Stage.UNLISTED,
         "It isn’t among the submissions of $owner. If someone posted the link before you, Hacker News may have counted yours as an upvote.") {
         Action("Check again", tone = Tone.PLAIN, small = true) { posting.look() }
-        Action("Your submissions", tone = Tone.PLAIN, small = true) { reader.site("/submitted?id=$owner") }
+        Action("Your submissions", tone = Tone.PLAIN, small = true, enabled = posting.mayFinish) { reader.reviewContributions(owner) }
         Action("It was posted", tone = Tone.PLAIN, small = true) { posting.answer(true) }
         Action("It wasn’t posted", tone = Tone.PLAIN, small = true) { posting.answer(false) }
     }

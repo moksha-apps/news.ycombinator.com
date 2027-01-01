@@ -12,7 +12,7 @@ Menus and questions open over the page. Use Back, Escape or a tap outside to clo
 
 ## 1. Start and account
 
-A fresh launcher start offers sign-in or reading without an account. Updates and incoming links go straight to the destination. Supported public links can open a discussion or profile. A shared link offers a draft and waits for a choice.
+A fresh launcher start offers sign-in or reading without an account. Updates and incoming links go straight to the destination. Supported public links can open a discussion or profile. A numeric comment fragment directs the discussion to that comment. Dragging stops the jump. If the comment is missing in the loaded thread, open it separately. A shared link offers a draft and waits for a choice.
 
 Hacker News handles sign-in, registration, rejected names or passwords, password reset and any checks in its own visible page. The applet uses one verified account at a time. A guest can browse, search, save and open settings. A protected task explains why sign-in is needed. After returning, choose the action again. Signing in never casts a pending vote.
 
@@ -68,13 +68,13 @@ Copy and open copies the words and opens the matching form. Paste, review and se
 
 Enter a title, optional web link and optional text. Leave the link empty for a question. A URL can suggest a title. An incoming share can supply one. Accept, decline or resolve a replacement prompt if there is already a draft. The counter uses the trimmed title in UTF-16 units. An overlong title stays editable and shows how much to cut. A blank title, more than 80 units or an invalid link prevents proceeding.
 
-Read Guidelines without abandoning the draft. Done and Back return to the unfinished form. A known earlier submission offers the thread, a local save or a choice to continue anyway. Check the account before proceeding. Hacker News receives the title and link in its form. Paste any copied body and submit there. On return the applet checks submissions. A match can lead to the story and a prompt about replies. If the result is unclear, check again or review submissions. Edit title and Delete open the website.
+Read Guidelines without abandoning the draft. Done and Back return to the unfinished form. A known earlier submission offers the thread, a local save or a choice to continue anyway. Check the account before proceeding. Hacker News receives the title and link in its form. Paste any copied body and submit there. On return the applet checks submissions. A match can lead to the story and a prompt about replies. If the result is unclear, check again or review submissions in the applet. Back returns to the draft and its pending review. Edit title and Delete open the website.
 
 For posts and replies, a match cannot distinguish identical publications. A confirmed attempt can clear only unchanged words with an explicit record that they were untouched. Later edits and older attempts without that evidence keep their words. The applet never resends an uncertain attempt.
 
 ## 6. Search
 
-Start with the exact typed words, a recent or saved search, syntax help or historical top stories. Partial queries can reach Algolia while typing. Choose all results, stories, comments, Ask, Show, Launch, jobs or polls. Launch uses words and can match other titles. Order by popularity or date. Choose all time, day, week, month, year or a custom range. Pick the first and last day and apply the inclusive range.
+Start with the exact typed words, a recent or saved search, syntax help or historical top stories. A supported Algolia link in a story or comment opens the search and its filters here. Partial queries can reach Algolia while typing. Choose all results, stories, comments, Ask, Show, Launch, jobs or polls. Launch uses words and can match other titles. Order by popularity or date. Choose all time, day, week, month, year or a custom range. Pick the first and last day and apply the inclusive range.
 
 Combine minimum points and comments with a person, domain or story. For example, `maps points>99` asks for more than 99 points. Other forms include `comments>`, `author:`, `by:`, `site:` and `story:` followed by a value. A person search can include both stories and comments. Domain checks filter each returned page. Clear filters to widen the search.
 

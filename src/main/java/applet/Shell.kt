@@ -48,7 +48,7 @@ fun News(reader: Reader, settings: Appearance) = CompositionLocalProvider(LocalP
     Overlays(reader)
     PageOptions(reader)
     Folds(reader)
-    LaunchedEffect(reader.rows, reader.partsLoaded, reader.path) { reader.land() }
+    LaunchedEffect(reader.landing, reader.rows, reader.partsLoaded, reader.path) { reader.land() }
 }
 
 /**

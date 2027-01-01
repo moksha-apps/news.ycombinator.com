@@ -1440,6 +1440,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (change != null) move(change)
         leaving?.cancel()
         if (next != path) {
+            landing = null
             past = emptyList()
             rememberPublicFeed()
         }
@@ -1971,6 +1972,14 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         if (validUser(name)) open("/user?id=" + name)
     }
 
+    /** A review can pause while the site still has unsaved edits. Recheck the owner after that question. */
+    internal fun reviewContributions(owner: String, comments: Boolean = false) {
+        if (account != owner || !validUser(owner)) return
+        if (formShown) return leaveForm { reviewContributions(owner, comments) }
+        val list = if (comments) "/threads" else "/submitted"
+        open("$list?id=$owner")
+    }
+
     /** The comment a link, a jump or a search points at. It is marked for a moment. */
     var pointed by mutableStateOf("")
     /** How many rows of the list stand above the first comment. */
@@ -2014,14 +2023,26 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         return pointAt(id)
     }
 
-    private var landing: Pair<String, String>? = null
+    internal var landing by mutableStateOf<Pair<String, String>?>(null)
+        private set
     /** The page is about to stop at one comment, which can only be found among all of them. */
     internal val lands get() = landing != null
     /** Opens the thread a comment belongs to and stops at that comment. */
-    fun wholeThread(story: String, comment: String) {
-        if (formShown) return leaveForm { wholeThread(story, comment) }
-        item(story)
-        landing = "/item?id=$story" to comment
+    fun wholeThread(story: String, comment: String, page: String? = null) {
+        if (formShown) return leaveForm { wholeThread(story, comment, page) }
+        if (!story.matches(Regex("[1-9][0-9]{0,19}"))) return
+        val further = page?.takeIf { it != "1" && it.matches(Regex("[1-9][0-9]{0,4}")) }
+        val target = "/item?id=$story" + if (further == null) "" else "&p=$further"
+        if (path != target) {
+            if (further == null) item(story) else open(target)
+        }
+        seekComment(comment)
+    }
+
+    /** Keep the fragment out of the network request and find its comment in the loaded thread. */
+    internal fun seekComment(comment: String) {
+        if (route != "/item" || !comment.matches(Regex("[1-9][0-9]{0,19}")) || path == "/item?id=$comment") return
+        landing = path to comment
         landBy = android.os.SystemClock.elapsedRealtime() + 20_000
     }
     /** After this the person is reading something else, whatever still arrives. */
@@ -2036,6 +2057,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         val left = landBy - android.os.SystemClock.elapsedRealtime()
         val list = scroll
         if (path != page || left <= 0 || list.isScrollInProgress) { landing = null; return }
+        var missing = false
         val over = withTimeoutOrNull(left) {
             coroutineScope {
                 val moved = async(start = CoroutineStart.UNDISPATCHED) { list.interactionSource.interactions.first { it is DragInteraction.Start } }
@@ -2051,7 +2073,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                         return@launch
                     }
                     val all = detail?.optInt("parts")?.coerceIn(1, 12) ?: 1
-                    if (parts < all) loadNextPart() else if (partsLoaded >= minOf(parts, all)) return@launch
+                    if (parts < all) loadNextPart() else if (partsLoaded >= minOf(parts, all)) {
+                        missing = true
+                        return@launch
+                    }
                     awaitCancellation()
                 }
                 select { moved.onAwait { }; search.onJoin { } }
@@ -2059,7 +2084,12 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 search.cancel()
             }
         }
-        if (over == null || landing === target) landing = null
+        if (landing !== target) return
+        landing = null
+        if (path == page && !list.isScrollInProgress && (over == null || missing) &&
+            rows?.none { it.text("id") == comment } == true) {
+            say("Couldn’t find that comment in the loaded thread.", "Open comment") { if (path == page) item(comment) }
+        }
     }
 
     /** Leaves the finished post for the new stories, where it stands first. Words written since are [kept] as a draft. */
@@ -2081,7 +2111,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         val page = "/item?id=$story"
         // The page behind was read before the comment existed.
         if (history.lastOrNull()?.path == page) { history.last().kept = null; back() } else open(page, false)
-        landing = page to id
+        seekComment(id)
         if (kept) say("Posted. What you wrote since is still on this phone.", "View") { open(form) }
         else say("Posted", "Edit") { site("/edit?id=$id") }
         if (activityChecks?.firstReply(account) == true) offerReplies = true

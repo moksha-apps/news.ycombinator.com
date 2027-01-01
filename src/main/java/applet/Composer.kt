@@ -271,7 +271,7 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
             Action("Try again", tone = Tone.PLAIN, small = true) { answers.hand(editor, parent, context::copyPrivately) }
         }
         Notice(unknown, "This $kind was opened on Hacker News earlier. We can’t tell if it was posted as $owner. Look at your comments first.", "Info") {
-            Action("My comments", tone = Tone.PLAIN, small = true) { reader.open("/threads?id=$owner") }
+            Action("My comments", tone = Tone.PLAIN, small = true) { reader.reviewContributions(owner, comments = true) }
             Action("It was posted", tone = Tone.PLAIN, small = true) {
                 if (reader.account == owner) {
                     // Nothing says which words were posted then, so what stands here now is never thrown away.
@@ -288,7 +288,7 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         }, if (answers.sight == Replying.Sight.LOOKING) "Clock" else "Info") {
             if (answers.sight != Replying.Sight.LOOKING) {
                 Action("Check again", tone = Tone.PLAIN, small = true) { answers.look(editor, parent) }
-                Action("My comments", tone = Tone.PLAIN, small = true) { reader.open("/threads?id=$owner") }
+                Action("My comments", tone = Tone.PLAIN, small = true) { reader.reviewContributions(owner, comments = true) }
                 Action("It was posted", tone = Tone.PLAIN, small = true) { answers.posted(editor) }
                 Action("It wasn’t posted", tone = Tone.PLAIN, small = true) { answers.absent(editor) }
             }

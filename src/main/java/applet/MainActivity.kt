@@ -50,8 +50,10 @@ open class MainActivity : ComponentActivity() {
             reader.search = reader.searchDefault
             reader.home = settings.openingList
             reader.sharedPost = sharedPost(intent)
-            val destination = publicDestination(intent) ?: reader.home
-            if (destination != "/") reader.startAt(destination)
+            val destination = publicDestination(intent)
+            val start = destination ?: reader.home
+            if (start != "/") reader.startAt(start)
+            if (destination != null) intent.data?.fragment?.let(reader::seekComment)
         }
         // An update, or a link from another app, goes straight to what the person came for.
         reader.onWelcomed = { settings.welcomed = true }
@@ -229,6 +231,7 @@ open class MainActivity : ComponentActivity() {
             val source = reader.path
             if (reader.canFollowLink() && drafts.flush() && reader.path == source && reader.canFollowLink()) {
                 if (source != destination) reader.followLink(destination)
+                intent.data?.fragment?.let(reader::seekComment)
             } else if (!isFinishing && !isDestroyed) {
                 android.widget.Toast.makeText(this@MainActivity, "Finish the current edit or action before opening this link.",
                     android.widget.Toast.LENGTH_LONG).show()
