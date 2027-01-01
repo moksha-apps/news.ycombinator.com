@@ -384,7 +384,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     /** What just happened, with one step such as Undo. */
     class Said(val text: String, val offer: String, val act: () -> Unit, val savedId: String? = null)
-    var said: Said? by Owned { searcher }
+    private val messages = Owned<Said> { searcher }
+    var said: Said? by messages
     fun say(text: String, offer: String = "", act: () -> Unit = {}) { said = Said(text, offer, act) }
     internal val questions = Owned<Question> { searcher }
     var asking: Question? by questions
@@ -557,6 +558,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private fun meet(next: String) {
         publisher?.identity?.confirm(next)
         if (desk.meet(next)) {
+            publisher?.shortcut?.let(messages::dismiss)
             guides.clear()
             dropSearches()
         }
@@ -1175,8 +1177,15 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     /** Only the page asked for last may open, whichever browser it is in. */
     private var leaving: Job? = null
     /** Outside pages do not send an account website signal. Keep their owning request and layer together. */
-    private class Publisher(val request: Job, val context: String, val identity: ArticleReader)
+    private class Publisher(val request: Job, val context: String, val identity: ArticleReader) {
+        var shortcut: Said? = null
+    }
     private var publisher: Publisher? = null
+        set(value) {
+            field?.shortcut?.let(messages::dismiss)
+            field = value
+        }
+
     private fun endRequest() {
         publisher = null
         leaving?.cancel()
@@ -1552,8 +1561,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         val context = if (searching) "search" else "primary"
         val request = scope.launch(start = CoroutineStart.LAZY) {
             val visit = coroutineContext.job
-            fun current() = leaving === visit && source == path &&
-                (searcher == identity.owner || searcher == null && verified == null && identity.owner == desk.owner)
+            // A public story opened during verification can still lead to its public discussion.
+            // Panel controls always require a non-null, matching proof below.
+            fun canRead() = searcher == identity.owner ||
+                searcher == null && verified == null && identity.owner == desk.owner
+            fun current() = leaving === visit && source == path && canRead()
             fun failed() {
                 if (!current()) return
                 notice = if (story == null) "Couldn’t open this link." else "The page didn’t open. You can still read the discussion."
@@ -1585,9 +1597,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 }
                 if (!opened && current() && sourceStory != null && id.isNotEmpty() && !sourceStory.jobRow &&
                     threadStory?.text("id") != id && said == null) {
-                    say(sourceStory.text("comments").ifBlank { "Hacker News" }, "Read the discussion") {
-                        if (current() && identity.owner == searcher && !inWebsite && !siteBreak) item(id)
-                    }
+                    offerComments(source, id, sourceStory.text("comments").ifBlank { "Hacker News" }, ::canRead)
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
@@ -1603,7 +1613,29 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         request.start()
     }
 
-    /** An Android link or share must wait for the publisher to leave before changing what is underneath. */
+    /** Retry can be opening this page again after openLink returned false. */
+    private fun offerComments(source: String, id: String, label: String, canRead: () -> Boolean) {
+        val page = publisher ?: return
+        fun current() = page === publisher && leaving === page.request && source == path && canRead()
+        fun read() {
+            val foreground = active ?: return
+            foreground.launch {
+                if (active !== foreground || !current() || !canOfferShare) return@launch
+                if (!closePublisher()) {
+                    if (current() && canOfferShare && said == null) say("Close the article and tap the comments again.")
+                    return@launch
+                }
+                if (active !== foreground || source != path || !canOfferShare) return@launch
+                if (!canRead()) explainAccountCheck()
+                else if (threadStory?.text("id") != id) item(id)
+            }
+        }
+        val shortcut = Said(label, "Read the discussion", ::read)
+        page.shortcut = shortcut
+        said = shortcut
+    }
+
+    /** Incoming links, shares and discussion shortcuts wait for any publisher retry to leave. */
     internal suspend fun closePublisher(): Boolean {
         val page = publisher ?: return true
         val source = path
@@ -1621,6 +1653,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         catch (error: Exception) { recordFailure(error); return false }
     }
 
+    private fun explainAccountCheck() {
+        if (said == null) say(if (searcher == null) "Check your account and try again."
+            else "Your account changed. Open the story again.")
+    }
+
     /** Close the same publisher page before navigating the applet. A second tap cannot run another action. */
     private fun returnFromLink(context: String, source: String, owner: String, action: () -> Unit) {
         val scope = active ?: return
@@ -1632,12 +1669,12 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 if (leaving !== coroutineContext.job || path != source || inWebsite) return@launch
                 leaving = null
                 publisher = null
-                if (owner == searcher) action() else say("Your account changed. Open the story again.")
+                if (owner == searcher) action() else explainAccountCheck()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { recordFailure(error) }
             finally {
                 // A failed close leaves the same panel on the screen. Its next tap must still work.
-                if (isActive && leaving === coroutineContext.job && path == source && owner == searcher) leaving = panel
+                if (leaving === coroutineContext.job && path == source && publisher?.request === panel) leaving = panel
             }
         }
         leaving = returning

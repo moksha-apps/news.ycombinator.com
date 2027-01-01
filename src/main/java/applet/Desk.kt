@@ -64,6 +64,8 @@ internal class Owned<T : Any>(private val who: () -> String?) {
     operator fun getValue(at: Any?, property: KProperty<*>) = value?.takeIf { owner == null || owner == who() }
     operator fun setValue(at: Any?, property: KProperty<*>, next: T?) = open(next)
     fun open(next: T?, by: Tap? = pressed()) { opened.open(next, by); owner = who().takeIf { next != null } }
+    /** Retire only this value, even if a temporary loss of proof has hidden it. */
+    fun dismiss(expected: T) { if (value === expected) open(null) }
 }
 
 /** Who is verified. What floats over a page leaves without its closing movement when this changes. */

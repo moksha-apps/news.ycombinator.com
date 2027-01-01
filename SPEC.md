@@ -30,7 +30,9 @@ Outside links use the platform link panel or the chosen browser. With the story 
 
 An article can open from a public story while the first account check is pending. Its controls wait for the first verified reader or a confirmed guest. A later account change leaves those controls hidden until the original reader returns or the new reader reopens the article.
 
-The applet marks a slow open. The browser reports the same result for an unsuccessful load, Stop and Back before a page opens. In a list, a short-lived Read the discussion button can appear after any of those results. The applet never opens that discussion automatically. The browser handles Stop, Retry, page options and reader view where available. Reader view can open first at the applet text size. Changing the size on a page leaves the applet setting alone. PDF handling depends on the browser and available viewer. Eligible public links offer an archived copy from the story menu.
+The applet marks a slow open. The browser reports the same result for an unsuccessful load, Stop and Back before a page opens. In a list, a short-lived Read the discussion button can appear after any of those results. Tapping it closes any retry before opening that story's discussion. Opening another article removes the old shortcut. A public story opened during an account check still leads to its public discussion. Account actions wait for proof.
+
+The browser handles Stop, Retry, page options and reader view where available. Reader view can open first at the applet text size. Changing the size on a page leaves the applet setting alone. PDF handling depends on the browser and available viewer. Eligible public links offer an archived copy from the story menu.
 
 ### Waiting and recovery
 

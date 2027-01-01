@@ -80,8 +80,11 @@ private fun Places(reader: Reader, settings: Appearance, modifier: Modifier, roo
         Box { if (under != null || places) Seen(places) { Navigation(reader, under.takeIf { !root } ?: reader.path) } }
         Box { if (under == null || covered) Column(above.fillMaxSize()) { Screen(reader, settings, end) } }
         Box(above) {
-            Passing(reader.said, reader.said?.text.orEmpty(), { reader.said = null }, reader.said?.offer.orEmpty(),
-                Modifier.align(Alignment.BottomCenter).padding(bottom = end + 14.dp).unpictured()) { reader.said = null; it.act() }
+            val message = reader.said
+            Passing(message, message?.text.orEmpty(), { if (reader.said === message) reader.said = null }, message?.offer.orEmpty(),
+                Modifier.align(Alignment.BottomCenter).padding(bottom = end + 14.dp).unpictured()) {
+                if (reader.said === it) { reader.said = null; it.act() }
+            }
         }
     }, modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) { parts, room ->
         val foot = parts[1].measure(room.copy(minWidth = room.maxWidth, minHeight = 0))
