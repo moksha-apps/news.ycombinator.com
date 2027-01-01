@@ -65,6 +65,8 @@ internal class ArticlePanel(
         if (reader.searcher == owner) mode = ArticleSize.DISCUSSION
     }
 
+    override fun isExpanded() = mode == ArticleSize.DISCUSSION
+
     private fun tapTitle() {
         if (mode == ArticleSize.STORY) expand() else mode = ArticleSize.STORY
     }
@@ -77,7 +79,7 @@ internal class ArticlePanel(
     private fun StoryPanel() {
         val scroll = rememberLazyListState()
         val tucked = mode == ArticleSize.LINE
-        val expanded = mode == ArticleSize.DISCUSSION
+        val expanded = isExpanded()
         Column(Modifier.fillMaxWidth().background(card)) {
             Row(Modifier.fillMaxWidth().pointerInput(Unit) {
                 var dy = 0f
