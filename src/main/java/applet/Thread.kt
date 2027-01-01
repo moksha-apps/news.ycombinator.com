@@ -163,12 +163,6 @@ fun Head(story: JSONObject, head: JSONObject?, reader: Reader) {
     if (story.isJob && head != null) return Job(story, head, reader)
     val killed = story.text("killed").isNotEmpty()
     val closed = head?.opt("canComment") == false
-    if (closed) Note(when {
-        killed -> "Readers flagged this story. New votes and replies are off."
-        System.currentTimeMillis() / 1000 - story.optLong("publishedAt", Long.MAX_VALUE) > TWO_WEEKS ->
-            "This thread is older than two weeks, so replies are closed."
-        else -> "Replies are closed on this thread."
-    }, symbol = if (killed) "Flag" else "Lock")
     Column(Modifier.fillMaxWidth().background(card).padding(top = 4.dp)) {
         Column(Modifier.padding(horizontal = Gutter)) {
             Label(story.text("title"), 21f, Modifier.semantics { heading() }, weight = FontWeight.Bold, height = 1.25f)
@@ -200,6 +194,13 @@ fun Head(story: JSONObject, head: JSONObject?, reader: Reader) {
         }
         Spacer(Modifier.fillMaxWidth().height(1.dp).background(edge))
     }
+    // The reply status arrives after the story. Keep it below the controls a reader can already tap.
+    if (closed) Note(when {
+        killed -> "Readers flagged this story. New votes and replies are off."
+        System.currentTimeMillis() / 1000 - story.optLong("publishedAt", Long.MAX_VALUE) > TWO_WEEKS ->
+            "This thread is older than two weeks, so replies are closed."
+        else -> "Replies are closed on this thread."
+    }, symbol = if (killed) "Flag" else "Lock")
 }
 
 @Composable
