@@ -35,9 +35,10 @@ internal fun ReadingSheet(reader: Reader) {
         var retry by remember(target) { mutableIntStateOf(0) }
         var words by remember(target) { mutableStateOf<JSONArray?>(null) }
         var failed by remember(target) { mutableStateOf(false) }
-        LaunchedEffect(target, reader.document, retry) {
-            fun current() = reader.document === target && reader.foreground() != null
-            if (!current()) return@LaunchedEffect
+        val foreground = reader.foreground()
+        LaunchedEffect(target, reader.document, retry, foreground) {
+            fun current() = reader.document === target && foreground != null && reader.foreground() === foreground
+            if (!current() || words != null) return@LaunchedEffect
             failed = false
             try {
                 val result = reader.sidePages.load(target.kind, target.name, ::current) { rows ->

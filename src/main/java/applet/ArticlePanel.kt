@@ -8,7 +8,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +36,7 @@ internal class ArticlePanel(
 ) : ExpandableLinkPanel {
     private val owner = reader.searcher
     private val id = story.text("id")
+    private val scroll = LazyListState()
     private var mode by mutableStateOf(ArticleSize.STORY)
     private var preview by mutableStateOf<Preview?>(null)
     private class Preview(val rows: List<JSONObject>, val form: Boolean)
@@ -45,8 +46,12 @@ internal class ArticlePanel(
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
         setContent {
             NewsStyle(settings) {
-                if (reader.searcher == owner) CompositionLocalProvider(LocalProof provides owner) { StoryPanel() }
-                else Label("Return to Hacker News to check your account.", Modifier.padding(Gutter))
+                when (reader.searcher) {
+                    null -> Label(if (reader.accountUnavailable) "Return to Hacker News to check your account."
+                        else "Checking your account…", Modifier.padding(Gutter))
+                    owner -> CompositionLocalProvider(LocalProof provides owner) { StoryPanel() }
+                    else -> Label("Your account changed. Return to Hacker News to reopen the story.", Modifier.padding(Gutter))
+                }
             }
         }
     }
@@ -56,16 +61,16 @@ internal class ArticlePanel(
     }
 
     override fun back(): Boolean {
-        if (mode != ArticleSize.DISCUSSION) return false
+        if (!isExpanded()) return false
         mode = ArticleSize.STORY
         return true
     }
 
     override fun expand() {
-        if (reader.searcher == owner) mode = ArticleSize.DISCUSSION
+        if (owner != null && reader.searcher == owner) mode = ArticleSize.DISCUSSION
     }
 
-    override fun isExpanded() = mode == ArticleSize.DISCUSSION
+    override fun isExpanded() = owner != null && reader.searcher == owner && mode == ArticleSize.DISCUSSION
 
     private fun tapTitle() {
         if (mode == ArticleSize.STORY) expand() else mode = ArticleSize.STORY
@@ -77,7 +82,6 @@ internal class ArticlePanel(
 
     @Composable
     private fun StoryPanel() {
-        val scroll = rememberLazyListState()
         val tucked = mode == ArticleSize.LINE
         val expanded = isExpanded()
         Column(Modifier.fillMaxWidth().background(card)) {
@@ -129,10 +133,12 @@ internal class ArticlePanel(
             }
             var failed by remember { mutableStateOf(false) }
             var retry by remember { mutableIntStateOf(0) }
-            LaunchedEffect(retry) {
+            val foreground = reader.foreground()
+            LaunchedEffect(retry, foreground) {
+                if (foreground == null) return@LaunchedEffect
                 if (preview != null) return@LaunchedEffect
                 failed = false
-                fun current() = mode == ArticleSize.DISCUSSION && reader.searcher == owner && reader.foreground() != null
+                fun current() = isExpanded() && reader.foreground() === foreground
                 try {
                     val result = reader.sidePages.load("thread", id, ::current) { rows ->
                         val info = rows.first()

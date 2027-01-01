@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.toArgb
 import computer.nirvana.moksha.runtime.DebugControls
 import computer.nirvana.moksha.sdk.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 open class MainActivity : ComponentActivity() {
     protected open val configurationHash: String get() = Bindings.CONFIG
@@ -49,7 +50,7 @@ open class MainActivity : ComponentActivity() {
         else {
             reader.search = reader.searchDefault
             reader.home = settings.openingList
-            reader.sharedPost = sharedPost(intent)
+            sharedPost(intent)?.let(::offerShare)
             val destination = publicDestination(intent)
             val start = destination ?: reader.home
             if (start != "/") reader.startAt(start)
@@ -222,26 +223,48 @@ open class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        fun limited() = reader.siteBreak || settings.limit.resumesAt > android.os.SystemClock.elapsedRealtime() || settings.limit.editing
+        sharedPost(intent)?.let { offerShare(it); return }
+        val destination = publicDestination(intent) ?: return
+        val fragment = intent.data?.fragment
         if (limited()) {
             android.widget.Toast.makeText(this, "Finish the break or close Time limit before opening a link.",
                 android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        val shared = sharedPost(intent)
-        // A shared link only opens a question. Nothing on the screen changes until it is answered.
-        if (shared != null) { reader.sharedPost = shared; return }
-        val destination = publicDestination(intent) ?: return
         incoming?.cancel()
         incoming = scope.launch {
+            snapshotFlow { reader.foreground() }.first { it != null }
             val source = reader.path
-            if (reader.canFollowLink() && drafts.flush() && reader.path == source && !limited() && reader.canFollowLink()) {
+            val foreground = reader.foreground()
+            fun ready() = foreground === reader.foreground() && reader.path == source && !limited() && reader.canFollowLink()
+            if (ready() && drafts.flush() && ready() && reader.closePublisher() && ready()) {
                 if (source != destination) reader.followLink(destination)
-                intent.data?.fragment?.let(reader::seekComment)
+                fragment?.let(reader::seekComment)
             } else if (!isFinishing && !isDestroyed) {
                 android.widget.Toast.makeText(this@MainActivity, "Finish the current edit or action before opening this link.",
                     android.widget.Toast.LENGTH_LONG).show()
             }
+        }
+    }
+
+    private fun limited() = reader.siteBreak || settings.limit.resumesAt != 0L || settings.limit.editing
+
+    /** Hold only the parsed suggestion in memory. The reader still decides what to do with it. */
+    private fun offerShare(shared: SharedPost) {
+        incoming?.cancel()
+        incoming = scope.launch {
+            fun ready() = reader.canOfferShare && !limited()
+            snapshotFlow { ready() }.first { it }
+            val source = reader.path
+            if (reader.closePublisher() && reader.path == source) {
+                snapshotFlow { ready() }.first { it }
+                if (reader.path == source) {
+                    reader.sharedPost = shared
+                    return@launch
+                }
+            }
+            if (!isFinishing && !isDestroyed) android.widget.Toast.makeText(this@MainActivity,
+                "Close the current page and share the link again.", android.widget.Toast.LENGTH_LONG).show()
         }
     }
 

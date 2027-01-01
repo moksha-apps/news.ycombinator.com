@@ -62,7 +62,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     private lateinit var session: Session
-    private var active: CoroutineScope? = null
+    private var active by mutableStateOf<CoroutineScope?>(null)
     private var watch: Job? = null
     /** Animates the change from the page on screen to the next one. Call it before the state changes. */
     var turn: (PageMove) -> Unit = {}
@@ -1165,6 +1165,14 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private var nameless = false
     /** Only the page asked for last may open, whichever browser it is in. */
     private var leaving: Job? = null
+    /** Outside pages do not send an account website signal. Keep their owning request and layer together. */
+    private class Publisher(val request: Job, val context: String)
+    private var publisher: Publisher? = null
+    private fun endRequest() {
+        publisher = null
+        leaving?.cancel()
+        leaving = null
+    }
     private var asked: String? = null
 
     /** A page still opening in the other browser, or retried there, must not come up over this one. */
@@ -1173,7 +1181,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         asked = context
     }
     /** The context whose website covers the applet's screens. */
-    private var website: String? = null
+    private var website by mutableStateOf<String?>(null)
+    internal val canOfferShare get() = active != null && website == null && !inWebsite && !siteBreak
     /** The site's own page was in front, so a form on it may hold words that the applet does not have. */
     private var formShown by mutableStateOf(false)
     internal val holdsForm get() = formShown
@@ -1439,7 +1448,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private fun go(next: String, push: Boolean, change: PageMove?, prepare: () -> Unit = {}) {
         if (formShown) return leaveForm { go(next, push, change, prepare) }
         if (change != null) move(change)
-        leaving?.cancel()
+        endRequest()
         if (next != path) {
             landing = null
             past = emptyList()
@@ -1511,7 +1520,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             site(fallback, detail)
             return
         }
-        leaving?.cancel()
+        endRequest()
         val request = Job().also { leaving = it }
         actions.scroll(command, args, current = {
             request.isActive && stamp == generation && path == source
@@ -1526,8 +1535,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         val id = story?.text("id").orEmpty()
         val scope = active ?: return
         signingIn = 0
-        leaving?.cancel()
+        endRequest()
         notice = ""
+        val context = if (searching) "search" else "primary"
         val request = scope.launch(start = CoroutineStart.LAZY) {
             val visit = coroutineContext.job
             fun current() = leaving === visit && source == path && searcher == owner
@@ -1543,7 +1553,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             // The browser itself explains a page that cannot be reached.
             try {
                 if (searching) lend(false)
-                val context = if (searching) "search" else "primary"
                 ask(context)
                 ensureActive()
                 if (!current()) return@launch
@@ -1551,13 +1560,13 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 val panel = if (header == null || story == null) null else articlePanel?.invoke(story) { action ->
                     if (leaving === visit && path == source && !inWebsite) returnFromLink(context, source, owner, action)
                 }
-                val opened = when {
+                // False includes Back and Stop. The runtime explains failed loads and owns their Retry.
+                when {
                     story != null && preferences?.articleReader == true && pdfContext(url) == null ->
                         session.openLink(context, url, header, panel, articleTextSize())
                     panel != null -> session.openLink(context, url, header, panel)
                     else -> session.openLink(context, url, header)
                 }
-                if (!opened) failed()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
                 recordFailure(error)
@@ -1568,7 +1577,26 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             }
         }
         leaving = request
+        publisher = Publisher(request, context)
         request.start()
+    }
+
+    /** An Android link or share must wait for the publisher to leave before changing what is underneath. */
+    internal suspend fun closePublisher(): Boolean {
+        val page = publisher ?: return true
+        val source = path
+        fun current() = page === publisher && leaving === page.request && path == source && canOfferShare
+        if (!current()) return false
+        try {
+            page.request.cancelAndJoin()
+            if (!current() || !session.showWebsite(page.context, false)) return false
+            currentCoroutineContext().ensureActive()
+            if (!current()) return false
+            publisher = null
+            leaving = null
+            return true
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) { recordFailure(error); return false }
     }
 
     /** Close the same publisher page before navigating the applet. A second tap cannot run another action. */
@@ -1581,6 +1609,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 ensureActive()
                 if (leaving !== coroutineContext.job || path != source || inWebsite) return@launch
                 leaving = null
+                publisher = null
                 if (owner == searcher) action() else say("Your account changed. Open the story again.")
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { recordFailure(error) }
@@ -1641,7 +1670,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         nameless = false
         signingIn = 0
         signingOut = false
-        leaving?.cancel()
+        endRequest()
         // Started at once, so that even one that is replaced right away says how it ended.
         leaving = active?.launch(start = CoroutineStart.UNDISPATCHED) {
             var loaded = false
