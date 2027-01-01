@@ -1,6 +1,6 @@
 # Hacker News delivery and checks
 
-The [product spec](SPEC.md) describes what readers can do. This list compares the applet at `b88f38d` with the full design. A screen can be built while an older draft takes the wrong label or a gesture still needs a phone check.
+The [product spec](SPEC.md) describes what readers can do. The [interaction priorities](docs/interaction-priorities.md) rank the 93 journeys. This list compares the applet at `b88f38d` with the full design. A screen can be built while an older draft takes the wrong label or a gesture still needs a phone check.
 
 ## Work in priority order
 
