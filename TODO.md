@@ -31,6 +31,7 @@ The [product spec](SPEC.md) describes what readers can do. The [interaction prio
 
 - [ ] Keep every site write on Hacker News until its exact markup and result have been observed and reviewed, one operation and direction at a time. Record only structural evidence. Require a current owner, document, target, visible unique control, attempt and positive result. Exercise duplicates, delayed dispatch, missing rows and account changes on controlled pages. The [site notes](docs/site.md) explain why even Hide stays off.
 - [ ] Reconcile the [Android interaction suite](src/androidTest/java/applet/InteractionTest.kt) with the disabled Hide and vote paths before treating it as acceptance evidence. Decide whether those cases should assert website handoff or run against separately enabled fixtures. Keep account creation, recovery, challenges, submissions, edits and deletions on the visible site. Check real eligibility through supplied controls, never assumed karma or time limits.
+- [ ] For **4.9**, open a comment menu over the article and in the full discussion. Copy text, cancel Android sharing and reopen the same menu. Check that the private category picker leaves the article open. Open the same comment or its parent in the full discussion. Use a controlled page to check the public favourite handoff.
 - [ ] For **02/19 to 02/30 and 09/05**, check [the story panel](src/main/java/applet/ArticlePanel.kt) on a linked page, an archive, a reader page and a PDF offer. Follow a publisher link before opening the comments, then confirm the original story is still the target. Check Fold, expand, Save, Share, the full thread and Back. Repeat the upward grip gesture while expanded and tap the title to collapse. Exercise an interrupted preview and a failed page. Check that the story shows progress on a slow open and still offers the discussion on failure. Try reader view first with and without the story. Check the initial text size and return from an unreadable page. For **09/10 and 09/11**, report reader storage only if the platform actually keeps and measures those pages.
 - [ ] For **03/16, 08/01, 08/11 and 08/15**, show totals only if the site supplies reliable counts. A page of results cannot establish lifetime submissions, comments or accounts per colour.
 
@@ -205,7 +206,7 @@ See [Thread.kt](src/main/java/applet/Thread.kt), [Comment.kt](src/main/java/appl
 | 04/19 | Earlier discussions | ✅ · Up to 50 results per query. |
 | 04/20 | Search this thread | ✅ |
 | 04/21 | No match in thread | ✅ |
-| 04/22 | Comment menu | Website |
+| 04/22 | Comment menu | Website · Local copy, share and save. Votes, flags and public favourites open the site. |
 | 04/23 | Comment upvoted | Website |
 | 04/24 | Downvoted | Website |
 | 04/25 | Flag a comment | Website |
@@ -239,7 +240,7 @@ See [Thread.kt](src/main/java/applet/Thread.kt), [Comment.kt](src/main/java/appl
 | 4.6 | See earlier discussions of a story | ✅ |
 | 4.7 | Vote in a poll | Website |
 | 4.8 | Upvote or downvote a comment | Website |
-| 4.9 | Copy, share, save or favorite a comment | Website · Only the favourite needs the site. |
+| 4.9 | Copy, share, save or favorite a comment | Website · Copy text or link, share with Android and save locally without leaving an article. Only a public favourite needs Hacker News. |
 | 4.10 | Flag a comment | Website |
 | 4.11 | Vouch for a hidden comment | Website |
 | 4.12 | Reply to a comment or story | Website |

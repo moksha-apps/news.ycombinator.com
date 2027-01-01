@@ -52,7 +52,7 @@ Indented rows show authors, age, links and formatted text. Labels distinguish th
 
 Choose site order, Newest first or New since my last visit. New activity moves whole branches forward. Older branches remain accessible. Find searches words and authors, highlights matches and moves between them. It can load further parts automatically. Counts cover what has been read so far unless the total is reliable. Close Find to resume folding. An empty search can lead to archive search. Earlier discussions checks up to 50 archive results each for the same link and title. An empty result can miss older matches.
 
-Copy text or a link, share a comment or save it locally. Available votes, downvotes, favourites, flags, vouches and their reversals open the item on the site. Owner edit and delete options also go there. The site decides eligibility and expiry. The applet cannot extend an edit window.
+Copy text or a link, share a comment or save it locally. The same choices in the article preview keep the page open. Save there opens the category picker. When a comment is cut short, Copy visible text copies only the excerpt. Open the comment or its parent in the full discussion. Available votes, downvotes, favourites, flags, vouches and their reversals open the item on the site. Owner edit and delete options also go there. The site decides eligibility and expiry. The applet cannot extend an edit window.
 
 ### Write, leave and return
 

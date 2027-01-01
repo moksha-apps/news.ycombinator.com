@@ -145,6 +145,19 @@ internal class ArticlePanel(
             }
             val page = preview
             val rows = page?.rows?.filter { reader.preferences?.accepts(it) != false }
+            val options = remember { Opened<JSONObject?>(null) }
+            var selected by options
+            Sheet(selected, { selected = null }, options::tap) { row ->
+                val author = row.text("author")
+                val target = row.text("id")
+                fun close() { selected = null }
+                SheetTitle(if (author.isNotEmpty() && author == reader.account) "Your comment" else author.ifBlank { "Comment" })
+                CommentTools(reader, row, leave, ::close)
+                Entry("Open in full discussion", symbol = "Discussion") { close(); leave.open { reader.wholeThread(id, target) } }
+                val parent = row.text("parent")
+                if (parent.isNotBlank()) Entry("Go to parent", symbol = "Parent") { close(); leave.open { reader.wholeThread(id, parent) } }
+                if (author.isNotBlank()) Entry("View $author", symbol = "Me") { close(); leave.open { reader.user(author) } }
+            }
             LazyColumn(Modifier.fillMaxWidth().weight(1f), state = scroll) {
                 when {
                     failed -> item {
@@ -158,7 +171,7 @@ internal class ArticlePanel(
                         Label(if (page.rows.isEmpty()) "No comments yet." else "No comments to show here.",
                             Modifier.padding(Gutter), color = muted)
                     }
-                    else -> items(rows, key = { it.text("id") }) { row -> CommentPreview(row, page.form) }
+                    else -> items(rows, key = { it.text("id") }) { row -> CommentPreview(row, page.form) { selected = row } }
                 }
                 item { Action("Open full discussion", Modifier.fillMaxWidth().padding(Gutter), Tone.PLAIN, "Full") { full() } }
             }
@@ -169,7 +182,7 @@ internal class ArticlePanel(
     }
 
     @Composable
-    private fun CommentPreview(row: JSONObject, open: Boolean) {
+    private fun CommentPreview(row: JSONObject, open: Boolean, options: () -> Unit) {
         val target = row.text("id")
         val author = row.text("author")
         val depth = row.optInt("depth").coerceIn(0, 4)
@@ -185,7 +198,7 @@ internal class ArticlePanel(
                 if (author.isNotEmpty() && author == story.text("submitter")) Label("Author", size = 13, color = accent)
                 Label(compactAge(row.text("age")), size = 13, color = muted, lines = 1)
                 Spacer(Modifier.weight(1f))
-                IconAction("More", "Comment options") { leave.open { reader.commentMenu = row } }
+                IconAction("More", "Comment options", action = options)
             }
             Rich(row.optJSONArray("parts"), reader, Modifier.padding(end = Gutter - 4.dp), 15.5f, onLink = { url ->
                 leave.open { reader.link(url) }
