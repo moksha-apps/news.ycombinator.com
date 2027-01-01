@@ -2,8 +2,10 @@ package applet
 
 import computer.nirvana.moksha.contracts.Bounds
 import computer.nirvana.moksha.contracts.Query
+import computer.nirvana.moksha.sdk.BatchReader
 import computer.nirvana.moksha.sdk.FeedState
 import computer.nirvana.moksha.sdk.Session
+import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -22,6 +24,26 @@ internal suspend fun Session.liveRows(context: String, name: String, key: String
 
 /** What a separate read came to: its [rows], or null when the page refused. */
 internal class Answer(val rows: List<JSONObject>?)
+
+internal class ArchivePage(val counts: JSONObject, val rows: List<JSONObject>)
+
+/** Each archive response is one immutable page, including its counts. Never combine two attempts. */
+internal class ArchivePages(client: Session) {
+    // One reader for the search document, shared with earlier discussions and saved-search checks.
+    private val pages = BatchReader(client, parallelism = 2, rows = 51, timeoutMs = 15_000)
+
+    suspend fun fetch(request: Search, current: () -> Boolean): ArchivePage? {
+        val key = request.requestKey(UUID.randomUUID().toString())
+        return pages.read(sequenceOf(query("search", "search_hits", key)), current) { items ->
+            require(items.size in 1..request.size + 1)
+            val counts = items.first().value.getJSONObject("meta")
+            val rows = items.drop(1).map { item ->
+                publicRow(item.value.optJSONObject("story") ?: item.value.getJSONObject("comment"))
+            }
+            ArchivePage(counts, rows)
+        }?.single()
+    }
+}
 
 /**
  * Reads something beside the page on screen, once, and keeps only what anyone may read of it. Such a document is not

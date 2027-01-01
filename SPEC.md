@@ -76,7 +76,9 @@ Start with the exact typed words, a recent or saved search, syntax help or histo
 
 Combine minimum points and comments with a person, domain or story. For example, `maps points>99` asks for more than 99 points. Other forms include `comments>`, `author:`, `by:`, `site:` and `story:` followed by a value. A person search can include both stories and comments. Domain checks filter each returned page. Clear filters to widen the search.
 
-Results highlight matches and link comments to their context. Load further pages, copy a results link, share or open the original search page. Empty results suggest changes. A delayed or failed search can offer retry, earlier results or local Saved matches. Archive search is independent of the Hacker News session.
+Results highlight matches and link comments to their context. Load further pages, copy a results link, share or open the original search page. If a site filter removes every hit on a page, check the next page. Empty results suggest changes. A delayed or failed search can offer retry, earlier results or local Saved matches. Archive search is independent of the Hacker News session.
+
+Suggestions follow the text immediately. Accepting the exact words keeps any matching results already visible or on the way. While a different query loads, old rows are dimmed and cannot be opened. A short trip to another tab or a discussion keeps the same results, loaded pages and position. Refresh asks again.
 
 Name a saved search, reopen it, change its query or name, manage checks, delete it or undo removal. Recent history is optional. Forget an entry or confirm clearing the list. Guest and account histories are separate. Settings cover type, order, period, 10, 20, 30 or 50 results per page, matching body text and usernames, typo tolerance and retention.
 

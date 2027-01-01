@@ -34,6 +34,8 @@ private const val UNCLAIMED = "?"
 /** How long a page that was left may stand in for the live one, and a public list read without an account. */
 private const val KEPT = 900_000L
 private const val RECENT = 300_000L
+/** Keep a recently read archive page when returning from a story or another tab. */
+private const val FRESH_SEARCH = 120_000L
 /** After this many next pages in a row without a new row, the person has to ask for the next one. */
 private const val BARREN = 2
 
@@ -194,8 +196,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     // What a page showed when the person left it, so Back has it at once. It lives in memory only, for this
     // account, without vote, reply or moderation controls. The live page replaces it.
+    private class SearchVisit(val key: String, val position: LazyListState, val counts: JSONObject, val extra: ExtraHits)
     private class Kept(val path: String, val owner: String, val saved: Long, val rows: List<JSONObject>, val detail: JSONObject?,
-                       val results: JSONObject?, val more: String, val parts: Int, val collapsed: Map<String, Boolean>,
+                       val search: SearchVisit?, val more: String, val parts: Int, val collapsed: Map<String, Boolean>,
                        val older: List<Read>, val tail: String, val passed: Set<String>, val barren: Int, val filter: DiscussionFilter)
     private class Destination(val path: String, val readerOffset: Int, kept: Kept? = null, var search: Search? = null) {
         var kept by mutableStateOf(kept)
@@ -205,12 +208,16 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private var displayed: Kept? = null
 
     private fun keep(): Kept? {
-        val source = rows?.takeIf { it.isNotEmpty() || detail != null } ?: return null
+        val source = rows?.takeIf { it.isNotEmpty() || detail != null || searching && results != null } ?: return null
         if (route in listOf("/hidden", "/upvoted", "/submit") || path.startsWith("@") && !searching) return null
+        val visit = if (searching) {
+            if (!searchProven || search.idle) return null
+            SearchVisit(search.archiveKey, searchPosition, results ?: return null, extra)
+        } else null
         // Repeated visits to a page that never became live must not make it look newer.
-        val saved = android.os.SystemClock.elapsedRealtime() - (previewAge ?: 0)
-        return Kept(path, known, saved, source.map(::previewRow), detail?.let(::previewRow),
-            results, more, parts, collapsed.toMap(), older, tail, passed, barren, threadFilter)
+        val saved = if (searching) searchAt else android.os.SystemClock.elapsedRealtime() - (previewAge ?: 0)
+        return Kept(path, known, saved, if (searching) source else source.map(::previewRow), detail?.let(::previewRow),
+            visit, more, parts, collapsed.toMap(), older, tail, passed, barren, threadFilter)
     }
 
     private fun restoreKept(): Boolean {
@@ -218,6 +225,14 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         returning = null
         val age = android.os.SystemClock.elapsedRealtime() - kept.saved
         if (kept.path != path || age !in 0L..KEPT || known != kept.owner) return false
+        if (searching) {
+            val visit = kept.search ?: return false
+            if (searchHidden || visit.key != search.archiveKey) return false
+            results = visit.counts
+            searchPosition = visit.position
+            searchAt = kept.saved
+            extra = visit.extra
+        }
         reads = listOf(Read(kept.rows))
         older = kept.older
         tail = kept.tail
@@ -228,7 +243,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         parts = kept.parts
         threadFilter = kept.filter
         collapsed.putAll(kept.collapsed)
-        if (searching) results = kept.results
         previewAge = age
         displayed = kept
         return true
@@ -391,7 +405,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             // The page on screen was kept for someone else. The read in progress brings the live one.
             val old = displayed ?: return
             if (detail === old.detail) detail = null
-            if (searching && results === old.results) results = null
+            if (searching && results === old.search?.counts) results = null
             more = ""
             rows = null
             restorePublicFeed()
@@ -429,6 +443,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private var generation by mutableLongStateOf(0L)
     private fun revoke() {
         generation++
+        cancelMoreResults()
         // An open menu or question was made for the account that was verified a moment ago.
         if (account.isNotEmpty()) { storyMenu = null; commentMenu = null }
         if (asking?.owner?.isNotEmpty() == true) asking = null
@@ -482,9 +497,13 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private val pages = mutableListOf<Visit>()
     private var searchPosition by mutableStateOf(LazyListState())
 
+    private lateinit var archive: ArchivePages
+    private var searchAt = 0L
     private var past by mutableStateOf<List<JSONObject>>(emptyList())
-    /** The search that was asked for and has not been answered, refused or given up. */
-    private var pending by mutableStateOf<Any?>(null)
+    /** Repeating a query after editing it is a new attempt, even if the words are identical. */
+    private class Attempt(val request: Search)
+    private data class Demand(val attempt: Attempt?, val generation: Long, val proven: Boolean)
+    private var pending by mutableStateOf<Attempt?>(null)
     /** Rows of the search before this one. They fill the page only while the new one is on its way. */
     val previousResults get() = if (pending != null && failure.isEmpty()) past else emptyList()
 
@@ -527,8 +546,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         focused = false
         words = ""
         pages.clear()
-        later = "" to emptyList()
-        laterPages = 0
+        lists.remove("@search")
+        extra = ExtraHits()
         past = emptyList()
         search = searchDefault
         searchPosition = LazyListState()
@@ -546,28 +565,42 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         searchFor(searchDefault)
     }
 
-    /** The pages of results after the first, for the search they belong to. */
-    private var later: Pair<String, List<JSONObject>> = "" to emptyList()
-    private var laterPages = 0
-    val moreResults get() = (results?.optInt("pages") ?: 0) > search.page + 1 + laterPages
+    /** Update suggestions and disable old hits immediately. Only the network read waits for typing to pause. */
+    internal fun editSearch(text: String) {
+        if (!searching || searchHidden) return
+        words = text
+        if (text.trim() != search.query) searchFor(search.copy(query = text.trim(), page = 0, prefix = true, row = ""))
+    }
+
+    private class ExtraHits(val pages: Int = 0, val rows: List<JSONObject> = emptyList())
+    private var extra by mutableStateOf(ExtraHits())
+    private var extendingSearch: Job? = null
+    private val nextPage get() = search.page + 1 + extra.pages
+    val moreResults get() = (results?.optInt("pages") ?: 0) > nextPage && nextPage * search.size < 1000
 
     fun findStories(query: String) = findStories(Search(query.take(200), prefix = false))
     internal fun findStories(next: Search) {
         if (formShown) return leaveForm { findStories(next) }
-        search = next
-        asker = searcher
-        typing = false
-        words = next.query
-        pages.clear()
-        searchPosition = LazyListState()
-        open("@search")
+        go("@search", true, PageMove.FORWARD) {
+            search = next
+            asker = searcher
+            typing = false
+            words = next.query
+            pages.clear()
+            extra = ExtraHits()
+            searchPosition = LazyListState()
+        }
     }
 
     fun searchFor(next: Search, push: Boolean = false) {
-        if (!searching || next == search) return
+        if (!searching || searchHidden || next == search && failure.isEmpty()) return
+        // The archive treats a prefix exactly like the same submitted words and filters.
+        if (!push && !next.idle && !search.idle && next.archiveKey == search.archiveKey &&
+            failure.isEmpty() && (pending != null || results != null)) {
+            search = next
+            return
+        }
         // The start page and a first search are two pages to the eye, but one place in the history.
-        later = "" to emptyList()
-        laterPages = 0
         if (push) {
             if (pages.size == 24) pages.removeAt(0)
             pages.add(Visit(search.page, searchPosition, keep()))
@@ -576,41 +609,112 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             pages.clear()
         }
         storyMenu = null
+        commentMenu = null
+        cancelMoreResults()
+        extra = ExtraHits()
+        lists.remove("@search")
         // Without words there is nothing on its way that old rows could stand in for.
-        past = if (next.idle) emptyList() else rows?.take(60)?.map(::previewRow) ?: past
+        past = if (next.idle) emptyList() else rows?.take(60) ?: past
         results = null
+        rows = null
+        failure = ""
+        notice = ""
+        refreshRead = false
         searchPosition = LazyListState()
         search = next
         asker = searcher
-        read(true)
+        if (watch?.isActive == true) pending = if (search.idle) null else Attempt(next)
+        else read(true)
     }
 
-    /** One page of results, asked for once. Null when the search site did not answer in time. */
-    internal suspend fun archivePage(request: Search, visit: String? = null, allowed: () -> Boolean): List<JSONObject>? {
-        val client = session
-        // Nothing may stand between this question and the request.
-        if (!allowed()) return null
-        val found = client.publicRows("search", "search_hits", request.requestKey(visit), request.size + 1, 15000)?.rows
-        if (!allowed() || found?.firstOrNull()?.has("meta") != true) return null
-        return found.mapNotNull { it.optJSONObject("story") ?: it.optJSONObject("comment") }
+    /** The screen owns the subscription. A change of query or proof cancels its outstanding page. */
+    private suspend fun followSearch() {
+        fun current(demand: Demand) = active != null && searching && pending === demand.attempt &&
+            demand.attempt != null && generation == demand.generation && demand.proven == searchProven
+        snapshotFlow { Demand(pending, generation, searchProven) }.reconcileLatest(
+            quietMs = 0,
+            wanted = ::current,
+            read = { demand, wanted ->
+                val request = checkNotNull(demand.attempt).request
+                if (!demand.proven) {
+                    delay(15_000)
+                    null
+                } else {
+                    failure = ""
+                    // The keyboard's Search action accepts the query and skips the remaining pause.
+                    if (request.prefix && typing) withTimeoutOrNull(240) {
+                        snapshotFlow { typing && search.prefix }.first { !it }
+                    }
+                    archive.fetch(request, wanted)
+                }
+            },
+            failed = { _, error ->
+                recordFailure(error)
+                pending = null
+                failure = "Couldn’t read these search results"
+            },
+            publish = { demand, page ->
+                if (!demand.proven) {
+                    // Still pending. When the site confirms the same person, try this request.
+                    failure = "We couldn’t check your account, so nothing was searched"
+                } else if (page != null) {
+                    pending = null
+                    searchAt = android.os.SystemClock.elapsedRealtime()
+                    past = emptyList()
+                    results = page.counts
+                    rows = if (extra.pages == 0) page.rows else (page.rows + extra.rows).distinctBy { it.text("id") }
+                    failure = ""
+                }
+            }
+        )
+    }
+
+    /** A separate read for paging, earlier discussions or a saved-search check. */
+    internal suspend fun archivePage(request: Search, allowed: () -> Boolean): List<JSONObject>? {
+        val owner = generation
+        fun current() = active != null && generation == owner && allowed()
+        if (!current()) return null
+        return try {
+            archive.fetch(request, ::current)?.rows?.takeIf { current() }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) {
+            recordFailure(error)
+            null
+        }
+    }
+
+    private fun cancelMoreResults() {
+        extendingSearch?.cancel()
+        extendingSearch = null
+        if (searching) extending = false
     }
 
     fun showMoreResults() {
-        val request = search
-        if (extending || !moreResults) return
+        val scope = active ?: return
+        if (!searching || !searchProven || extending || pending != null || !moreResults) return
+        val request = search.copy(page = nextPage)
+        val owner = generation
         extending = true
-        active?.launch {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val thisPage = coroutineContext.job
+            fun current() = extendingSearch === thisPage && generation == owner && searching && searchProven
             try {
-                val found = archivePage(request.copy(page = request.page + laterPages + 1)) { searchProven && searching && search == request }
-                if (!searching || search != request) return@launch
+                val found = archivePage(request, ::current)
+                if (!current()) return@launch
                 if (found == null) say("Couldn’t load more results")
                 else {
-                    laterPages++
-                    later = request.archiveKey to later.second + found
+                    extra = ExtraHits(extra.pages + 1, extra.rows + found)
                     rows = (rows.orEmpty() + found).distinctBy { it.text("id") }
                 }
-            } finally { if (search == request) extending = false }
+            } finally {
+                if (extendingSearch === thisPage) {
+                    extendingSearch = null
+                    extending = false
+                }
+            }
         }
+        extendingSearch = job
+        job.start()
     }
 
     var focusSearch by mutableIntStateOf(0)
@@ -913,6 +1017,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     fun attach(client: Session, scope: CoroutineScope) {
         session = client
+        archive = ArchivePages(client)
         library.session = client
         actions.client = client
         // Keep listening while stopped. A renderer failure may cover the website
@@ -1233,6 +1338,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         accountWatch = null
         asked = null
         active = null
+        pending = null
         past = emptyList()
         revoke()
         signedOut = false
@@ -1313,11 +1419,13 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         returning = null
         if (push) {
             if (history.size == 48) history.removeAt(0)
-            history.add(Destination(path, readerOffset, keep(), search.takeIf { searching }))
+            val kept = keep()
+            if (searching && kept != null) lists[path] = kept
+            history.add(Destination(path, readerOffset, kept, search.takeIf { searching }))
             // Older pages load again. Only the nearest ones are worth the memory.
             history.getOrNull(history.size - 9)?.kept = null
         }
-        else if (next != path && history.isEmpty() && chosen?.path == path) keep()?.let { lists[path] = it }
+        else if (next != path && history.isEmpty() && (chosen?.path == path || searching)) keep()?.let { lists[path] = it }
         prepare()
         if (!push && history.isEmpty() && returning == null) returning = lists[next]
         resumeArticle(-1)
@@ -1499,19 +1607,17 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         observe(name, key, 1, { it.optJSONObject("value") }) { update(it.takeIf { read -> read.shown.isNotEmpty() }) }
 
     private suspend fun observe(name: String, key: String, limit: Int, open: (JSONObject) -> JSONObject?, update: (Read) -> Unit) {
-        if (name.startsWith("search_")) follow("search", name, key, limit, open, update)
-        else snapshotFlow { proofs }.collectLatest { follow("primary", name, key, limit, open, update) }
+        snapshotFlow { proofs }.collectLatest { follow(name, key, limit, open, update) }
     }
 
     /** Every live row passes here, and [Read] compares it with the proof before anything else sees it. */
-    private suspend fun follow(context: String, name: String, key: String, limit: Int, open: (JSONObject) -> JSONObject?, update: (Read) -> Unit) {
-        session.liveRows(context, name, key, limit).use { sub ->
+    private suspend fun follow(name: String, key: String, limit: Int, open: (JSONObject) -> JSONObject?, update: (Read) -> Unit) {
+        session.liveRows("primary", name, key, limit).use { sub ->
             sub.states.collect { state ->
+                currentCoroutineContext().ensureActive()
                 when (state) {
                     is FeedState.Rows -> {
-                        currentCoroutineContext().ensureActive()
                         val current = when {
-                            context == "search" -> searching && (key == search.archiveKey || key == search.key)
                             name in listOf("item_head", "item_thread", "site_notice") && path.startsWith("@reply:") ->
                                 key == "/item?id=" + path.substringAfter(':')
                             else -> key.substringBefore('#') == if (route == "/item") path else tail
@@ -1558,6 +1664,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     private fun read(load: Boolean, retain: Boolean = false, leftInfo: Boolean = false) {
         watch?.cancel()
+        pending = null
+        cancelMoreResults()
         siteNotice = null
         openingStory = null
         unreadable = false
@@ -1594,8 +1702,16 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         }
         val key = if (path.startsWith("@") || route == "/item") path else tail
         val route = key.substringBefore('?')
-        val ticket = Any()
-        pending = ticket.takeIf { searching && !search.idle && searchProven && active != null }
+        if (searching) {
+            val kept = displayed?.search
+            if (kept == null && !refreshing) {
+                results = null
+                extra = ExtraHits()
+            }
+            val fresh = kept != null && !refreshing && searchProven && previewAge?.let { it <= FRESH_SEARCH } == true
+            if (fresh) previewAge = null
+            pending = if (search.idle || fresh || active == null) null else Attempt(search)
+        }
         watch = active?.launch {
             try {
                 if (inWebsite) surface(searching && !lent) else lend(false)
@@ -1672,32 +1788,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                     if (!searching) return@launch
                 }
                 if (searching) {
-                    val request = search
-                    if (request.idle) return@launch
-                    if (previewAge == null) results = null
-                    coroutineScope {
-                        launch {
-                            delay(15000)
-                            if (!searchProven) failure = "We couldn’t check your account, so nothing was searched"
-                            else if (rows == null || refreshing || previewAge != null) failure = "Search is taking longer than usual"
-                        }
-                        // Losing the proof ends the request, and the next proof has to be of the same person.
-                        snapshotFlow { searchProven }.collectLatest { proven ->
-                            if (!proven && pending === ticket) pending = null
-                            else if (proven && rows == null) pending = ticket
-                            if (proven) observe("search_hits", request.archiveKey, request.size + 1) { answer ->
-                                val hits = answer.shown
-                                val meta = hits.firstOrNull()?.optJSONObject("meta") ?: return@observe
-                                if (!searchProven) return@observe
-                                results = meta
-                                past = emptyList()
-                                if (pending === ticket) pending = null
-                                val found = hits.mapNotNull { it.optJSONObject("story") ?: it.optJSONObject("comment") }
-                                rows = if (later.first == request.archiveKey) (found + later.second).distinctBy { it.text("id") } else found
-                                failure = ""
-                            }
-                        }
-                    }
+                    followSearch()
                     return@launch
                 }
                 val restricted = route in listOf("/hidden", "/upvoted")
@@ -1785,10 +1876,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
+                ensureActive()
                 recordFailure(error)
+                if (searching) pending = null
                 if (extending && !searching) late = true else { failure = "Couldn’t open this feed"; extending = false }
             }
-            finally { if (pending === ticket) pending = null }
         }
     }
 

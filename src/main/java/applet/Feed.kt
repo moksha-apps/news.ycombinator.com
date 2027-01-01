@@ -141,7 +141,7 @@ private fun arrival(waiting: Boolean): Animatable<Float, *> {
 @Composable
 internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: Boolean = true, tabbed: Boolean = false,
                      moving: () -> Boolean = { false }) = Column(Modifier.fillMaxSize()) {
-    key(path, if (tabbed) null else reader.search) {
+    key(path) {
         val covered = tabbed && reader.covered
         val front = path == if (tabbed) reader.floor else reader.path
         val scroll = if (front && !tabbed) reader.scroll else reader.placeIn(path)

@@ -13,6 +13,8 @@ The [product spec](SPEC.md) describes what readers can do. The [interaction prio
 
 ### 2. Finish the editor and check input
 
+- [ ] Repeat an archive search after changing its words and filters. Confirm that only the final attempt supplies suggestions, results and errors. Leave during Show more, return within two minutes and verify the same page and position. Try a site filter that excludes every result from one page. Change accounts during a pending search and check that no earlier rows or words reappear.
+
 - [ ] Under a comment card with the keyboard open, scrolling to the top by hand hides the box's lower edge. In landscape at 200% text with the keyboard open, even one line cannot be shown whole. Adjust the space for the card, editor, hint and format bar in Composer. Keep a complete editable line and the cursor reachable after manual scroll, rotation and keyboard changes.
 - [ ] Confirm on a phone that a swipe starting on the fixed hint scrolls the words. Check short and long text, paste near the limit, whole parent, Keep and View at 88%, 100%, 130% and 200% in portrait and landscape. Verify the bottom edge, focus, selection, keyboard dismissal and hardware keys. The source fixes for the hint and Keep wording have only host evidence.
 - [ ] In [Gestures.kt](src/main/java/applet/Gestures.kt), [Overlays.kt](src/main/java/applet/Overlays.kt) and Stage, try double taps on More, delayed sheets, a missing opening control, taps on the shade during entry, drags, interrupted turns and predictive Back. Check short pages and pages with a keyboard. Only the intended control should fire. Check TalkBack focus after movement, accessible exits and individual fades with motion off.
