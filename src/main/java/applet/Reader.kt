@@ -413,7 +413,6 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             if (field == value) return
             if (field.isNotEmpty()) forgetPerson()
             field = value
-            guides.clear()
             forgetKept()
             // The page on screen was kept for someone else. The read in progress brings the live one.
             val old = displayed ?: return
@@ -480,7 +479,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     internal var siteLists: SiteLists? = null
     internal var preferences: Reading? = null
     internal var browse: (String) -> Unit = {}
-    internal var articlePanel: ((JSONObject, LeaveArticle) -> LinkPanel)? = null
+    internal var articlePanel: ((JSONObject, ArticleReader, LeaveArticle) -> LinkPanel)? = null
     internal var articleTextSize: () -> Int = { 20 }
     private var opening by mutableStateOf<Pair<Job, String>?>(null)
     internal val openingLink get() = opening?.second.orEmpty()
@@ -556,7 +555,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     /** The site said who is here. The searches of anyone else go, with their places in Back. */
     private fun meet(next: String) {
-        if (desk.meet(next)) dropSearches()
+        publisher?.identity?.confirm(next)
+        if (desk.meet(next)) {
+            guides.clear()
+            dropSearches()
+        }
         if (asker == null || asker == UNCLAIMED) asker = next
     }
 
@@ -996,7 +999,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         path !in listOf("/submit", "@post") && !path.startsWith("@reply:")
 
     internal fun followLink(destination: String) {
+        document = null
         storyMenu = null
+        commentMenu = null
+        if (destination == path) return
         if (active == null) reloadAfterRestore = true
         open(destination)
     }
@@ -1169,7 +1175,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     /** Only the page asked for last may open, whichever browser it is in. */
     private var leaving: Job? = null
     /** Outside pages do not send an account website signal. Keep their owning request and layer together. */
-    private class Publisher(val request: Job, val context: String)
+    private class Publisher(val request: Job, val context: String, val identity: ArticleReader)
     private var publisher: Publisher? = null
     private fun endRequest() {
         publisher = null
@@ -1535,7 +1541,9 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     fun visit(url: String, title: String = "", detail: String = "", story: JSONObject? = null) {
         if (preferences?.external == true) return browse(url)
         val source = path
-        val owner = searcher
+        val verified = searcher
+        val identity = ArticleReader(verified ?: desk.owner)
+        val sourceStory = if (verified == null) story?.let(::publicRow) else story
         val id = story?.text("id").orEmpty()
         val scope = active ?: return
         signingIn = 0
@@ -1544,7 +1552,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         val context = if (searching) "search" else "primary"
         val request = scope.launch(start = CoroutineStart.LAZY) {
             val visit = coroutineContext.job
-            fun current() = leaving === visit && source == path && searcher == owner
+            fun current() = leaving === visit && source == path &&
+                (searcher == identity.owner || searcher == null && verified == null && identity.owner == desk.owner)
             fun failed() {
                 if (!current()) return
                 notice = if (story == null) "Couldn’t open this link." else "The page didn’t open. You can still read the discussion."
@@ -1561,15 +1570,24 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 ensureActive()
                 if (!current()) return@launch
                 val header = if (preferences?.showSource == false) null else sheet(title, detail)
-                val panel = if (header == null || story == null) null else articlePanel?.invoke(story) { action ->
-                    if (leaving === visit && path == source && !inWebsite) returnFromLink(context, source, owner, action)
+                val panel = if (header == null || sourceStory == null) null else articlePanel?.invoke(sourceStory, identity) { action ->
+                    val owner = identity.owner
+                    if (owner != null && owner == searcher && current() && !inWebsite) {
+                        returnFromLink(context, source, owner, action)
+                    }
                 }
                 // False includes Back and Stop. The runtime explains failed loads and owns their Retry.
-                when {
+                val opened = when {
                     story != null && preferences?.articleReader == true && pdfContext(url) == null ->
                         session.openLink(context, url, header, panel, articleTextSize())
                     panel != null -> session.openLink(context, url, header, panel)
                     else -> session.openLink(context, url, header)
+                }
+                if (!opened && current() && sourceStory != null && id.isNotEmpty() && !sourceStory.jobRow &&
+                    threadStory?.text("id") != id && said == null) {
+                    say(sourceStory.text("comments").ifBlank { "Hacker News" }, "Read the discussion") {
+                        if (current() && identity.owner == searcher && !inWebsite && !siteBreak) item(id)
+                    }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
@@ -1581,7 +1599,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             }
         }
         leaving = request
-        publisher = Publisher(request, context)
+        publisher = Publisher(request, context, identity)
         request.start()
     }
 
@@ -1604,7 +1622,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     /** Close the same publisher page before navigating the applet. A second tap cannot run another action. */
-    private fun returnFromLink(context: String, source: String, owner: String?, action: () -> Unit) {
+    private fun returnFromLink(context: String, source: String, owner: String, action: () -> Unit) {
         val scope = active ?: return
         val panel = leaving ?: return
         val returning = scope.launch(start = CoroutineStart.LAZY) {

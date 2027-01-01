@@ -34,7 +34,7 @@ open class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val restored = savedInstanceState?.getBundle("reader")
         files.recall(savedInstanceState?.getBundle("files"))
-        reader.articlePanel = { story, leave -> ArticlePanel(this, reader, settings, story, leave) }
+        reader.articlePanel = { story, identity, leave -> ArticlePanel(this, reader, settings, story, identity, leave) }
         reader.articleTextSize = { when (settings.size) { "Small" -> 18; "Large" -> 24; else -> 20 } }
         reader.activityChecks = ActivityChecks(reader, applicationContext)
         reader.siteLists = SiteLists(reader, getSharedPreferences("site-lists", MODE_PRIVATE))
@@ -238,7 +238,7 @@ open class MainActivity : ComponentActivity() {
             val foreground = reader.foreground()
             fun ready() = foreground === reader.foreground() && reader.path == source && !limited() && reader.canFollowLink()
             if (ready() && drafts.flush() && ready() && reader.closePublisher() && ready()) {
-                if (source != destination) reader.followLink(destination)
+                reader.followLink(destination)
                 fragment?.let(reader::seekComment)
             } else if (!isFinishing && !isDestroyed) {
                 android.widget.Toast.makeText(this@MainActivity, "Finish the current edit or action before opening this link.",

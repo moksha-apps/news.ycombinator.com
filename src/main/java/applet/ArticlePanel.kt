@@ -27,14 +27,24 @@ import org.json.JSONObject
 /** Navigation waits for the exact outside page to leave. Save and Share can stay over it. */
 internal fun interface LeaveArticle { fun open(action: () -> Unit) }
 
+/** A public story can open before the first account check. Never reassign an existing visit. */
+internal class ArticleReader(initial: String?) {
+    var owner by mutableStateOf(initial)
+        private set
+
+    fun confirm(proven: String) {
+        if (owner == null) owner = proven
+    }
+}
+
 private enum class ArticleSize { LINE, STORY, DISCUSSION }
 
 /** One source per visit. Following a link in the publisher's page cannot change the target of a button. */
 internal class ArticlePanel(
     context: Context, private val reader: Reader, settings: Appearance,
-    private val story: JSONObject, private val leave: LeaveArticle
+    private val story: JSONObject, private val identity: ArticleReader, private val leave: LeaveArticle
 ) : ExpandableLinkPanel {
-    private val owner = reader.searcher
+    private val owner get() = identity.owner
     private val id = story.text("id")
     private val scroll = LazyListState()
     private var mode by mutableStateOf(ArticleSize.STORY)
