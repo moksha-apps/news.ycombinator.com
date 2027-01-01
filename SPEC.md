@@ -34,7 +34,7 @@ The applet marks a slow open and offers the discussion if the page cannot open. 
 
 Lists show placeholders while loading. A previous copy can appear with its age while the applet refreshes. A failed refresh can leave that copy readable. A connection problem and an unavailable site can produce the same message. Retry, switch lists or open the original page. A stopped page can be reopened. If the page format changes, the applet offers the original page and an update check.
 
-A request limit shows a wait and retry. A site time limit shows the remaining break when known and offers the site setting. These notices interrupt ordinary reading and suspend dependent activity. A missing item offers a way back to stories. A closed discussion, a flagged story and a deleted comment each keep the available context.
+A request limit shows a wait and retry. A site time limit shows the remaining break when known and offers the site setting to the verified owner. Without a return time it offers Check again. The applet waits for a fresh page before resuming. These notices interrupt ordinary reading and suspend dependent activity. A missing item offers a way back to stories. A closed discussion, a flagged story and a deleted comment each keep the available context.
 
 ## 3. More lists and hiring
 
@@ -106,10 +106,12 @@ Replies groups direct responses with the reader's own comment and available stor
 
 ## 9. Settings
 
-Account settings display available time limits, comment delay and hidden-post preferences. Change these and the profile on Hacker News. Password changes stay on its own page. Retry a failed settings read.
+Account settings display the available visit and break lengths, comment delay and hidden-post preferences. Change these and the profile on Hacker News. Password changes stay on its own page. Retry a failed settings read.
+
+Time limit on this phone is separate and starts off. Choose minutes per visit and minutes away, then save. Reading time counts while this applet is visible. A short absence pauses the visit. A full break starts a new visit. When time runs out, Get back to work covers the current page and shows when reading can resume. Back leaves the applet. Change the limit edits only the phone timer. A Hacker News break remains in force even after the phone timer ends.
 
 Start on Top, New, Best, Ask, Show or Saved. A previously selected list can remain available. Choose small, medium or large text and the Moksha, Classic Light or Classic Dark theme. Set the link destination and story panel. Choose whether reader view opens first for linked articles and text posts independently. Toggle read dimming and new counts. Add or remove muted people, domains and title words. Muted comments fold. Matching stories disappear. Clearing reading history resets visits and folds.
 
 Choose checks for replies, comments on submissions and saved searches. Set opening only, hourly or every four hours. An older interval can remain selected. Checks use a baseline and recent results while the applet is open. They do not provide system notifications or continuous background coverage.
 
-Open Search or Saved settings, inspect estimated Saved space and counts of in-memory pages, or clear threads and lists without erasing Saved or drafts. Reader pages have no local file cache here. Browser and Moksha settings cover browser availability and diagnostics. About shows the installed version and links to updates, Guidelines, FAQ and contact. Show rules, About and Submit use titled website pages. Discussion links can show guidance in the applet's own layout.
+Open Search or Saved settings, inspect estimated Saved space and counts of in-memory pages, or clear threads and lists without erasing Saved or drafts. Reader pages have no local file cache here. Browser and Moksha settings cover browser availability and diagnostics. About shows the installed version and links to updates, Guidelines, FAQ and contact. Show rules, Guidelines and FAQ open over the current screen. The original website remains available from each text.

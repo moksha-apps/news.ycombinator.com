@@ -935,6 +935,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     internal var slowed = 0
     internal var siteNotice by mutableStateOf<JSONObject?>(null)
         private set
+    internal val siteBreak get() = siteNotice?.text("kind") == "break"
 
     internal fun clearPreviews() {
         forgetKept()
@@ -987,7 +988,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         }
     }
 
-    internal fun canFollowLink() = !inWebsite && !formShown && !actions.busy && actions.decision == null &&
+    internal fun canFollowLink() = !siteBreak && !inWebsite && !formShown && !actions.busy && actions.decision == null &&
         !actions.held && !actions.unread && actions.review?.target !in listOf("post", "submit") && actions.prepared.isEmpty() && actions.failedReply.isEmpty() &&
         path !in listOf("/submit", "@post") && !path.startsWith("@reply:")
 
@@ -1376,7 +1377,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     /** True while [back] would turn to the page before this one, so a gesture may show it. The order is the same. */
     val canPeel get() = when {
         // The picture beneath was taken for an account that has to be verified again first.
-        searcher == null -> false
+        searcher == null || siteBreak -> false
         website != null || formShown && !searching || welcoming || actions.decision != null || storyMenu != null || shelf.ticked != null || options || unsaved != null -> false
         threadFilter.open && route == "/item" && !threadFilter.jobs -> false
         reading -> true
@@ -1393,7 +1394,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { recordFailure(error) }
         }
-        else if (welcoming) return false
+        else if (welcoming || siteBreak && !formShown) return false
         else if (actions.decision != null) actions.decision = null
         else if (storyMenu != null) storyMenu = null
         else if (shelf.ticked != null) shelf.ticked = null

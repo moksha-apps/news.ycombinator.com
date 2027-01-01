@@ -74,7 +74,11 @@ private fun ColumnScope.Settings(reader: Reader, settings: Appearance, body: Mod
                     val there = "Finish on Hacker News"
                     fun form() = reader.site("/user?id=$owner", "Change it here, then save it")
                     Entry("Edit profile", there, arrow = true) { form() }
-                    Entry("Time limit", there, arrow = true, value = when (people.setting("noprocrast")) { null -> ""; "yes" -> "On"; else -> "Off" }) { form() }
+                    val limiting = people.setting("noprocrast")
+                    val visit = people.setting("maxvisit")?.toIntOrNull()
+                    val away = people.setting("minaway")?.toIntOrNull()
+                    val times = if (limiting == "yes" && visit != null && away != null) "$visit min per visit, $away min away. " else ""
+                    Entry("Time limit", times + there, arrow = true, value = when (limiting) { null -> ""; "yes" -> "On"; else -> "Off" }) { form() }
                     val delay = people.setting("delay")
                     Entry("Wait before my comments show", there, arrow = true, value = delay?.let { "${it.ifEmpty { "0" }} min" }.orEmpty()) { form() }
                     val hidden = people.setting("showdead")
@@ -91,6 +95,9 @@ private fun ColumnScope.Settings(reader: Reader, settings: Appearance, body: Mod
                 Entry("Start on", value = startName(settings.openingList), arrow = true) { choice = Choice.START }
                 Entry("Text size", value = sizeName(settings.size), arrow = true) { choice = Choice.SIZE }
                 Entry("Theme", value = themeName(settings.theme), arrow = true) { choice = Choice.THEME }
+                val limit = settings.limit
+                Entry("Time limit on this phone", if (limit.enabled) "${limit.visit} min per visit, ${limit.away} min away" else "Only in this applet",
+                    value = if (limit.enabled) "On" else "Off", arrow = true) { limit.editing = true }
                 if (rules != null) {
                     Entry("Open links", value = if (rules.external) "In your browser" else "In the applet", arrow = true) { choice = Choice.LINKS }
                     Entry("Dim stories I’ve read", on = rules.dim) { rules.dim = !rules.dim; rules.persist() }

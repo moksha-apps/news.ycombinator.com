@@ -121,7 +121,7 @@ See [Shell.kt](src/main/java/applet/Shell.kt), [Feed.kt](src/main/java/applet/Fe
 | 02/34 | No connection | ✅ · Connection and site failures can look alike. |
 | 02/35 | Couldn’t load | ✅ |
 | 02/36 | Asked to slow down | ✅ |
-| 02/37 | Time’s up | ✅ |
+| 02/37 | Time’s up | ✅ · Site and phone breaks show separate notices. Only a known return time starts a countdown. |
 | 02/38 | Applet needs an update | ✅ |
 | 02/39 | Original page | ✅ |
 
@@ -451,12 +451,12 @@ See [You.kt](src/main/java/applet/You.kt), [Person.kt](src/main/java/applet/Pers
 
 ### 09 Settings
 
-See [Settings.kt](src/main/java/applet/Settings.kt), [Reading.kt](src/main/java/applet/Reading.kt), [Appearance.kt](src/main/java/applet/Appearance.kt).
+See [Settings.kt](src/main/java/applet/Settings.kt), [VisitLimit.kt](src/main/java/applet/VisitLimit.kt), [Reading.kt](src/main/java/applet/Reading.kt), [Appearance.kt](src/main/java/applet/Appearance.kt).
 
 | Screen | Name | Delivery |
 | --- | --- | --- |
 | 09/01 | Settings | ✅ |
-| 09/02 | Time limit | Website |
+| 09/02 | Time limit | Website · The account limit changes on the site. A separate applet timer works on this phone. |
 | 09/03 | Comment delay | Website |
 | 09/04 | Start on | ✅ |
 | 09/05 | Open links | ✅ · Article reader view, the story panel and text posts have separate settings. |
@@ -470,7 +470,7 @@ See [Settings.kt](src/main/java/applet/Settings.kt), [Reading.kt](src/main/java/
 
 | Flow | Journey | Delivery |
 | --- | --- | --- |
-| 9.1 | Limit your time on Hacker News | Website |
+| 9.1 | Limit your time on Hacker News | Website · Account settings stay on Hacker News. The optional local timer pauses reading without a website step. |
 | 9.2 | Mute words, or unmute anything | ✅ |
 | 9.3 | Free up space | Partial · No reader files to clear. |
 | 9.4 | Check for an update, or contact the site | ✅ |
@@ -522,7 +522,8 @@ See [Settings.kt](src/main/java/applet/Settings.kt), [Reading.kt](src/main/java/
 ### 9. Site and phone preferences
 
 - [ ] Restart the app after changing the theme. Check that Settings, Stories and Search retain the selected background.
-- [ ] Verify timed breaks, retry after expiry and delayed comment visibility on controlled pages.
+- [ ] On a controlled installation turn on Time limit on this phone for one minute with one minute away. Leave briefly and return. Check the remaining visit, automatic pause over a list, an editor and an article, Back during the pause, editing and cancelling, restart during a break and automatic return. Restore the prior preference.
+- [ ] On controlled pages verify the account limit with and without a known return time. Try a second tab and a link during an account break. Changing the phone timer must leave the site notice in place. Check recovery on the website and delayed comment visibility.
 - [ ] Verify populated results, repeat checks, new matches and cancellation on account loss.
 
 ## What has and has not run on a device

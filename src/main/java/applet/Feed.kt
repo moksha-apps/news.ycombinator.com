@@ -458,9 +458,12 @@ internal fun Interruption(reader: Reader) {
             "break" -> {
                 var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
                 LaunchedEffect(until) { while (until > now) { delay(minOf(until - now, 30_000L) + 50); now = System.currentTimeMillis() } }
-                Empty(Art.ARCH, "Get back to work", if (until > now) "You set a limit on your visits. Stories come back in ${span(until - now)}."
-                    else "You set a limit on your visits. The break is over.", tone = 4) {
-                    if (until <= now) Action("Back to the stories", tone = Tone.MAIN) { reader.refresh() }
+                Empty(Art.ARCH, "Get back to work", when {
+                    until > now -> "Hacker News paused your visits. Stories come back in ${span(until - now)}."
+                    until > 0 -> "Check whether Hacker News has ended your break."
+                    else -> "Hacker News paused your visits and didn’t say when stories will return."
+                }, tone = 4) {
+                    if (until <= now) Action("Check again", tone = Tone.MAIN) { reader.refresh() }
                     if (reader.account.isNotEmpty()) Action("Change the limit on Hacker News") { reader.site("/user?id=" + reader.account, "Change it here, then save it") }
                 }
             }
@@ -487,8 +490,8 @@ internal fun Interruption(reader: Reader) {
     }
 }
 
-private fun span(millis: Long): String {
-    val minutes = (millis / 60_000 + 1).toInt()
+internal fun span(millis: Long): String {
+    val minutes = ((millis.coerceAtLeast(1) - 1) / 60_000 + 1).toInt()
     return if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} min"
 }
 

@@ -25,6 +25,7 @@ open class MainActivity : ComponentActivity() {
     internal val files = LibraryPicker(this)
     private val drafts by lazy { androidx.lifecycle.ViewModelProvider(this)[DraftStore::class.java] }
     internal val reader by lazy { Reader(drafts, packageName) }
+    private val settings by lazy { Appearance(getSharedPreferences("appearance", MODE_PRIVATE)) }
     private var started = false
     private var foreground: Job? = null
 
@@ -32,7 +33,6 @@ open class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val restored = savedInstanceState?.getBundle("reader")
         files.recall(savedInstanceState?.getBundle("files"))
-        val settings = Appearance(getSharedPreferences("appearance", MODE_PRIVATE))
         reader.articlePanel = { story, leave -> ArticlePanel(this, reader, settings, story, leave) }
         reader.articleTextSize = { when (settings.size) { "Small" -> 18; "Large" -> 24; else -> 20 } }
         reader.activityChecks = ActivityChecks(reader, applicationContext)
@@ -222,6 +222,12 @@ open class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        fun limited() = reader.siteBreak || settings.limit.resumesAt > android.os.SystemClock.elapsedRealtime() || settings.limit.editing
+        if (limited()) {
+            android.widget.Toast.makeText(this, "Finish the break or close Time limit before opening a link.",
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         val shared = sharedPost(intent)
         // A shared link only opens a question. Nothing on the screen changes until it is answered.
         if (shared != null) { reader.sharedPost = shared; return }
@@ -229,7 +235,7 @@ open class MainActivity : ComponentActivity() {
         incoming?.cancel()
         incoming = scope.launch {
             val source = reader.path
-            if (reader.canFollowLink() && drafts.flush() && reader.path == source && reader.canFollowLink()) {
+            if (reader.canFollowLink() && drafts.flush() && reader.path == source && !limited() && reader.canFollowLink()) {
                 if (source != destination) reader.followLink(destination)
                 intent.data?.fragment?.let(reader::seekComment)
             } else if (!isFinishing && !isDestroyed) {
@@ -257,12 +263,14 @@ open class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        settings.limit.visible(scope)
         started = true
         resumeReader()
     }
 
     override fun onStop() {
         started = false
+        settings.limit.visible(null)
         foreground?.cancel()
         foreground = null
         reader.detach()

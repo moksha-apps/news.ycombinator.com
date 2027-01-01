@@ -26,6 +26,12 @@ A username identifies the current account, `false` means signed out and `null` m
 
 A page without an account header cannot establish sign-out. The applet can return to a page that identifies the reader. When proof and rows come from different documents, it can read the page again. [Profile reads](../src/page/people.ts) check both the foreground and fetched pages for private settings. Latest reads a separate public comments page. Leaders reads only public names and karma. Neither establishes foreground identity. A publication lookup on an unnamed form needs the fetched page to prove its own owner and rejects conflicting foreground proof.
 
+### Reading limits
+
+A standalone Hacker News break interrupts navigation. Only a clear wait or remaining duration gives a return time. A visit length alone cannot establish when reading resumes. A retry still needs a new response. Only Hacker News can change the account setting.
+
+[VisitLimit](../src/main/java/applet/VisitLimit.kt) keeps an optional timer in this installation’s appearance preferences. It counts visible time across short absences and counts down a break even while the applet is closed. It uses elapsed time in the current process and a wall clock checkpoint after restart. A forced exit before Android reports that the applet stopped can count time away as part of the visit. The timer stores durations and timestamps without an account name, page, draft or website control. It never edits the site or dismisses a site notice.
+
 ### Where changes happen
 
 Every site effect in [Actions](../src/main/java/applet/Actions.kt) is off. Dispatch checks the switch again. The separate movement commands only scroll. Adapter handlers and synthetic tests do not enable live changes. Story and comment votes, poll choices, favourites, Hide, flags, downvotes, vouching and reversals go to Hacker News. The reader also finishes replies, posts, edits, deletions, profile changes, password changes and logout there.

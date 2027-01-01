@@ -27,6 +27,16 @@ import androidx.compose.ui.platform.LocalWindowInfo
 
 @Composable
 fun News(reader: Reader, settings: Appearance) = CompositionLocalProvider(LocalProof provides reader.searcher) {
+    // A site break takes precedence over the tab bar, earlier previews and local controls.
+    if (reader.siteBreak) {
+        Column(Modifier.fillMaxSize().background(page).safeDrawingPadding()) {
+            Bar("Hacker News", detail = "Account time limit")
+            Notice(reader.notice.isNotEmpty(), reader.notice)
+            Interruption(reader)
+        }
+        Asking(reader.asking, reader.questions::tap) { reader.asking = null }
+        return@CompositionLocalProvider
+    }
     val density = LocalDensity.current
     val keyboard = WindowInsets.ime
     val bars = WindowInsets.navigationBars
