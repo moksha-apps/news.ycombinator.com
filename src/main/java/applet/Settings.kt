@@ -119,7 +119,7 @@ private fun ColumnScope.Settings(reader: Reader, settings: Appearance, body: Mod
                 Entry("Search settings", arrow = true) { reader.open("@search-settings") }
                 Entry("Saved and categories", arrow = true) { reader.open("@saved-settings") }
                 // Only what is saved has a size on this phone. The other pages are in memory, and they are counted.
-                Entry("Space used", "Threads and lists: " + pages(reader.previewCount()), value = if (size.isEmpty()) "" else "Saved $size", arrow = true) { reader.open("@settings/space") }
+                Entry("Space used", pages(reader.previewCount()) + " in memory", value = if (size.isEmpty()) "" else "Saved $size", arrow = true) { reader.open("@settings/space") }
                 if (activity != null) Entry("Browser and Moksha settings", arrow = true) { MokshaSettings.show(activity) }
                 Entry("About", arrow = true) { reader.open("@settings/about") }
             }
@@ -258,9 +258,9 @@ private fun ColumnScope.Space(reader: Reader, body: Modifier, end: Dp) {
     Rows("Space used", reader, body, end) {
         item("space") {
             Column {
-                Entry("Threads and lists", value = pages(pages))
+                Entry("Threads, lists and guides", value = pages(pages))
                 Entry("Saved stories and notes", value = size, arrow = true) { reader.open("@saved-settings") }
-                Action(if (pages == 0) "Nothing to clear" else "Clear threads and lists", Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 14.dp), enabled = pages > 0) {
+                Action(if (pages == 0) "Nothing to clear" else "Clear these pages", Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 14.dp), enabled = pages > 0) {
                     val before = pages
                     reader.clearPreviews()
                     pages = reader.previewCount()

@@ -18,6 +18,8 @@ Keep the discussion and article targets separate. The text reader displays Hacke
 
 [Fixed text handling](../src/page/fixed.ts) recognises seven Hacker News paths. They are `/newsguidelines.html`, `/newsfaq.html`, `/formatdoc`, `/newswelcome.html`, `/showhn.html`, `/security.html` and `/bookmarklet.html`. It adds a missing mobile viewport and limits wide content only on plain documents without forms, fields, frames, embedded content, editors or custom or shadow elements. The [public reader](../src/page/reading.ts) fetches these paths and individual long comments without credentials or redirects. It rejects a comment whose parent ID differs and keeps text chunks in order within feed limits. The [reading sheet](../src/main/java/applet/ReadingSheet.kt) requires the full answer. Done, Close and Back leave the underlying list or draft in place. A failed read offers Retry and the original page. This read never establishes a session or an action permission.
 
+The reading sheet can reuse one complete in-memory copy each of Show HN rules, Guidelines and FAQ for five minutes. Each copy has at most 1,000 parts and 96 KiB of encoded text. The batch reader builds it off the UI thread. The sheet checks the exact target, foreground and cache generation before accepting it. Dismissal cancels the read. Account changes, site interruptions and Clear these pages invalidate copies. Comments and failures never enter the cache.
+
 [Form checks](../src/page/forms.ts) compare the completed document with the original or known filled values. The applet asks before leaving if the page could hold edits or the check is inconclusive. A replacement process cannot restore text typed only on the website.
 
 ## Account proof and actions

@@ -413,6 +413,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             if (field == value) return
             if (field.isNotEmpty()) forgetPerson()
             field = value
+            guides.clear()
             forgetKept()
             // The page on screen was kept for someone else. The read in progress brings the live one.
             val old = displayed ?: return
@@ -518,6 +519,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private lateinit var archive: ArchivePages
     internal lateinit var sidePages: ReadingPages
         private set
+    internal val guides = GuideCopies()
     internal val documents = Opened<ReadingTarget?>(null)
     internal var document by documents
     private var searchAt = 0L
@@ -939,13 +941,14 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
 
     internal fun clearPreviews() {
         forgetKept()
+        guides.clear()
         profiles.clear()
         library.forgetIndex()
         recent.clear()
         past = emptyList()
     }
 
-    internal fun previewCount() = library.cachedPages + profiles.size + recent.size + history.count { it.kept != null } +
+    internal fun previewCount() = library.cachedPages + profiles.size + recent.size + guides.count() + history.count { it.kept != null } +
         pages.count { it.kept != null } + if (returning != null) 1 else 0
 
     private var problem by mutableStateOf("")
@@ -1451,6 +1454,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         endRequest()
         if (next != path) {
             landing = null
+            document = null
             past = emptyList()
             rememberPublicFeed()
         }
