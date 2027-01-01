@@ -77,7 +77,7 @@ private fun StoryMenu(reader: Reader) = Sheet(reader.storyMenu, { reader.storyMe
     if (domain.matches(Regex("[A-Za-z0-9./_-]{1,253}"))) Entry("More from $domain", symbol = "Globe") { close(); reader.open("/from?site=$domain") }
     if (article != null) {
         archiveLookup(article)?.let { archive ->
-            Entry("Find an archived copy", symbol = "Archive") { close(); reader.visit(archive, row.text("title"), "Archived copy") }
+            Entry("Find an archived copy", symbol = "Archive") { close(); reader.visit(archive, row.text("title"), "Archived copy", row) }
         }
     }
     reader.preferences?.let { rules ->

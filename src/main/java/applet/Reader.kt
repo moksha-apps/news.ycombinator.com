@@ -13,6 +13,7 @@ import computer.nirvana.moksha.client.PageMove
 import computer.nirvana.moksha.contracts.Bounds
 import computer.nirvana.moksha.contracts.Query
 import computer.nirvana.moksha.client.SessionSignal
+import computer.nirvana.moksha.runtime.LinkPanel
 import computer.nirvana.moksha.runtime.WebsiteSheet
 import computer.nirvana.moksha.runtime.DebugLayer
 import computer.nirvana.moksha.runtime.DebugRuns
@@ -467,6 +468,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     internal var siteLists: SiteLists? = null
     internal var preferences: Reading? = null
     internal var browse: (String) -> Unit = {}
+    internal var articlePanel: ((JSONObject, LeaveArticle) -> LinkPanel)? = null
     private var firstTextPost = false
     internal val storyMenus = Opened<JSONObject?>(null)
     private var storyRow by storyMenus
@@ -1495,7 +1497,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     /** Opens another website over the applet. It shares nothing with the Hacker News session. */
-    fun visit(url: String, title: String = "", detail: String = "") {
+    fun visit(url: String, title: String = "", detail: String = "", story: JSONObject? = null) {
         if (preferences?.external == true) return browse(url)
         val source = path
         signingIn = 0
@@ -1506,8 +1508,17 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 if (searching) lend(false)
                 val context = if (searching) "search" else "primary"
                 ask(context)
-                val panel = if (preferences?.showSource == false) null else sheet(title, detail)
-                if (!session.openLink(context, url, panel) && path == source) {
+                ensureActive()
+                if (source != path) return@launch
+                val header = if (preferences?.showSource == false) null else sheet(title, detail)
+                val visit = coroutineContext.job
+                val owner = searcher
+                val panel = if (header == null || story == null) null else articlePanel?.invoke(story) { action ->
+                    if (leaving === visit && path == source && !inWebsite) returnFromLink(context, source, owner, action)
+                }
+                val opened = if (panel == null) session.openLink(context, url, header)
+                    else session.openLink(context, url, header, panel)
+                if (!opened && path == source) {
                     notice = "Couldn’t open this link here. Try Open in browser in the story menu."
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -1516,6 +1527,23 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 if (path == source) notice = "Couldn’t open this link"
             }
         }
+    }
+
+    /** Close the same publisher page before navigating the applet. A second tap cannot run another action. */
+    private fun returnFromLink(context: String, source: String, owner: String?, action: () -> Unit) {
+        val scope = active ?: return
+        val returning = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                if (!session.showWebsite(context, false)) return@launch
+                ensureActive()
+                if (leaving !== coroutineContext.job || path != source || inWebsite) return@launch
+                leaving = null
+                if (owner == searcher) action() else say("Your account changed. Open the story again.")
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { recordFailure(error) }
+        }
+        leaving = returning
+        returning.start()
     }
 
     /** The site goes to the page in `goto` once the person has signed in, and then the applet comes back. */

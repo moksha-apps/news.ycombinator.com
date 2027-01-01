@@ -33,6 +33,7 @@ open class MainActivity : ComponentActivity() {
         val restored = savedInstanceState?.getBundle("reader")
         files.recall(savedInstanceState?.getBundle("files"))
         val settings = Appearance(getSharedPreferences("appearance", MODE_PRIVATE))
+        reader.articlePanel = { story, leave -> ArticlePanel(this, reader, settings, story, leave) }
         reader.activityChecks = ActivityChecks(reader, applicationContext)
         reader.siteLists = SiteLists(reader, getSharedPreferences("site-lists", MODE_PRIVATE))
         reader.preferences = Reading(getSharedPreferences("reading", MODE_PRIVATE))

@@ -1,6 +1,6 @@
 # Hacker News delivery and checks
 
-The [product spec](SPEC.md) describes what readers can do. The [interaction priorities](docs/interaction-priorities.md) rank the 93 journeys. This list compares the applet at `b88f38d` with the full design. A screen can be built while an older draft takes the wrong label or a gesture still needs a phone check.
+The [product spec](SPEC.md) describes what readers can do. The [interaction priorities](docs/interaction-priorities.md) rank the 93 journeys. The screen and flow tables compare the current source with the full design. A screen can be built while an older draft takes the wrong label or a gesture still needs a phone check.
 
 ## Work in priority order
 
@@ -19,7 +19,7 @@ The [product spec](SPEC.md) describes what readers can do. The [interaction prio
 - [ ] Confirm on a phone that a swipe starting on the fixed hint scrolls the words. Check short and long text, paste near the limit, whole parent, Keep and View at 88%, 100%, 130% and 200% in portrait and landscape. Verify the bottom edge, focus, selection, keyboard dismissal and hardware keys. The source fixes for the hint and Keep wording have only host evidence.
 - [ ] In [Gestures.kt](src/main/java/applet/Gestures.kt), [Overlays.kt](src/main/java/applet/Overlays.kt) and Stage, try double taps on More, delayed sheets, a missing opening control, taps on the shade during entry, drags, interrupted turns and predictive Back. Check short pages and pages with a keyboard. Only the intended control should fire. Check TalkBack focus after movement, accessible exits and individual fades with motion off.
 
-### 3. Verify the reading sheet and finish three partial screens
+### 3. Verify the reading sheet, leaders and alerts
 
 - [ ] **02/07 and 05/13.** Use Done, Close and Back on the [reading sheet](src/main/java/applet/ReadingSheet.kt). Verify that each returns to Show, About or the same unfinished submission without a leave question. Interrupt a long comment read and try the original page when no text is available. See [Feed.kt](src/main/java/applet/Feed.kt), [Submit.kt](src/main/java/applet/Submit.kt) and [Settings.kt](src/main/java/applet/Settings.kt).
 - [ ] **03/15.** Capture one completed phone reading of Leaders with points for all ten leading rows together. An earlier observation described ten but the available image showed four during loading. Check the missing count and ten-minute pause after a failed read in [People.kt](src/main/java/applet/People.kt).
@@ -29,7 +29,7 @@ The [product spec](SPEC.md) describes what readers can do. The [interaction prio
 
 - [ ] Keep every site write on Hacker News until its exact markup and result have been observed and reviewed, one operation and direction at a time. Record only structural evidence. Require a current owner, document, target, visible unique control, attempt and positive result. Exercise duplicates, delayed dispatch, missing rows and account changes on controlled pages. The [site notes](docs/site.md) explain why even Hide stays off.
 - [ ] Reconcile the [Android interaction suite](src/androidTest/java/applet/InteractionTest.kt) with the disabled Hide and vote paths before treating it as acceptance evidence. Decide whether those cases should assert website handoff or run against separately enabled fixtures. Keep account creation, recovery, challenges, submissions, edits and deletions on the visible site. Check real eligibility through supplied controls, never assumed karma or time limits.
-- [ ] For **02/19 to 02/30 and 09/05**, the platform would need to host a persistent, expandable story with its original target over articles, archives, reader pages and PDFs. Verify tuck, expand, reader-first entry and return without changing the subject. For **09/10 and 09/11**, report reader storage only if the platform actually keeps and measures those pages.
+- [ ] For **02/19 to 02/30 and 09/05**, check [the story panel](src/main/java/applet/ArticlePanel.kt) on a linked page, an archive, a reader page and a PDF offer. Follow a publisher link before opening the comments, then confirm the original story is still the target. Check Fold, expand, Save, Share, the full thread and Back. Exercise an interrupted preview and a failed page. The runtime controls the loading, error, size and file screens. For **09/10 and 09/11**, report reader storage only if the platform actually keeps and measures those pages.
 - [ ] For **03/16, 08/01, 08/11 and 08/15**, show totals only if the site supplies reliable counts. A page of results cannot establish lifetime submissions, comments or accounts per colour.
 
 ## Decisions for the developer
@@ -42,7 +42,7 @@ The [product spec](SPEC.md) describes what readers can do. The [interaction prio
 
 Each screen number follows its area number. ✅ means the screen is implemented in source. Partial means a remaining limitation described in the row. Website means the applet prepares or displays the action and the reader finishes it on the site. Blocked means the design requires a site-owned step, unavailable data or a platform capability. A working list can contain a website button. A menu specifically offering that action counts as Website.
 
-Of 246 screens, 166 are built, 3 partial, 41 website handoffs and 36 blocked. Of 93 flows, 59 have the requested route, 27 require a website step and 7 have a remaining limitation. Flows count the final action once. Authentication and owner edits therefore count as website journeys even where their native screens are blocked. A draft flow covers keeping or reopening local words. Posting is a separate flow.
+Of 246 screens, 172 are built, 9 partial, 42 website handoffs and 23 blocked. Of 93 flows, 60 have the requested route, 27 require a website step and 6 have a remaining limitation. Flows count the final action once. Authentication and owner edits therefore count as website journeys even where their native screens are blocked. A draft flow covers keeping or reopening local words. Posting is a separate flow.
 
 ### 01 Start and account
 
@@ -100,18 +100,18 @@ See [Shell.kt](src/main/java/applet/Shell.kt), [Feed.kt](src/main/java/applet/Fe
 | 02/16 | Share | ✅ |
 | 02/17 | Copied | ✅ |
 | 02/18 | More from a site | ✅ |
-| 02/19 | Page with the story | Blocked · Platform link panel without a story dock. |
-| 02/20 | Pulled up for the comments | Blocked · Platform link panel without a story dock. |
-| 02/21 | Tucked while reading | Blocked · Platform link panel without a story dock. |
-| 02/22 | Page loading | Blocked · Platform link panel without a story dock. |
-| 02/23 | Upvoted from the page | Blocked · Platform link panel without a story dock. |
-| 02/24 | Saved from the page | Blocked · Platform link panel without a story dock. |
-| 02/25 | Page options | Blocked · Platform link panel without a story dock. |
-| 02/26 | Page won’t open | Blocked · Platform link panel without a story dock. |
-| 02/27 | Reader view | Blocked · Platform link panel without a story dock. |
-| 02/28 | Text size | Blocked · Platform link panel without a story dock. |
-| 02/29 | Archived copy | Blocked · Platform link panel without a story dock. |
-| 02/30 | PDF | Blocked · Platform link panel without a story dock. |
+| 02/19 | Page with the story | ✅ · The original story stays over the linked page. |
+| 02/20 | Pulled up for the comments | ✅ · Expand for a public preview and open the full thread. |
+| 02/21 | Tucked while reading | ✅ · A tap on the line restores story actions. |
+| 02/22 | Page loading | Partial · The applet stays visible until the page opens. |
+| 02/23 | Upvoted from the page | Website · The site must confirm a vote. |
+| 02/24 | Saved from the page | ✅ · Uses the local library. |
+| 02/25 | Page options | Partial · Archive lookup is in the story menu. |
+| 02/26 | Page won’t open | Partial · Browser retry. Use the story menu for an archive. |
+| 02/27 | Reader view | ✅ · Available where the platform finds an article. |
+| 02/28 | Text size | Partial · Page size and applet size are separate. |
+| 02/29 | Archived copy | ✅ · The original story stays with the archive. |
+| 02/30 | PDF | Partial · File details and viewer handoff depend on the browser. |
 | 02/31 | Loading | ✅ |
 | 02/32 | Refreshed | ✅ |
 | 02/33 | End of the list | ✅ |
@@ -132,9 +132,9 @@ See [Shell.kt](src/main/java/applet/Shell.kt), [Feed.kt](src/main/java/applet/Fe
 | 2.6 | Flag a story | Website |
 | 2.7 | Share a story or its discussion | ✅ |
 | 2.8 | See more from the same site | ✅ |
-| 2.9 | Read the linked page with the story at hand | Partial · No docked story. |
+| 2.9 | Read the linked page with the story at hand | ✅ · Preview up to 14 comments, then open the thread. |
 | 2.10 | Read in reader view and change text size | Partial · Reader controls belong to the link panel. |
-| 2.11 | Find an archived copy | Partial · Open the archive from the menu. No dock. |
+| 2.11 | Find an archived copy | Partial · Use the story menu to open an archive with the same story. |
 | 2.12 | Read the rules for Show HN | ✅ · Done returns to the same screen. |
 
 ### 03 More lists
@@ -456,7 +456,7 @@ See [Settings.kt](src/main/java/applet/Settings.kt), [Reading.kt](src/main/java/
 | 09/02 | Time limit | Website |
 | 09/03 | Comment delay | Website |
 | 09/04 | Start on | ✅ |
-| 09/05 | Open links | Blocked · No automatic article reader or dock. |
+| 09/05 | Open links | Partial · Story panel toggle. Reader-first applies to text posts. |
 | 09/06 | Muted | ✅ |
 | 09/07 | Mute a word | ✅ |
 | 09/08 | Reply alerts | Partial · No system permission. |

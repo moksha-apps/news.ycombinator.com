@@ -177,13 +177,14 @@ private fun Title(row: JSONObject, reader: Reader, name: String, age: String, ro
 
 /** Upvote, comments, save, share and the rest. The columns keep their places in every row. */
 @Composable
-private fun Marks(row: JSONObject, reader: Reader, kept: SavedLook?) {
+internal fun Marks(row: JSONObject, reader: Reader, kept: SavedLook?, leave: LeaveArticle? = null, comments: (() -> Unit)? = null) {
+    fun open(action: () -> Unit) = if (leave == null) action() else leave.open(action)
     val id = row.text("id")
     // Every page and every proof asks this again, and the answer is mostly the same. Then the row is not drawn again.
     // Nothing keeps an earlier answer, also not under another page: it is about the person, and goes with their proof.
     val vote by remember(row, reader) { derivedStateOf(Vote.looks) { reader.actions.voteOf(row) } }
     val score = vote.score
-    val comments = row.text("comments")
+    val countText = row.text("comments")
     val job = row.jobRow
     // Another list may have come to the front since the finger landed.
     val inert = LocalInert.current
@@ -199,21 +200,25 @@ private fun Marks(row: JSONObject, reader: Reader, kept: SavedLook?) {
                 Mark("Vote", score?.let(::grouped) ?: "", vote.spoken + if (points == null) "" else ", $points",
                     on = vote.on, tint = up, count = score, enabled = vote.act != null, sure = vote.known) {
                     // What was shown is what the finger answered.
-                    if (!inert()) reader.actions.voteOf(row).takeIf { Vote.looks.equivalent(it, vote) }?.act?.invoke()
+                    if (!inert()) open { reader.actions.voteOf(row).takeIf { Vote.looks.equivalent(it, vote) }?.act?.invoke() }
                 }
             }
             else Spacer(Modifier.weight(1f))
             val rules = reader.preferences
             val fresh by remember(row, rules) { derivedStateOf { rules?.newCount(row) ?: 0 } }
-            val total = count(comments).toIntOrNull() ?: 0
-            Discussion(total.takeIf { comments.isNotBlank() }, fresh, Modifier.weight(1.2f)) { if (!inert()) reader.item(id) }
+            val total = count(countText).toIntOrNull() ?: 0
+            Discussion(total.takeIf { countText.isNotBlank() }, fresh, Modifier.weight(1.2f)) {
+                if (!inert()) comments?.invoke() ?: reader.item(id)
+            }
         }
         // Saving another story leaves this row as it is.
         val saved = kept != null || remember(id, reader) { derivedStateOf { reader.library.has(id) } }.value
         Mark("Saved", "", if (saved) "Saved, change categories" else "Save",
             Modifier.weight(.8f).held("Choose categories") { kept?.choose?.invoke() ?: reader.save(row) }, saved) { if (!inert()) kept?.choose?.invoke() ?: reader.keep(row) }
         Mark("Share", "", "Share", Modifier.weight(.8f)) { if (!inert()) reader.sharing = row }
-        IconAction("More", "Story options", muted) { if (inert()) Unit else if (kept == null) reader.storyMenu = row else kept.menu() }
+        IconAction("More", "Story options", muted) {
+            if (!inert()) open { if (kept == null) reader.storyMenu = row else kept.menu() }
+        }
     }
 }
 

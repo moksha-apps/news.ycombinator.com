@@ -73,7 +73,7 @@ internal fun Reader.siteText(path: String): Pair<String, String>? = when (path) 
 }
 
 /** Opens a link from a text. On Hacker News itself only pages known to be for reading open. */
-internal fun Reader.link(value: String, title: String = "", detail: String = "") {
+internal fun Reader.link(value: String, title: String = "", detail: String = "", story: JSONObject? = null) {
     if (value.length > 2048) return
     val url = runCatching { java.net.URI(value) }.getOrNull() ?: return
     if (url.scheme !in listOf("https", "http") || url.host == null || url.rawUserInfo != null) return
@@ -89,7 +89,7 @@ internal fun Reader.link(value: String, title: String = "", detail: String = "")
             // Any other address can change something with the person's session, so a tap in a text never opens it.
             else -> notice = "This link isn’t a page to read, so it was not opened."
         }
-    } else visit(value, title, detail)
+    } else visit(value, title, detail, story)
 }
 
 internal fun Reader.article(story: JSONObject) {
@@ -97,7 +97,7 @@ internal fun Reader.article(story: JSONObject) {
     if (url.isNotEmpty()) {
         preferences?.mark(story)
         val label = listOfNotNull(pdfContext(url), facts(story)).joinToString(" · ")
-        link(url, story.text("title"), label)
+        link(url, story.text("title"), label, story)
     }
     else if (route != "/item") item(story.text("id"))
 }

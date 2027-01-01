@@ -1,5 +1,6 @@
 import { FEED_RECORD_BYTES_MAX, type FeedLoad, type PageRecordInput } from "@nirvanacp/moksha/page";
 import { sections } from "../adapter/info.ts";
+import { head, threadParts } from "../adapter/item.ts";
 import { richText } from "../adapter/read.ts";
 import { ORIGIN, type TextPart, validItemId } from "../model.ts";
 import { fixedTexts, isPlain } from "./fixed.ts";
@@ -57,7 +58,22 @@ function textRows(parts: TextPart[]): PageRecordInput[] {
   }));
 }
 
-/** Only the fixed guide names and positive comment IDs can select a public document. */
+/** A bounded public preview. The full discussion still reads the live item and its own controls. */
+function preview(doc: Document, id: string): PageRecordInput[] {
+  const table = doc.querySelector("table.fatitem");
+  const top = table && head.read(table);
+  if (!top?.story || top.story.id !== id) throw Error("Discussion unavailable");
+  const tree = doc.querySelector("table.comment-tree");
+  const comments = tree ? threadParts(tree, { max: 14, bytes: 120_000 }).parts[0] : [];
+  if (!comments.length && parseInt(top.story.comments || "0", 10) > 0) throw Error("Comments unavailable");
+  const rows = comments.map(({ key, value }) => {
+    const { id, author, age, depth, parent, parts, tooLong, killed } = value;
+    return { key, value: { id, author, age, depth, parent, parts, tooLong, killed, replyLink: !!value.canReply } };
+  });
+  return [{ key: "story", value: { id, count: rows.length, form: top.canComment } }, ...rows];
+}
+
+/** Only fixed guide names and positive item IDs can select a public document. */
 export const loadReading: FeedLoad = async (key, signal, feed) => {
   const [kind, name] = JSON.parse(key);
   if (location.origin !== ORIGIN || typeof name !== "string") throw Error("Open Hacker News first");
@@ -68,6 +84,8 @@ export const loadReading: FeedLoad = async (key, signal, feed) => {
     const guide = sections.read(page.documentElement);
     if (!guide) throw Error("Page unavailable");
     rows = textRows(guide.parts);
+  } else if (kind === "thread" && validItemId(name)) {
+    rows = preview(await readPage("/item?id=" + name, signal), name);
   } else if (kind === "comment" && validItemId(name)) {
     const page = await readPage("/item?id=" + name, signal);
     const parent = page.querySelector("table.fatitem tr.athing");
