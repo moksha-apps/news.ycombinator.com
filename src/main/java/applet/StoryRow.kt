@@ -29,6 +29,9 @@ import androidx.compose.ui.layout.Layout
 // One story, the same way in every list.
 
 private val duration = Regex("""^(\d+) (minute|hour|day|week|month|year)s? ago$""")
+/** Add "ago" only to durations. Hacker News also gives absolute dates and "now". */
+internal fun ageInSentence(age: String): String = if (duration.matches(age)) compactAge(age) + " ago" else age
+
 fun compactAge(age: String): String {
     val match = duration.matchEntire(age) ?: return age
     val (number, period) = match.destructured

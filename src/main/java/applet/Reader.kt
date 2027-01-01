@@ -94,11 +94,14 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             if (from.isNotEmpty() && from != by) stripped = true
             if (from.isNotEmpty() && from == by) stamped(row) else publicRow(row)
         }
-        private val plain by lazy { raw.map(::publicRow) }
+        // Unproven rows were already stripped above. Do not visit every nested comment twice.
+        private val plain by lazy { if (by == null || by !in from) raw else raw.map(::publicRow) }
         val shown get() = if (by != null && by == proof) raw else plain
         /** The same rows, as an earlier part of a list that grew. */
-        fun earlier() = Read(raw.map { JSONObject().apply { for (key in it.keys()) put(key, it.get(key)) }.put("earlier", true) }, by, from)
-        fun without(ids: Set<String>) = Read(raw.filter { it.text("id") !in ids }, by, from)
+        fun earlier() = if (raw.all { it.optBoolean("earlier") }) this else
+            Read(raw.map { JSONObject().apply { for (key in it.keys()) put(key, it.get(key)) }.put("earlier", true) }, by, from)
+        fun without(exclude: Set<String>) = if (exclude.isEmpty() || ids.none { it in exclude }) this else
+            Read(raw.filter { it.text("id") !in exclude }, by, from)
         /** The document these rows were read in. Empty when they do not say. */
         val page get() = pageOf(from.firstOrNull().orEmpty())
         /** The one reading of the page that all of this came from. Empty when it does not say, or says two. */
@@ -107,7 +110,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         fun repeats(other: Read) = reading.isNotEmpty() && reading == other.reading && by == other.by && from == other.from && ids == other.ids
         /** It names another document or person than [now], which is proven. */
         fun strange(now: String) = from.any { it != now }
-        val ids get() = raw.map { it.text("id") }
+        val ids = raw.map { it.text("id") }
     }
     /** The document whose reader was proven last and that reader, as its rows name them. Empty without a proof. */
     private var seen by mutableStateOf("")
@@ -321,10 +324,13 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     /** The next page is no longer asked for by itself. The person can still ask for it. */
     internal val tiring get() = barren >= BARREN
     private fun grow(page: Read) {
-        val fresh = page.without(older.flatMapTo(HashSet()) { it.ids })
+        val fresh = if (older.isEmpty()) page else page.without(older.flatMapTo(HashSet()) { it.ids })
         // Reading the last page again after Back is no reason to go on by itself. Rows that were not there before are.
-        val had = if (extending) emptySet() else reads.orEmpty().flatMapTo(HashSet()) { it.ids }
-        if (fresh.ids.any { it !in had }) barren = 0 else if (extending) barren++
+        if (extending) barren = if (fresh.ids.isEmpty()) barren + 1 else 0
+        else if (barren != 0) {
+            val had = reads.orEmpty().flatMapTo(HashSet()) { it.ids }
+            if (fresh.ids.any { it !in had }) barren = 0
+        }
         unlink()
         place(older + fresh)
     }
@@ -364,8 +370,13 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
     /** Brings the site back to the list after an action on another page. What is on screen stays. */
     internal fun reload() {
-        if (!path.startsWith("@") && !inWebsite && !formShown) active?.launch {
-            try { bring(tail) }
+        if (path.startsWith("@") || inWebsite || formShown) return
+        val target = tail
+        val prior = watch
+        val opened = visit
+        active?.launch {
+            if (watch !== prior || visit != opened || target != tail || inWebsite || formShown) return@launch
+            try { bring(target) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { recordFailure(error) }
         }
@@ -1128,8 +1139,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private var visit = 0
     /** Brings the site to another page. Whoever calls this has made sure that no words there are lost. */
     internal suspend fun bring(target: String): Boolean {
+        currentCoroutineContext().ensureActive()
         visit++
-        return session.loadPath("primary", target)
+        val loaded = session.loadPath("primary", target)
+        currentCoroutineContext().ensureActive()
+        return loaded
     }
 
     /**

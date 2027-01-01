@@ -51,9 +51,18 @@ internal fun Feed(reader: Reader, modifier: Modifier) {
     val current = main.indexOfFirst { it.path == reader.floor }.coerceAtLeast(0)
     val pager = rememberPagerState(current) { main.size }
     val latest by rememberUpdatedState(current)
-    LaunchedEffect(current) { if (pager.currentPage != current) pager.animateScrollToPage(current, animationSpec = Motion.page()) }
+    LaunchedEffect(current) {
+        // A tap on a distant tab should not lay out unrelated lists on the way there.
+        when (abs(pager.currentPage - current)) {
+            0 -> Unit
+            1 -> pager.animateScrollToPage(current, animationSpec = Motion.page())
+            else -> pager.scrollToPage(current)
+        }
+    }
     LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.drop(1).collect { if (it != latest && reader.onMainList) reader.choose(main[it].path) }
+        snapshotFlow { pager.settledPage }.drop(1).collect {
+            if (it != latest && reader.onMainList && reader.floor == main[latest].path) reader.choose(main[it].path)
+        }
     }
     Bar("Hacker News", big = true, divided = false) {
         IconAction("Post", "Submit a story") { if (reader.signedOut) reader.needs = "submit" else reader.open("@post") }
@@ -124,11 +133,12 @@ private fun Strip(symbol: String, text: String, open: () -> Unit) = Column(Modif
 /** Fades loaded content in where its placeholders were. Content that was there from the start does not fade. */
 @Composable
 private fun arrival(waiting: Boolean): Animatable<Float, *> {
-    val shown = remember { Animatable(1f) }
-    val before = remember { booleanArrayOf(waiting) }
+    // Set the starting opacity while only the placeholder is visible. Otherwise a slow frame
+    // can draw the loaded rows at full opacity before the animation starts.
+    val shown = remember { Animatable(if (waiting) 0f else 1f) }
     LaunchedEffect(waiting) {
-        if (before[0] && !waiting) { shown.snapTo(0f); shown.animateTo(1f, Motion.quick()) }
-        before[0] = waiting
+        if (waiting) shown.snapTo(0f)
+        else if (shown.value < 1f) shown.animateTo(1f, Motion.quick())
     }
     return shown
 }
@@ -181,14 +191,15 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: 
         val last by rememberUpdatedState(remember(rows, room) {
             rows?.takeIf { room >= it.size }?.takeLast(5)?.mapTo(HashSet<Any>()) { it.text("id") }.orEmpty()
         })
-        if (grows) LaunchedEffect(scroll) {
+        if (grows && !covered) LaunchedEffect(scroll, path) {
+            fun ready() = path == reader.path && !moving() && !reader.turning && !(tabbed && reader.covered) &&
+                reader.mayExtend && !reader.tiring && scroll.firstVisibleItemIndex > 0
             snapshotFlow {
-                !(tabbed && reader.covered) && reader.mayExtend && !reader.tiring && scroll.firstVisibleItemIndex > 0 &&
-                    scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.key.let { last.isNotEmpty() && (it == "end" || it in last) }
-            }.collect { if (it) reader.extend() }
+                ready() && scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.key.let { last.isNotEmpty() && (it == "end" || it in last) }
+            }.collect { if (it && ready()) reader.extend() }
         }
         // Rows that are still fading in are not there to be tapped.
-        val faint = remember(arrived) { { arrived.value < .5f } }
+        val faint = remember(arrived, waiting) { { !waiting && arrived.value < .5f } }
         Box(Modifier.weight(1f).fillMaxWidth().background(page)) {
             Pull(front && !covered && reader.refreshing, Modifier.fillMaxSize(), { reader.refresh() }) {
                 Resting(faint) { LazyColumn(Modifier.fillMaxSize(), if (waiting) rememberLazyListState() else scroll,
@@ -209,7 +220,7 @@ internal fun Listing(reader: Reader, end: Dp, path: String = reader.path, near: 
                         // Under a story's head it takes what the head leaves, on its own page the whole of it.
                         Middle(if (reader.detail == null || reader.threadStory == null || reader.onBoard) .72f else .46f) { Nothing(reader) }
                     }
-                    else items(list.take(room), key = { it.getString("id") }, contentType = { it.has("parts") }) { Placed(it, reader, arrived, false) }
+                    else items(list.visibleRows(room), key = { it.getString("id") }, contentType = { it.has("parts") }) { Placed(it, reader, arrived, false) }
                     if (list != null && room < list.size) return@LazyColumn
                     if (reader.searching && list != null) item(key = "pages") { if (list.isNotEmpty()) MoreResults(reader) }
                     if (reader.route == "/item") item(key = "rest") { ThreadFooter(reader) }
@@ -253,7 +264,7 @@ private fun LazyListScope.tab(path: String, reader: Reader, rows: List<JSONObjec
             if (reader.goesOn) item(key = "end") { ListEnd(reader, false, true) }
         }
         else -> {
-            items(rows.take(room), key = { it.getString("id") }, contentType = { "story" }) { Placed(it, reader, arrived, true) }
+            items(rows.visibleRows(room), key = { it.getString("id") }, contentType = { "story" }) { Placed(it, reader, arrived, true) }
             if (front && room >= rows.size) item(key = "end") { ListEnd(reader, covered, false) }
         }
     }
@@ -270,11 +281,13 @@ private fun roomFor(staged: Boolean, waiting: Boolean, size: Int, scroll: LazyLi
     var room by remember { mutableIntStateOf(if (staged && !at && scroll.firstVisibleItemIndex == 0) first else Int.MAX_VALUE) }
     LaunchedEffect(waiting) {
         if (waiting) return@LaunchedEffect
-        while (room < SCREEN_ROWS) { withFrameNanos { }; room += step }
+        while (room < minOf(size, SCREEN_ROWS)) { withFrameNanos { }; room += step }
         room = Int.MAX_VALUE
     }
     return if (at) size else minOf(room, size)
 }
+
+private fun List<JSONObject>.visibleRows(room: Int) = if (room >= size) this else subList(0, room)
 
 /** Both lists have the same rows in the same order. */
 private fun sameRows(one: List<JSONObject>, other: List<JSONObject>?) =
@@ -294,14 +307,23 @@ private fun handed(rows: List<JSONObject>?, on: Boolean, scroll: LazyListState, 
     val step = remember(rows) {
         val before = last.rows
         if (!on || rows == null || before == null || before === rows || last.owner != owner()) return@remember null
-        val known = before.associateBy { it.text("id") }
-        if (rows.none { row -> known[row.text("id")].let { it != null && it !== row } }) null
-        else Handover(known, Snapshot.withoutReadObservation { scroll.firstVisibleItemIndex - 1 }.coerceAtLeast(0))
+        // Only the window on screen needs a staged replacement. A long list can contain hundreds
+        // of earlier stories, and rows outside this window should immediately use current data.
+        val from = Snapshot.withoutReadObservation { scroll.firstVisibleItemIndex - 1 }.coerceAtLeast(0)
+        if (from >= minOf(before.size, rows.size)) return@remember null
+        val known = before.subList(from, minOf(before.size, from + SCREEN_ROWS)).associateBy { it.text("id") }
+        val window = rows.subList(from, minOf(rows.size, from + SCREEN_ROWS))
+        if (window.none { row -> known[row.text("id")].let { it != null && it !== row } }) null
+        else Handover(known, from)
     }
-    val shown = if (step == null || rows == null || step.taken > SCREEN_ROWS || last.owner != owner()) rows
-        else rows.mapIndexed { index, row -> if (index - step.from in 0 until step.taken) row else step.before[row.text("id")] ?: row }
+    val shown = if (step == null || rows == null || step.taken >= SCREEN_ROWS || last.owner != owner()) rows
+        else ArrayList(rows).apply {
+            for (index in step.from + step.taken until minOf(size, step.from + SCREEN_ROWS)) {
+                step.before[get(index).text("id")]?.let { this[index] = it }
+            }
+        }
     SideEffect { last.rows = shown; last.owner = owner() }
-    LaunchedEffect(step) { if (step != null) while (step.taken <= SCREEN_ROWS) { withFrameNanos { }; step.taken += 3 } }
+    LaunchedEffect(step) { if (step != null) while (step.taken < SCREEN_ROWS) { withFrameNanos { }; step.taken += 3 } }
     return shown
 }
 /** More rows than fit on a phone. */

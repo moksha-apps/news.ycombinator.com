@@ -13,6 +13,7 @@ The [product spec](SPEC.md) describes what readers can do. The [interaction prio
 
 ### 2. Finish the editor and check input
 
+- [ ] Tap Top, Show, Best and Top consecutively. Check that distant taps go directly to the selected list. Swipe one tab and reverse the swipe. Load three pages and return to the same row. Open another list during a page request and check that it cannot append to the new list. Verify that an older discussion and job display an absolute date without a second "ago".
 - [ ] Repeat an archive search after changing its words and filters. Confirm that only the final attempt supplies suggestions, results and errors. Leave during Show more, return within two minutes and verify the same page and position. Try a site filter that excludes every result from one page. Change accounts during a pending search and check that no earlier rows or words reappear.
 
 - [ ] Under a comment card with the keyboard open, scrolling to the top by hand hides the box's lower edge. In landscape at 200% text with the keyboard open, even one line cannot be shown whole. Adjust the space for the card, editor, hint and format bar in Composer. Keep a complete editable line and the cursor reachable after manual scroll, rotation and keyboard changes.
