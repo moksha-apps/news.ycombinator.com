@@ -219,8 +219,11 @@ internal fun Marks(row: JSONObject, reader: Reader, kept: SavedLook?, leave: Lea
         }
         // Saving another story leaves this row as it is.
         val saved = kept != null || remember(id, reader) { derivedStateOf { reader.library.has(id) } }.value
-        Mark("Saved", "", if (saved) "Saved, change categories" else "Save",
-            Modifier.weight(.8f).held("Choose categories") { kept?.choose?.invoke() ?: reader.save(row) }, saved) { if (!inert()) kept?.choose?.invoke() ?: reader.keep(row) }
+        val waiting = leave != null && reader.shelf.busy
+        Mark("Saved", "", if (waiting) "Updating Saved" else if (saved) "Saved, change categories" else "Save",
+            Modifier.weight(.8f).held("Choose categories") {
+                if (!waiting && !inert()) kept?.choose?.invoke() ?: reader.save(row)
+            }, saved, enabled = !waiting) { if (!inert()) kept?.choose?.invoke() ?: reader.keep(row) }
         Mark("Share", "", "Share", Modifier.weight(.8f)) { if (!inert()) reader.sharing = row }
         IconAction("More", "Story options", muted) {
             if (!inert()) open { if (kept == null) reader.storyMenu = row else kept.menu() }

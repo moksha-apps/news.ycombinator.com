@@ -93,11 +93,16 @@ internal class Shelf(private val reader: Reader) {
         else -> null
     })
 
+    /** Only a result for this story or one of its comments may appear over an outside article. */
+    private fun receipt(id: String?, text: String, offer: String = "", action: () -> Unit = {}) {
+        reader.said = Reader.Said(text, offer, action, id)
+    }
+
     /**
      * Runs one change at a time. A sheet stays open and says why when it fails. [change] gets the press that asked for
      * it, for what it opens at its end.
      */
-    fun act(by: Tap? = pressed(), change: suspend (Tap?) -> Unit) {
+    fun act(by: Tap? = pressed(), itemId: String? = null, change: suspend (Tap?) -> Unit) {
         if (busy) return
         val scope = reader.foreground() ?: return
         busy = true
@@ -111,28 +116,29 @@ internal class Shelf(private val reader: Reader) {
             } catch (error: Exception) {
                 val reason = (error as? LibraryError)?.message ?: "Couldn’t reach your saved stories. Try again."
                 // Another sheet may be open by now, and the reason is not about that one.
-                if (from == null || sheet !== from) reader.say(reason) else problem = reason
+                if (from == null || sheet !== from) receipt(itemId, reason) else problem = reason
             } finally { busy = false }
         }
     }
 
     /** The bookmark under a story. One tap saves it, and a saved one opens its categories. */
     fun keep(story: JSONObject, by: Tap? = pressed()) {
-        if (reader.preferences?.prompt == true || library.has(story.text("id"))) return choose(story, by)
-        act {
+        val id = story.text("id")
+        if (reader.preferences?.prompt == true || library.has(id)) return choose(story, by)
+        act(by, id) {
             library.load()
-            if (!library.has(story.text("id"))) library.save(reader.whole(story), null, "", reader.defaultFolders())
-            reader.say("Saved", "Add to category") { choose(story) }
+            if (!library.has(id)) library.save(reader.whole(story), null, "", reader.defaultFolders())
+            receipt(id, "Saved", "Add to category") { choose(story) }
         }
     }
 
-    fun choose(story: JSONObject, by: Tap? = pressed()) = act(by) {
+    fun choose(story: JSONObject, by: Tap? = pressed()) = act(by, story.text("id")) {
         library.load()
         val record = library.find(story.getString("id"))
         show(if (record != null) ShelfSheet.Sorting(listOf(record)) else ShelfSheet.Save(story, null, reader.defaultFolders()), it)
     }
 
-    fun save(form: ShelfSheet.Save) = act {
+    fun save(form: ShelfSheet.Save) = act(itemId = form.story.text("id")) {
         val note = form.note
         val chosen = form.chosen
         try { library.save(reader.whole(form.story), form.record, note.trim(), chosen) }
@@ -152,12 +158,13 @@ internal class Shelf(private val reader: Reader) {
             show(null)
         }
         val names = library.names(chosen)
-        reader.say(if (names.isEmpty()) "Saved" else "Saved to " + names.joined(), if (names.isEmpty()) "Add to category" else "Change") { choose(form.story) }
+        receipt(form.story.text("id"), if (names.isEmpty()) "Saved" else "Saved to " + names.joined(),
+            if (names.isEmpty()) "Add to category" else "Change") { choose(form.story) }
     }
 
     fun sort(form: ShelfSheet.Sorting) {
         if (form.add.isEmpty() && form.detach.isEmpty()) return show(null)
-        act {
+        act(itemId = form.ids.singleOrNull()) {
             val add = form.add
             val detach = form.detach
             form.ids.chunked(100).forEach { library.bulk(it.toSet(), add, detach) }
@@ -167,7 +174,7 @@ internal class Shelf(private val reader: Reader) {
             }
             val one = form.records.singleOrNull()
             val now = library.names((one?.folderIds().orEmpty() + add) - detach)
-            reader.say(when {
+            receipt(form.ids.singleOrNull(), when {
                 one == null -> stories(form.ids.size) + " sorted"
                 now.isEmpty() -> "In no category. Still in saved."
                 else -> "In " + now.joined()

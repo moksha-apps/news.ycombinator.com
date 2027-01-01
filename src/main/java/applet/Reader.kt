@@ -383,7 +383,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     /** What just happened, with one step such as Undo. */
-    class Said(val text: String, val offer: String, val act: () -> Unit)
+    class Said(val text: String, val offer: String, val act: () -> Unit, val savedId: String? = null)
     var said: Said? by Owned { searcher }
     fun say(text: String, offer: String = "", act: () -> Unit = {}) { said = Said(text, offer, act) }
     internal val questions = Owned<Question> { searcher }

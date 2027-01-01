@@ -115,10 +115,10 @@ internal class ArticlePanel(
                 }
                 Symbol(if (expanded) "Down" else "Up", muted, 20)
             }
-            if (tucked) return@Column
-            Box(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp)) {
+            if (!tucked) Box(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp)) {
                 Marks(story, reader, null, leave, ::expand)
             }
+            SaveReceipt()
             if (!expanded) return@Column
             Divider()
             Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -183,6 +183,22 @@ internal class ArticlePanel(
             }
             if (page?.form == true) Foot {
                 Action("Add a comment", Modifier.fillMaxWidth(), symbol = "Reply") { leave.open { reader.answer(id) } }
+            }
+        }
+    }
+
+    /** The applet's usual message is covered by the publisher. Never surface an unrelated action here. */
+    @Composable
+    private fun SaveReceipt() {
+        val result = reader.said?.takeIf { message ->
+            val saved = message.savedId
+            saved != null && (saved == id || preview?.rows?.any { it.text("id") == saved } == true)
+        }
+        Passing(result, result?.text.orEmpty(), { if (reader.said === result) reader.said = null },
+            result?.offer.orEmpty(), Modifier.padding(bottom = if (result == null) 0.dp else 8.dp)) {
+            if (reader.said === it && reader.searcher == owner) {
+                reader.said = null
+                it.act()
             }
         }
     }
