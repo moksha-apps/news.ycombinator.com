@@ -1,12 +1,12 @@
 # Hacker News delivery and checks
 
-The [product spec](SPEC.md) describes what readers can do. The [interaction priorities](docs/interaction-priorities.md) rank the 93 journeys. The screen and flow tables compare the current source with the full design. A screen can be built while an older draft takes the wrong label or a gesture still needs a phone check.
+The [product spec](SPEC.md) describes what readers can do. The [interaction priorities](docs/interaction-priorities.md) rank the 93 journeys. The screen and flow tables compare the current source with the full design. A screen can be built while a gesture or a recovery path still needs a phone check.
 
 ## Work in priority order
 
 ### 1. Protect existing writing and private data
 
-- [ ] Fix the older reply label before the next phone check or draft pull request. In [You.kt](src/main/java/applet/You.kt) an empty saved author produces "Comment". In [Composer.kt](src/main/java/applet/Composer.kt) `answering` also defaults to "Comment" until the matching parent comment loads. Opening alone cannot fix the label if the parent is unavailable. Text, account and target remain intact. Use a neutral label for an unknown parent in the list, editor, Keep question and notices. Show Comment only for a known story and Reply for a known comment. Reopen offline, then load the parent. Keep the storage key and route unchanged.
+- [ ] Reopen an older reply without a saved author while offline. Confirm that [You.kt](src/main/java/applet/You.kt), [Composer.kt](src/main/java/applet/Composer.kt) and the Keep question call it a draft. Load the parent. A story should produce Comment and a comment should produce Reply. The editor retains that distinction in memory. Recheck the words and target after eviction.
 - [ ] Check [Draft.kt](src/main/java/applet/Draft.kt) and [DraftIndex.kt](src/main/java/applet/DraftIndex.kt) with controlled old records, damaged copies, a concurrent first save, disk failure and eviction. Test both sides of the 1 MiB repair limit. Interrupt Keep, Repair, discard, Undo and publication checks before and after each write. Recover the right words by reopening the same parent even when the list lost the entry. Verify that failed saves stay visible, newer edits survive and an interrupted delete cannot silently resurrect or erase another draft.
 - [ ] Change account proof before and after a delayed result in [Reader.kt](src/main/java/applet/Reader.kt) and [Stage.kt](src/main/java/applet/Stage.kt). Repeat during Back, a tab swipe, rotation, a lookup, an import and a return from a page without an account header. No private row, badge, preview, action or draft should cross accounts. Public reading and local Saved should still work.
 - [ ] Exercise [Posting.kt](src/main/java/applet/Posting.kt), Composer and [Actions.kt](src/main/java/applet/Actions.kt) with delayed, identical, edited, missing and truncated candidates. Kill the process during dispatch, lookup, review and acknowledgement. Require explicit review of uncertain results. Never resend or clear changed or unproven words.
@@ -16,7 +16,7 @@ The [product spec](SPEC.md) describes what readers can do. The [interaction prio
 - [ ] Tap Top, Show, Best and Top consecutively. Check that distant taps go directly to the selected list. Swipe one tab and reverse the swipe. Load three pages and return to the same row. Open another list during a page request and check that it cannot append to the new list. Verify that an older discussion and job display an absolute date without a second "ago".
 - [ ] Repeat an archive search after changing its words and filters. Confirm that only the final attempt supplies suggestions, results and errors. Leave during Show more, return within two minutes and verify the same page and position. Try a site filter that excludes every result from one page. Change accounts during a pending search and check that no earlier rows or words reappear.
 
-- [ ] Under a comment card with the keyboard open, scrolling to the top by hand hides the box's lower edge. In landscape at 200% text with the keyboard open, even one line cannot be shown whole. Adjust the space for the card, editor, hint and format bar in Composer. Keep a complete editable line and the cursor reachable after manual scroll, rotation and keyboard changes.
+- [ ] In landscape at 200% text with the keyboard open, confirm that the reply editor shows a full editable line after scrolling to the top. Tap the shortened parent row and return. In very short windows check the parent and formatting controls below the field. Return to portrait and check selection and cursor position.
 - [ ] Confirm on a phone that a swipe starting on the fixed hint scrolls the words. Check short and long text, paste near the limit, whole parent, Keep and View at 88%, 100%, 130% and 200% in portrait and landscape. Verify the bottom edge, focus, selection, keyboard dismissal and hardware keys. The source fixes for the hint and Keep wording have only host evidence.
 - [ ] In [Gestures.kt](src/main/java/applet/Gestures.kt), [Overlays.kt](src/main/java/applet/Overlays.kt) and Stage, try double taps on More, delayed sheets, a missing opening control, taps on the shade during entry, drags, interrupted turns and predictive Back. Check short pages and pages with a keyboard. Only the intended control should fire. Check TalkBack focus after movement, accessible exits and individual fades with motion off.
 
@@ -420,7 +420,7 @@ See [You.kt](src/main/java/applet/You.kt), [Person.kt](src/main/java/applet/Pers
 | 08/06 | Favorites | ✅ |
 | 08/07 | Favorite options | Website |
 | 08/08 | Hidden stories | Website |
-| 08/09 | Drafts | ✅ · Older replies can have the wrong label. |
+| 08/09 | Drafts | ✅ · A draft with an unknown parent uses a neutral label. |
 | 08/10 | No drafts | ✅ |
 | 08/11 | User | Blocked · No submission or comment totals. |
 | 08/12 | Submissions | ✅ |
@@ -527,7 +527,7 @@ See [Settings.kt](src/main/java/applet/Settings.kt), [Reading.kt](src/main/java/
 
 - [x] ✅ On the same Samsung phone, `f3138d6` kept search results through opening a discussion and following its article. The panel tucked on scroll, restored on tap, opened public comments and collapsed on Back. Opening the full discussion kept the fold state. Reader-first displayed the article with its original story controls. Restored the previous preference. The native Show HN rules sheet returned through Done and Back. About's Guidelines and FAQ sheets returned through Close and Back.
 - [x] ✅ One warm run of Top, Show, Rules, Back and Top on `5ae92d5` recorded 157 janky frames out of 192. The same route on `f3138d6` recorded 75 of 111. From a settled Top to a submitted archive search, the same query recorded 105 of 148 and 80 of 119 respectively. These are Android frame counter differences on one phone. They do not measure network latency or establish a typical speedup.
-- [ ] In `f3138d6` the article visually covered Search but the underlying Back and editable Search controls still appeared as actionable in the accessibility tree. Check the covered view again on the updated runtime. Pull the panel up from both grip and title. Repeat after scrolling and confirm the original article actions survive.
+- [x] ✅ On `0706254` the settled Reader view no longer listed the covered Search field and Back button. The same older discussion showed the absolute date correctly. The same search, first discussion, Fold all and Back route measured 209 janky frames of 282 against 199 of 294 on `5ae92d5`. The warm rules route measured 95 of 117. Continue measuring search and tab changes. These samples still show substantial jank.
 
 - [x] ✅ On December 29, `6ee5a3b` showed lists, rules, Back, Saved and You. At `03215fa`, Show rules and About Guidelines fit and closed to their starting pages. The dated front page and calendar worked. These checks predate the new sheet titles.
 - [x] ✅ On December 30, `8d12cc3` kept and deleted a local submission draft and offered Undo. Public search worked. The first launch of `a23a49e` was reclaimed under memory pressure. A restart worked.

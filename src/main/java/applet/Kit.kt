@@ -396,7 +396,8 @@ fun Area(value: String, hint: String, modifier: Modifier = Modifier, least: Dp =
 
 /** The same, for a page that also moves the cursor. */
 @Composable
-fun Area(value: TextFieldValue, hint: String, modifier: Modifier = Modifier, least: Dp = 112.dp, error: Boolean = false, enabled: Boolean = true, change: (TextFieldValue) -> Unit) {
+fun Area(value: TextFieldValue, hint: String, modifier: Modifier = Modifier, least: Dp = 112.dp, error: Boolean = false, enabled: Boolean = true,
+         compact: Boolean = false, change: (TextFieldValue) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val rim by animateColorAsState(if (error || focused) danger else edge, Motion.quick(), label = "rim")
     val halo by animateFloatAsState(if (focused) .12f else 0f, Motion.quick(), label = "halo")
@@ -406,8 +407,8 @@ fun Area(value: TextFieldValue, hint: String, modifier: Modifier = Modifier, lea
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         decorationBox = { edit ->
             Box(Modifier.fillMaxWidth().halo(halo).background(fill, Corner).border(1.dp, rim, Corner)
-                .heightIn(min = least).padding(horizontal = 14.dp, vertical = 12.dp)) {
-                if (value.text.isEmpty()) Label(hint, 15f, color = muted, height = 1.45f)
+                .heightIn(min = least).padding(horizontal = 14.dp, vertical = if (compact) 4.dp else 12.dp)) {
+                if (value.text.isEmpty()) Label(hint, 15f, color = muted, lines = if (compact) 1 else Int.MAX_VALUE, height = 1.45f)
                 edit()
             }
         })

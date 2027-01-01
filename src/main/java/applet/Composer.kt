@@ -198,14 +198,17 @@ internal class Replying(private val reader: Reader) {
 }
 
 /** What is written under [parent]: a comment on a story or a reply to someone. The list of [draft]s says the same. */
-internal fun Reader.answering(parent: String, draft: Draft? = null): String {
+private fun Reader.targetOf(parent: String): ReplyTarget {
     val head = detail?.optJSONObject("head")
     return when {
-        head?.optJSONObject("story")?.text("id") == parent -> "Comment"
-        head?.optJSONObject("comment")?.text("id") == parent || draft == null || !draft.kept || draft.whom.isNotEmpty() -> "Reply"
-        else -> "Comment"
+        head?.optJSONObject("story")?.text("id") == parent -> ReplyTarget.STORY
+        head?.optJSONObject("comment")?.text("id") == parent -> ReplyTarget.COMMENT
+        else -> ReplyTarget.UNKNOWN
     }
 }
+
+internal fun Reader.answering(parent: String, draft: Draft? = null) =
+    targetOf(parent).takeUnless { it == ReplyTarget.UNKNOWN }?.title ?: draft?.replyTarget?.title ?: ReplyTarget.UNKNOWN.title
 
 @Composable
 internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
@@ -213,7 +216,8 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
     val owner = reader.account
     val head = reader.detail?.optJSONObject("head")
     val comment = head?.optJSONObject("comment")?.takeIf { it.text("id") == parent }
-    val onStory = head?.optJSONObject("story")?.text("id") == parent
+    val target = reader.targetOf(parent)
+    val onStory = target == ReplyTarget.STORY
     if (owner.isEmpty()) {
         val title = reader.answering(parent)
         Bar(title, back = { reader.back() }, close = true)
@@ -228,7 +232,8 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
     }
     Writing(reader, owner, "reply:$parent") { editor, care ->
         val answers = reader.answers
-        val title = reader.answering(parent, editor)
+        val known = target.takeUnless { it == ReplyTarget.UNKNOWN } ?: editor.replyTarget
+        val title = known.title
         val kind = title.lowercase()
         val text = editor.shown.text("text")
         // From the tap that throws the words away until storage has answered, nothing here can be written or sent.
@@ -237,8 +242,11 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         val asks = open && sent != null && editor.value.optBoolean("reviewed") && !answers.handing
         val unknown = open && editor.unknown
         LaunchedEffect(sent?.text("id"), answers.handing) { if (sent != null && !answers.handing) answers.look(editor, parent) }
-        LaunchedEffect(comment != null, editor.words) { if (comment != null) editor.address(comment.text("author")) }
-        val place = "Reply " + if (onStory) "on this same story" else if (comment != null) "on this same comment" else "in the same place"
+        LaunchedEffect(comment, target, editor.words) {
+            if (target != ReplyTarget.UNKNOWN) editor.parent = target
+            if (comment != null) editor.address(comment.text("author"))
+        }
+        val place = known.place
         KeepDraft(reader, editor, "reply:$parent", open && text.isNotBlank(), "Keep this $kind?", place)
         val current = rememberTyped(text)
         fun type(next: TextFieldValue) {
@@ -289,75 +297,85 @@ internal fun ColumnScope.ReplyPage(reader: Reader, end: Dp) {
         Status(reader)
         val list = rememberLazyListState()
         LaunchedEffect(editor.strands) { if (editor.stranded) list.requestScrollToItem(0) }
-        // Where the words go is said right under them, clear of the bar below. Where that leaves fewer than six lines to
-        // write in, it follows the words instead, and starts below what can be seen at first.
+        @Composable
+        fun Tools() {
+            FormatBar(end, open, { looks = true }, {
+                val link = context.copied()
+                val now = current.value
+                val from = now.selection.min
+                when {
+                    link.isEmpty() -> reader.say("Copy a link first, then paste it here.")
+                    // It goes in whole or not at all, and what is written and selected stays as it is.
+                    !fullLink(link) -> reader.say("What you copied is not a full web address, so nothing was pasted.")
+                    now.text.length - (now.selection.max - from) + link.length > 10000 ->
+                        reader.say("This link doesn’t fit. A $kind can have 10,000 characters.")
+                    else -> {
+                        type(TextFieldValue(now.text.replaceRange(from, now.selection.max, link), TextRange(from + link.length)))
+                        caret.ask()
+                    }
+                }
+            }) { before, after -> type(formatDraft(current.value, before, after)); caret.ask() }
+        }
+
         val density = LocalDensity.current
-        var room by remember { mutableIntStateOf(Int.MAX_VALUE) }
+        val lineHeight = with(density) { 22.sp.toDp() }
         var hint by remember { mutableIntStateOf(0) }
-        val tight by remember(density) { derivedStateOf { room - hint < with(density) { 132.sp.roundToPx() } } }
-        // The box is as tall as drawn, or as what is in sight leaves for it. Only words that need more make it taller.
-        // A notice above it doesn't count: it moves the box down and leaves its size alone.
-        var card by remember { mutableIntStateOf(0) }
-        val top = if (onStory) 20.dp else 18.dp
-        val sight by remember { derivedStateOf { if (tight) room else room - hint } }
-        fun Density.least(): Dp {
-            val free = sight.toDp() - top - UNDER
-            // Three lines at least, unless even these don't fit.
-            return (free - card.toDp()).coerceAtMost(if (tight) free else if (onStory) 320.dp else 240.dp)
-                .coerceAtLeast(minOf(22.sp.toDp() * 3 + 24.dp, free)).coerceAtLeast(0.dp)
-        }
-        var box by remember { mutableIntStateOf(0) }
-        // Under a tall card the smallest box may still not fit. Then the card moves up as far as the box needs.
-        LaunchedEffect(sight, card, box) {
-            if (!editor.stranded && !list.isScrollInProgress && box <= sight && card + box > sight) list.requestScrollToItem(2, box - sight)
-        }
         @Composable
         fun Where(modifier: Modifier = Modifier) = Label("You post it on Hacker News’s own page. We copy your words, so you only paste them there.", 13f,
             modifier.onSizeChanged { hint = it.height }.padding(start = Gutter, end = Gutter, top = 10.dp - UNDER, bottom = 24.dp), muted, height = 1.45f)
-        Column(Modifier.weight(1f).fillMaxWidth().background(page).onSizeChanged { room = it.height }) { LazyColumn(Modifier.weight(1f, false).fillMaxWidth(), list) {
-            // It scrolls with the words, so that large text and the keyboard leave every answer in reach.
-            item("kept") {
-                Notice(open && editor.stranded, "This $kind is stored on this phone, but " + when (care.state) {
-                    DraftIndex.Mended.FULL -> "your list of drafts is damaged, and there is no room to repair it"
-                    DraftIndex.Mended.NO -> "your list of drafts can’t be read or repaired right now"
-                    else -> "your list of drafts is damaged and can’t show it"
-                } + ". $place is the only way back to it, and that button can disappear.", "Warning") {
-                    Action("Copy", tone = Tone.PLAIN, small = true) { context.copyPrivately(editor.value.text("text")) }
-                    // Without room another try would change nothing.
-                    if (care.state != DraftIndex.Mended.FULL)
-                        Action(if (care.state == DraftIndex.Mended.NO) "Try again" else "Repair", tone = Tone.PLAIN, small = true) { care.presses++ }
-                    Action("Leave anyway", tone = Tone.PLAIN, small = true) { reader.leaveKept(editor, place, context, true) }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(page)) {
+            // A landscape keyboard can leave less than one line between two fixed bars.
+            // Keep the text field at the same key. The tools can scroll below it when necessary.
+            val inlineTools = maxHeight < lineHeight * 2 + 90.dp + end
+            Column(Modifier.fillMaxSize()) {
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    var card by remember { mutableIntStateOf(0) }
+                    val available = maxHeight
+                    val tight = inlineTools || available - with(density) { hint.toDp() } < lineHeight * 6
+                    val sight = if (tight) available else available - with(density) { hint.toDp() }
+                    val short = sight < lineHeight * 3 + 48.dp
+                    val compact = sight < lineHeight * 7 + 100.dp
+                    val below = sight < lineHeight + 100.dp
+                    val top = if (short) 4.dp else if (onStory) 20.dp else 18.dp
+                    val quoteHeight = if (below || comment == null) 0.dp else with(density) { card.toDp() }
+                    val availableText = (sight - top - UNDER - quoteHeight).coerceAtLeast(0.dp)
+                    val least = if (tight) availableText else minOf(availableText, if (onStory) 320.dp else 240.dp)
+                    Column(Modifier.fillMaxSize()) {
+                        LazyColumn(Modifier.weight(1f, false).fillMaxWidth(), list) {
+                            // It scrolls with the words, so that large text and the keyboard leave every answer in reach.
+                            item("kept") {
+                                Notice(open && editor.stranded, "This $kind is stored on this phone, but " + when (care.state) {
+                                    DraftIndex.Mended.FULL -> "your list of drafts is damaged, and there is no room to repair it"
+                                    DraftIndex.Mended.NO -> "your list of drafts can’t be read or repaired right now"
+                                    else -> "your list of drafts is damaged and can’t show it"
+                                } + ". $place is the only way back to it, and that button can disappear.", "Warning") {
+                                    Action("Copy", tone = Tone.PLAIN, small = true) { context.copyPrivately(editor.value.text("text")) }
+                                    // Without room another try would change nothing.
+                                    if (care.state != DraftIndex.Mended.FULL)
+                                        Action(if (care.state == DraftIndex.Mended.NO) "Try again" else "Repair", tone = Tone.PLAIN, small = true) { care.presses++ }
+                                    Action("Leave anyway", tone = Tone.PLAIN, small = true) { reader.leaveKept(editor, place, context, true) }
+                                }
+                            }
+                            item("parent") {
+                                if (!below && comment != null) Box(Modifier.onSizeChanged { card = it.height }) {
+                                    Quoted(comment, compact) { whole = comment }
+                                }
+                            }
+                            item("text") {
+                                Area(current.value, if (short) "Your words" else "Say something you’d say to them in person.",
+                                    Modifier.padding(start = Gutter, end = Gutter, top = top, bottom = UNDER).fillMaxWidth().caret(caret),
+                                    least = least, enabled = open, compact = short) { type(it) }
+                            }
+                            if (below && comment != null) item("context") { Quoted(comment, true) { whole = comment } }
+                            if (inlineTools) item("tools") { Tools() }
+                            if (tight) item("last") { Where() }
+                        }
+                        if (!tight) Where(Modifier.scrollable(list, Orientation.Vertical, reverseDirection = true))
+                    }
                 }
+                if (!inlineTools) Tools()
             }
-            item("parent") { Box(Modifier.onSizeChanged { card = it.height }) {
-                Reveal(comment != null) { if (comment != null) Quoted(comment) { whole = comment } }
-            } }
-            item("text") {
-                Area(current.value, "Say something you’d say to them in person.",
-                    Modifier.onSizeChanged { box = it.height }.padding(start = Gutter, end = Gutter, top = top, bottom = UNDER).fillMaxWidth().caret(caret),
-                    least = with(density) { least() }, enabled = open) { type(it) }
-            }
-            if (tight) item("last") { Where() }
         }
-            // It stands outside the list, and a swipe that starts on it moves the words like one beside it.
-            if (!tight) Where(Modifier.scrollable(list, Orientation.Vertical, reverseDirection = true))
-        }
-        FormatBar(end, open, { looks = true }, {
-            val link = context.copied()
-            val now = current.value
-            val from = now.selection.min
-            when {
-                link.isEmpty() -> reader.say("Copy a link first, then paste it here.")
-                // It goes in whole or not at all, and what is written and selected stays as it is.
-                !fullLink(link) -> reader.say("What you copied is not a full web address, so nothing was pasted.")
-                now.text.length - (now.selection.max - from) + link.length > 10000 ->
-                    reader.say("This link doesn’t fit. A $kind can have 10,000 characters.")
-                else -> {
-                    type(TextFieldValue(now.text.replaceRange(from, now.selection.max, link), TextRange(from + link.length)))
-                    caret.ask()
-                }
-            }
-        }) { before, after -> type(formatDraft(current.value, before, after)); caret.ask() }
         Sheet(whole, { whole = null }, quote::tap) { said ->
             SheetTitle(listOf(said.text("author"), said.text("age")).filter { it.isNotEmpty() }.joinToString(", "))
             Column(Modifier.padding(horizontal = Gutter, vertical = 14.dp), Arrangement.spacedBy(14.dp)) {
@@ -374,13 +392,25 @@ private val UNDER = 4.dp
 
 /** The words being answered, short enough to leave room for the answer. */
 @Composable
-private fun Quoted(comment: JSONObject, open: () -> Unit) =
+private fun Quoted(comment: JSONObject, compact: Boolean, open: () -> Unit) {
+    if (compact) {
+        Row(Modifier.padding(horizontal = Gutter).fillMaxWidth().opener()
+            .clickable(role = Role.Button, onClickLabel = "Read the parent comment", onClick = open)
+            .heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            val author = comment.text("author")
+            Label(if (author.isEmpty()) "Read parent comment" else "Replying to $author",
+                14f, Modifier.weight(1f), color = accent, weight = FontWeight.Medium, lines = 1)
+            Symbol("Down", accent, 18)
+        }
+        return
+    }
     Column(Modifier.padding(start = Gutter, end = Gutter, top = 12.dp).fillMaxWidth().clip(Corner).background(palettes.current.tint)
         .border(1.dp, edge, Corner).opener().clickable(role = Role.Button, onClickLabel = "Read all of it", onClick = open)
         .padding(horizontal = 14.dp, vertical = 12.dp), Arrangement.spacedBy(3.dp)) {
         Label(comment.text("author"), 13.5f, weight = FontWeight.Bold, lines = 1)
         Label(comment.commentText().trim(), 14.5f, lines = 3, height = 1.5f)
     }
+}
 
 @Composable
 private fun FormatBar(end: Dp, open: Boolean, help: () -> Unit, paste: () -> Unit, put: (String, String) -> Unit) = Column(Modifier.fillMaxWidth().background(surface)) {
