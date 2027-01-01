@@ -57,7 +57,7 @@ internal fun nativeList(url: java.net.URI): String? {
 
 /** Fixed texts of the site that the applet reads itself. They have no top bar, so they never say who is signed in. */
 internal val barePages = listOf("/newsguidelines.html", "/newsfaq.html", "/formatdoc")
-/** Fixed texts of the site that the applet has no page for. */
+/** Other public texts that can open in the reader without changing the main document. */
 internal val staticPages = listOf("/newswelcome.html", "/showhn.html", "/security.html", "/bookmarklet.html")
 
 /** What a fixed text of the site is called, and a line about it, for the sheet that shows the site's own page. */
@@ -65,6 +65,7 @@ internal fun Reader.siteText(path: String): Pair<String, String>? = when (path) 
     "/showhn.html" -> "Show HN rules" to if (account.isEmpty()) "" else "Your sign-in carries over"
     "/newsguidelines.html" -> "Guidelines" to "The site’s own rules page"
     "/newsfaq.html" -> "Questions and answers" to ""
+    "/formatdoc" -> "Formatting help" to ""
     "/newswelcome.html" -> "Welcome" to ""
     "/security.html" -> "Security" to ""
     "/bookmarklet.html" -> "Bookmarklet" to ""
@@ -83,8 +84,8 @@ internal fun Reader.link(value: String, title: String = "", detail: String = "")
             url.rawPath == "/item" && revealComment(url.rawFragment ?: id) -> return
             url.rawPath == "/item" && id.matches(Regex("[1-9][0-9]{0,19}")) -> item(id)
             url.rawPath == "/user" && id.matches(Regex("[A-Za-z0-9_-]{1,64}")) -> user(id)
-            url.rawPath in barePages || url.rawPath in listOf("/lists", "/leaders", "/topcolors") -> open(url.rawPath)
-            url.rawPath in staticPages && url.rawQuery == null -> site(url.rawPath)
+            url.rawPath in listOf("/lists", "/leaders", "/topcolors") -> open(url.rawPath)
+            (url.rawPath in staticPages || url.rawPath in barePages) && url.rawQuery == null -> guide(url.rawPath)
             // Any other address can change something with the person's session, so a tap in a text never opens it.
             else -> notice = "This link isn’t a page to read, so it was not opened."
         }
@@ -130,19 +131,20 @@ internal fun SearchMatch(text: String, query: String, modifier: Modifier, excerp
 
 @Composable
 internal fun Rich(parts: JSONArray?, reader: Reader, modifier: Modifier = Modifier, size: Float = 16f, height: Float = 1.5f,
-                  color: Color = ink) {
+                  color: Color = ink, onLink: ((String) -> Unit)? = null) {
     if (parts == null || parts.length() == 0) return
     val foreground = color
     val found = palettes.current.found
     val link = accent
     val scale = readingScale.current
     val query = if (reader.searching) reader.search.query else reader.threadFilter.term
+    val open by rememberUpdatedState(onLink)
     val content = remember(parts, foreground, link, found, query) {
         buildAnnotatedString {
             for (i in 0 until parts.length()) {
                 val part = parts.getJSONObject(i)
                 val url = part.text("href")
-                if (url.isNotEmpty()) pushLink(LinkAnnotation.Clickable(url) { reader.link(url) })
+                if (url.isNotEmpty()) pushLink(LinkAnnotation.Clickable(url) { open?.invoke(url) ?: reader.link(url) })
                 withStyle(SpanStyle(
                     color = if (url.isEmpty()) foreground else link,
                     fontFamily = if (part.optBoolean("code")) Mono else Rounded,

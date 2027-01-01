@@ -19,9 +19,9 @@ The [product spec](SPEC.md) describes what readers can do. The [interaction prio
 - [ ] Confirm on a phone that a swipe starting on the fixed hint scrolls the words. Check short and long text, paste near the limit, whole parent, Keep and View at 88%, 100%, 130% and 200% in portrait and landscape. Verify the bottom edge, focus, selection, keyboard dismissal and hardware keys. The source fixes for the hint and Keep wording have only host evidence.
 - [ ] In [Gestures.kt](src/main/java/applet/Gestures.kt), [Overlays.kt](src/main/java/applet/Overlays.kt) and Stage, try double taps on More, delayed sheets, a missing opening control, taps on the shade during entry, drags, interrupted turns and predictive Back. Check short pages and pages with a keyboard. Only the intended control should fire. Check TalkBack focus after movement, accessible exits and individual fades with motion off.
 
-### 3. Finish the five partial screens
+### 3. Verify the reading sheet and finish three partial screens
 
-- [ ] **02/07 and 05/13.** Show HN rules and Guidelines pass their own titles to the platform website sheet. The SDK needs a Done footer. Verify it returns to Show, About or the same unfinished submission without a spurious leave question. See [Feed.kt](src/main/java/applet/Feed.kt), [Submit.kt](src/main/java/applet/Submit.kt) and [Settings.kt](src/main/java/applet/Settings.kt).
+- [ ] **02/07 and 05/13.** Use Done, Close and Back on the [reading sheet](src/main/java/applet/ReadingSheet.kt). Verify that each returns to Show, About or the same unfinished submission without a leave question. Interrupt a long comment read and try the original page when no text is available. See [Feed.kt](src/main/java/applet/Feed.kt), [Submit.kt](src/main/java/applet/Submit.kt) and [Settings.kt](src/main/java/applet/Settings.kt).
 - [ ] **03/15.** Capture one completed phone reading of Leaders with points for all ten leading rows together. An earlier observation described ten but the available image showed four during loading. Check the missing count and ten-minute pause after a failed read in [People.kt](src/main/java/applet/People.kt).
 - [ ] **09/08 and 09/09.** [ActivityChecks.kt](src/main/java/applet/ActivityChecks.kt) and Settings offer checks while open. System notification permission is missing. Verify the Android request, denial, later grant and revocation before claiming system alerts. Separately demonstrate delivery with the applet closed, cancellation on account loss and no repeated alerts for the baseline.
 
@@ -40,9 +40,9 @@ The [product spec](SPEC.md) describes what readers can do. The [interaction prio
 
 ## Screen and flow inventory
 
-Each screen number follows its area number. ✅ means the screen is implemented in source. Partial means one of the five gaps above. Website means the applet prepares or displays the action and the reader finishes it on the site. Blocked means the design requires a site-owned step, unavailable data or a platform capability. A working list can contain a website button. A menu specifically offering that action counts as Website.
+Each screen number follows its area number. ✅ means the screen is implemented in source. Partial means a remaining limitation described in the row. Website means the applet prepares or displays the action and the reader finishes it on the site. Blocked means the design requires a site-owned step, unavailable data or a platform capability. A working list can contain a website button. A menu specifically offering that action counts as Website.
 
-Of 246 screens, 164 are built, 5 partial, 41 website handoffs and 36 blocked. Of 93 flows, 57 have the requested route, 27 require a website step and 9 have a remaining limitation. Flows count the final action once. Authentication and owner edits therefore count as website journeys even where their native screens are blocked. A draft flow covers keeping or reopening local words. Posting is a separate flow.
+Of 246 screens, 166 are built, 3 partial, 41 website handoffs and 36 blocked. Of 93 flows, 59 have the requested route, 27 require a website step and 7 have a remaining limitation. Flows count the final action once. Authentication and owner edits therefore count as website journeys even where their native screens are blocked. A draft flow covers keeping or reopening local words. Posting is a separate flow.
 
 ### 01 Start and account
 
@@ -88,7 +88,7 @@ See [Shell.kt](src/main/java/applet/Shell.kt), [Feed.kt](src/main/java/applet/Fe
 | 02/04 | Ask | ✅ |
 | 02/05 | Show | ✅ |
 | 02/06 | Jobs | ✅ |
-| 02/07 | Show HN rules | Partial · Missing Done footer. |
+| 02/07 | Show HN rules | ✅ · Native reading sheet with Done. |
 | 02/08 | Story menu | Website |
 | 02/09 | Upvoted | Website · Points change only on site evidence. |
 | 02/10 | Vote taken back | Website |
@@ -135,7 +135,7 @@ See [Shell.kt](src/main/java/applet/Shell.kt), [Feed.kt](src/main/java/applet/Fe
 | 2.9 | Read the linked page with the story at hand | Partial · No docked story. |
 | 2.10 | Read in reader view and change text size | Partial · Reader controls belong to the link panel. |
 | 2.11 | Find an archived copy | Partial · Open the archive from the menu. No dock. |
-| 2.12 | Read the rules for Show HN | Partial · No Done footer. |
+| 2.12 | Read the rules for Show HN | ✅ · Done returns to the same screen. |
 
 ### 03 More lists
 
@@ -266,7 +266,7 @@ See [Submit.kt](src/main/java/applet/Submit.kt), [Posting.kt](src/main/java/appl
 | 05/10 | Your story | Website |
 | 05/11 | Edit | Blocked · Site form and result. |
 | 05/12 | Delete story | Blocked · Site form and result. |
-| 05/13 | Guidelines | Partial · Missing Done footer. |
+| 05/13 | Guidelines | ✅ · Native reading sheet with Done. |
 
 | Flow | Journey | Delivery |
 | --- | --- | --- |
@@ -276,7 +276,7 @@ See [Submit.kt](src/main/java/applet/Submit.kt), [Posting.kt](src/main/java/appl
 | 5.4 | Share a link in from another app | ✅ |
 | 5.5 | Edit a story's title | Website |
 | 5.6 | Delete a story | Website |
-| 5.7 | Read the guidelines | Partial · No Done footer. |
+| 5.7 | Read the guidelines | ✅ · Done returns to the same screen. |
 
 ### 06 Search
 

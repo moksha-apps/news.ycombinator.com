@@ -79,8 +79,8 @@ fun Comment(row: JSONObject, reader: Reader, head: Boolean = false) {
                 Personal(downvoted && !faded, Modifier.fillMaxWidth(), { Rich(parts, reader, Modifier, 15.5f, color = ink) }) {
                     Rich(parts, reader, Modifier, 15.5f, color = words)
                 }
-                if (row.optBoolean("tooLong")) Action("Read the whole comment on Hacker News", Modifier.padding(top = 4.dp), Tone.PLAIN,
-                    "Website", small = true) { reader.fullComment(id) }
+                if (row.optBoolean("tooLong")) Action("Read the whole comment", Modifier.padding(top = 4.dp), Tone.PLAIN,
+                    "Discussion", small = true) { reader.fullComment(id) }
                 Vouch(row, reader)
                 if (thread) Answers(row, reader) else Belongs(row, reader)
             } }

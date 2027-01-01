@@ -1,5 +1,6 @@
 import { loadLibrary } from "./library.ts";
 import { loadPerson } from "./people.ts";
+import { loadReading } from "./reading.ts";
 import { loadArchive } from "./archive.ts";
 import { readBatch, feed, type PageRuntime } from "@nirvanacp/moksha/page";
 import { ORIGIN, SEARCH_ORIGIN } from "../model.ts";
@@ -15,6 +16,7 @@ export const feedReaders = {
   site_notice: feed({ keyed: true, shape: "value" }),
   library_source: feed({ keyed: true, load: loadLibrary }),
   person_source: feed({ keyed: true, load: loadPerson }),
+  reading_source: feed({ keyed: true, load: loadReading }),
   [FEEDS.front]: feed({ keyed: true }),
   [FEEDS.stories]: feed({ keyed: true }),
   [FEEDS.comments]: feed({ keyed: true }),

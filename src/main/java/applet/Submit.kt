@@ -122,7 +122,7 @@ private fun ColumnScope.PostForm(reader: Reader, editor: Draft, guest: Boolean, 
         }
         item("rules") {
             Action("What belongs here", Modifier.padding(top = 24.dp).offset(x = (-10).dp), Tone.PLAIN, "Info", small = true) {
-                reader.site("/newsguidelines.html")
+                reader.guide("/newsguidelines.html")
             }
         }
     }

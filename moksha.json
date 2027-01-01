@@ -76,6 +76,9 @@
     "person_source": {
       "context": "primary"
     },
+    "reading_source": {
+      "context": "primary"
+    },
     "search_hits": {
       "context": "search"
     },

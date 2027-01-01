@@ -8,6 +8,7 @@ import computer.nirvana.moksha.sdk.Session
 import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
 import org.json.JSONObject
 
 // Everything the applet reads from a page comes through this file. Only [Session.liveRows] keeps what a row says about
@@ -26,6 +27,18 @@ internal suspend fun Session.liveRows(context: String, name: String, key: String
 internal class Answer(val rows: List<JSONObject>?)
 
 internal class ArchivePage(val counts: JSONObject, val rows: List<JSONObject>)
+
+/** Side reads must not replace the document that owns a story, draft or website form. */
+internal class ReadingPages(client: Session) {
+    private val pages = BatchReader(client, parallelism = 1, rows = 16, timeoutMs = 12_000)
+
+    suspend fun <T : Any> load(kind: String, name: String, current: () -> Boolean, decode: (List<JSONObject>) -> T): T? {
+        val key = JSONArray(listOf(kind, name, UUID.randomUUID().toString())).toString()
+        return pages.read(sequenceOf(query("primary", "reading_source", key)), current) { items ->
+            decode(items.map { publicRow(it.value) })
+        }?.single()
+    }
+}
 
 /** Each archive response is one immutable page, including its counts. Never combine two attempts. */
 internal class ArchivePages(client: Session) {

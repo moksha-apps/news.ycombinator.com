@@ -498,6 +498,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     private var searchPosition by mutableStateOf(LazyListState())
 
     private lateinit var archive: ArchivePages
+    internal lateinit var sidePages: ReadingPages
+        private set
+    internal val documents = Opened<ReadingTarget?>(null)
+    internal var document by documents
     private var searchAt = 0L
     private var past by mutableStateOf<List<JSONObject>>(emptyList())
     /** Repeating a query after editing it is a new attempt, even if the words are identical. */
@@ -1018,6 +1022,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     fun attach(client: Session, scope: CoroutineScope) {
         session = client
         archive = ArchivePages(client)
+        sidePages = ReadingPages(client)
         library.session = client
         actions.client = client
         // Keep listening while stopped. A renderer failure may cover the website
@@ -1454,6 +1459,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     }
 
     fun fullComment(id: String) {
+        if (!id.matches(Regex("[1-9][0-9]{0,19}"))) return
+        document = ReadingTarget("comment", id, "Comment")
+    }
+
+    internal fun originalComment(id: String) {
         if (!id.matches(Regex("[1-9][0-9]{0,19}"))) return
         revealOnSite("showComment", JSONObject().put("id", id), "/item?id=$id")
     }

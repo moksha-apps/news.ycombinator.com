@@ -17,6 +17,7 @@ import org.json.JSONObject
 
 @Composable
 internal fun Overlays(reader: Reader) {
+    ReadingSheet(reader)
     StoryMenu(reader)
     CommentMenu(reader)
     OrderSheet(reader)
