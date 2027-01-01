@@ -71,7 +71,8 @@ internal fun Story(row: JSONObject, reader: Reader, kept: SavedLook? = null) {
         if (kept == null) reader.storyMenu = row else kept.hold()
     }) {
         Column(Modifier.padding(start = Gutter, end = 4.dp)) {
-            TitleRow(if (linked) ({ if (!inert()) reader.article(row) }) else null) {
+            val opening by remember(id) { derivedStateOf { reader.openingLink == id } }
+            TitleRow(if (linked) ({ if (!inert()) reader.article(row) }) else null, opening) {
                 Column(Modifier.clickable(role = Role.Button) { if (!inert()) reader.item(id) }.padding(top = 13.dp, bottom = 2.dp)) {
                     Title(row, reader)
                     if (reader.searching && row.text("excerpt").isNotBlank())
@@ -94,10 +95,12 @@ internal fun Story(row: JSONObject, reader: Reader, kept: SavedLook? = null) {
  * lower than that, and a button that reached below it would take the taps meant for the options under it.
  */
 @Composable
-private fun TitleRow(link: (() -> Unit)?, title: @Composable () -> Unit) = Layout({
+private fun TitleRow(link: (() -> Unit)?, opening: Boolean, title: @Composable () -> Unit) = Layout({
     title()
-    if (link != null) Box(Modifier.clickable(null, RoundPress, role = Role.Button, onClick = link)
-        .semantics { contentDescription = "Open link" }.padding(top = 11.dp), Alignment.TopCenter) { Symbol("Website", accent, 22) }
+    if (link != null) Box(Modifier.clickable(null, RoundPress, enabled = !opening, role = Role.Button, onClick = link)
+        .semantics { contentDescription = if (opening) "Opening link" else "Open link" }.padding(top = 11.dp), Alignment.TopCenter) {
+        Symbol(if (opening) "Clock" else "Website", accent, 22)
+    }
 }) { parts, room ->
     val side = 44.dp.roundToPx()
     val text = parts[0].measure(Constraints.fixedWidth((room.maxWidth - side).coerceAtLeast(0)))

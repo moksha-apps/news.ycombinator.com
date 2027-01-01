@@ -29,7 +29,7 @@ The [product spec](SPEC.md) describes what readers can do. The [interaction prio
 
 - [ ] Keep every site write on Hacker News until its exact markup and result have been observed and reviewed, one operation and direction at a time. Record only structural evidence. Require a current owner, document, target, visible unique control, attempt and positive result. Exercise duplicates, delayed dispatch, missing rows and account changes on controlled pages. The [site notes](docs/site.md) explain why even Hide stays off.
 - [ ] Reconcile the [Android interaction suite](src/androidTest/java/applet/InteractionTest.kt) with the disabled Hide and vote paths before treating it as acceptance evidence. Decide whether those cases should assert website handoff or run against separately enabled fixtures. Keep account creation, recovery, challenges, submissions, edits and deletions on the visible site. Check real eligibility through supplied controls, never assumed karma or time limits.
-- [ ] For **02/19 to 02/30 and 09/05**, check [the story panel](src/main/java/applet/ArticlePanel.kt) on a linked page, an archive, a reader page and a PDF offer. Follow a publisher link before opening the comments, then confirm the original story is still the target. Check Fold, expand, Save, Share, the full thread and Back. Exercise an interrupted preview and a failed page. The runtime controls the loading, error, size and file screens. For **09/10 and 09/11**, report reader storage only if the platform actually keeps and measures those pages.
+- [ ] For **02/19 to 02/30 and 09/05**, check [the story panel](src/main/java/applet/ArticlePanel.kt) on a linked page, an archive, a reader page and a PDF offer. Follow a publisher link before opening the comments, then confirm the original story is still the target. Check Fold, expand, Save, Share, the full thread and Back. Exercise an interrupted preview and a failed page. Check that the story shows progress on a slow open and still offers the discussion on failure. Try reader view first with and without the story. Check the initial text size and return from an unreadable page. For **09/10 and 09/11**, report reader storage only if the platform actually keeps and measures those pages.
 - [ ] For **03/16, 08/01, 08/11 and 08/15**, show totals only if the site supplies reliable counts. A page of results cannot establish lifetime submissions, comments or accounts per colour.
 
 ## Decisions for the developer
@@ -42,7 +42,7 @@ The [product spec](SPEC.md) describes what readers can do. The [interaction prio
 
 Each screen number follows its area number. ✅ means the screen is implemented in source. Partial means a remaining limitation described in the row. Website means the applet prepares or displays the action and the reader finishes it on the site. Blocked means the design requires a site-owned step, unavailable data or a platform capability. A working list can contain a website button. A menu specifically offering that action counts as Website.
 
-Of 246 screens, 172 are built, 9 partial, 42 website handoffs and 23 blocked. Of 93 flows, 60 have the requested route, 27 require a website step and 6 have a remaining limitation. Flows count the final action once. Authentication and owner edits therefore count as website journeys even where their native screens are blocked. A draft flow covers keeping or reopening local words. Posting is a separate flow.
+Of 246 screens, 173 are built, 8 partial, 42 website handoffs and 23 blocked. Of 93 flows, 60 have the requested route, 27 require a website step and 6 have a remaining limitation. Flows count the final action once. Authentication and owner edits therefore count as website journeys even where their native screens are blocked. A draft flow covers keeping or reopening local words. Posting is a separate flow.
 
 ### 01 Start and account
 
@@ -103,13 +103,13 @@ See [Shell.kt](src/main/java/applet/Shell.kt), [Feed.kt](src/main/java/applet/Fe
 | 02/19 | Page with the story | ✅ · The original story stays over the linked page. |
 | 02/20 | Pulled up for the comments | ✅ · Expand for a public preview and open the full thread. |
 | 02/21 | Tucked while reading | ✅ · A tap on the line restores story actions. |
-| 02/22 | Page loading | Partial · The applet stays visible until the page opens. |
+| 02/22 | Page loading | Partial · The applet marks a slow open on the story. The browser handles Stop. |
 | 02/23 | Upvoted from the page | Website · The site must confirm a vote. |
 | 02/24 | Saved from the page | ✅ · Uses the local library. |
 | 02/25 | Page options | Partial · Archive lookup is in the story menu. |
-| 02/26 | Page won’t open | Partial · Browser retry. Use the story menu for an archive. |
+| 02/26 | Page won’t open | Partial · Failed opens offer the discussion. The story menu offers an archive. |
 | 02/27 | Reader view | ✅ · Available where the platform finds an article. |
-| 02/28 | Text size | Partial · Page size and applet size are separate. |
+| 02/28 | Text size | Partial · Reader starts at the preferred size. Page changes do not update the applet. |
 | 02/29 | Archived copy | ✅ · The original story stays with the archive. |
 | 02/30 | PDF | Partial · File details and viewer handoff depend on the browser. |
 | 02/31 | Loading | ✅ |
@@ -133,7 +133,7 @@ See [Shell.kt](src/main/java/applet/Shell.kt), [Feed.kt](src/main/java/applet/Fe
 | 2.7 | Share a story or its discussion | ✅ |
 | 2.8 | See more from the same site | ✅ |
 | 2.9 | Read the linked page with the story at hand | ✅ · Preview up to 14 comments, then open the thread. |
-| 2.10 | Read in reader view and change text size | Partial · Reader controls belong to the link panel. |
+| 2.10 | Read in reader view and change text size | Partial · Reader can open first at the applet size. Page adjustments stay local. |
 | 2.11 | Find an archived copy | Partial · Use the story menu to open an archive with the same story. |
 | 2.12 | Read the rules for Show HN | ✅ · Done returns to the same screen. |
 
@@ -456,7 +456,7 @@ See [Settings.kt](src/main/java/applet/Settings.kt), [Reading.kt](src/main/java/
 | 09/02 | Time limit | Website |
 | 09/03 | Comment delay | Website |
 | 09/04 | Start on | ✅ |
-| 09/05 | Open links | Partial · Story panel toggle. Reader-first applies to text posts. |
+| 09/05 | Open links | ✅ · Article reader view, the story panel and text posts have separate settings. |
 | 09/06 | Muted | ✅ |
 | 09/07 | Mute a word | ✅ |
 | 09/08 | Reply alerts | Partial · No system permission. |

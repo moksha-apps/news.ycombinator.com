@@ -11,6 +11,7 @@ internal class Reading(private val store: SharedPreferences) {
     var showReplies by mutableStateOf(store.flag("replyCount", true))
     var external by mutableStateOf(store.flag("external"))
     var readerFirst by mutableStateOf(store.flag("first"))
+    var articleReader by mutableStateOf(store.flag("articleReader"))
     var showSource by mutableStateOf(store.flag("source", true))
     var prompt by mutableStateOf(store.flag("prompt"))
     var defaultFolder by mutableStateOf(store.text("defaultFolder").orEmpty())
@@ -35,6 +36,7 @@ internal class Reading(private val store: SharedPreferences) {
     fun persist() {
         store.edit().putBoolean("dimRead", dim).putBoolean("replyCount", showReplies)
             .putBoolean("external", external).putBoolean("first", readerFirst)
+            .putBoolean("articleReader", articleReader)
             .putBoolean("source", showSource).putBoolean("prompt", prompt)
             .putString("defaultFolder", defaultFolder).apply()
     }

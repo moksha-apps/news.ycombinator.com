@@ -148,6 +148,10 @@ internal fun ColumnScope.ChoicePage(shown: Choice, reader: Reader, settings: App
             Entry("In your browser", chosen = rules.external) { rules.external = true; rules.persist() }
             Heading("While a page is open")
             Entry("Keep the story on the page", "Show its actions and pull up the comments", on = rules.showSource, enabled = !rules.external) { rules.showSource = !rules.showSource; rules.persist() }
+            Entry("Open articles in reader view", "When the page has readable article text", on = rules.articleReader, enabled = !rules.external) {
+                rules.articleReader = !rules.articleReader
+                rules.persist()
+            }
             Heading("Text posts")
             Entry("Open in reader view first", "Ask HN and other posts without a link", on = rules.readerFirst) { rules.readerFirst = !rules.readerFirst; rules.persist() }
         }

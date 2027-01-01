@@ -150,7 +150,7 @@ private fun Top(reader: Reader) {
 /** What is going on with the page or the account, directly under the header. While [quiet] it is another page's to say. */
 @Composable
 internal fun Status(reader: Reader, quiet: Boolean = false) {
-    Working(!quiet && (reader.refreshing || reader.previewAge != null && reader.failure.isEmpty()), rail = false)
+    Working(!quiet && (reader.openingLink.isNotEmpty() || reader.refreshing || reader.previewAge != null && reader.failure.isEmpty()), rail = false)
     if (!quiet) ActionStatus(reader)
     Notice(!quiet && reader.accountUnavailable, "Couldn’t check your account.") {
         Action("Try again", tone = Tone.PLAIN) { reader.retryAccount() }
@@ -159,6 +159,13 @@ internal fun Status(reader: Reader, quiet: Boolean = false) {
     Notice(notice.isNotEmpty(), notice) {
         Action("Dismiss", tone = Tone.PLAIN) { reader.notice = "" }
         if (reader.offerReload) Action("Refresh", tone = Tone.PLAIN) { reader.refresh() }
+        val id = reader.offerDiscussion
+        if (id.isNotEmpty()) Action("Discussion", tone = Tone.PLAIN) {
+            if (reader.offerDiscussion == id) {
+                reader.notice = ""
+                if (reader.threadStory?.text("id") != id) reader.item(id)
+            }
+        }
     }
     val arrivals = if (quiet) null else reader.arrivals
     var last by remember { mutableIntStateOf(0) }

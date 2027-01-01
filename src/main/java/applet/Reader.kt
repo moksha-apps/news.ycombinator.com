@@ -469,6 +469,11 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     internal var preferences: Reading? = null
     internal var browse: (String) -> Unit = {}
     internal var articlePanel: ((JSONObject, LeaveArticle) -> LinkPanel)? = null
+    internal var articleTextSize: () -> Int = { 20 }
+    internal var openingLink by mutableStateOf("")
+        private set
+    internal var offerDiscussion by mutableStateOf("")
+        private set
     private var firstTextPost = false
     internal val storyMenus = Opened<JSONObject?>(null)
     private var storyRow by storyMenus
@@ -903,6 +908,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
         set(value) {
             noticeText = value
             offerReload = false
+            offerDiscussion = ""
         }
     var offerReload by mutableStateOf(false)
         private set
@@ -1500,33 +1506,53 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     fun visit(url: String, title: String = "", detail: String = "", story: JSONObject? = null) {
         if (preferences?.external == true) return browse(url)
         val source = path
+        val owner = searcher
+        val id = story?.text("id").orEmpty()
+        val scope = active ?: return
         signingIn = 0
         leaving?.cancel()
-        leaving = active?.launch {
+        notice = ""
+        val request = scope.launch(start = CoroutineStart.LAZY) {
+            val visit = coroutineContext.job
+            fun current() = leaving === visit && source == path && searcher == owner
+            fun failed() {
+                if (!current()) return
+                notice = if (story == null) "Couldn’t open this link." else "The page didn’t open. You can still read the discussion."
+                offerDiscussion = id
+            }
+            val progress = launch {
+                delay(300)
+                if (current()) openingLink = id
+            }
             // The browser itself explains a page that cannot be reached.
             try {
                 if (searching) lend(false)
                 val context = if (searching) "search" else "primary"
                 ask(context)
                 ensureActive()
-                if (source != path) return@launch
+                if (!current()) return@launch
                 val header = if (preferences?.showSource == false) null else sheet(title, detail)
-                val visit = coroutineContext.job
-                val owner = searcher
                 val panel = if (header == null || story == null) null else articlePanel?.invoke(story) { action ->
                     if (leaving === visit && path == source && !inWebsite) returnFromLink(context, source, owner, action)
                 }
-                val opened = if (panel == null) session.openLink(context, url, header)
-                    else session.openLink(context, url, header, panel)
-                if (!opened && path == source) {
-                    notice = "Couldn’t open this link here. Try Open in browser in the story menu."
+                val opened = when {
+                    story != null && preferences?.articleReader == true && pdfContext(url) == null ->
+                        session.openLink(context, url, header, panel, articleTextSize())
+                    panel != null -> session.openLink(context, url, header, panel)
+                    else -> session.openLink(context, url, header)
                 }
+                if (!opened) failed()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
                 recordFailure(error)
-                if (path == source) notice = "Couldn’t open this link"
+                failed()
+            } finally {
+                progress.cancel()
+                if (openingLink == id) openingLink = ""
             }
         }
+        leaving = request
+        request.start()
     }
 
     /** Close the same publisher page before navigating the applet. A second tap cannot run another action. */

@@ -28,7 +28,7 @@ Hold a story or tap More for the available actions. Open the author, browse the 
 
 Outside links use the platform link panel or the chosen browser. With the story enabled, the original title, site and actions stay with the article. Scroll down to tuck them into one line. Tap the line to restore them. Pull up the title or tap the comment count to read up to 14 public comments. Open the full discussion for the rest. Back collapses the preview before leaving the page. Local saves and shares still target the original story after following a publisher link.
 
-The platform handles loading, failed opens, page options, reader view and text sizing where available. PDF handling depends on the browser and available viewer. Eligible public links offer an archived copy from the story menu. Reader-first applies to text posts such as Ask HN.
+The applet marks a slow open and offers the discussion if the page cannot open. The browser handles Stop, Retry, page options and reader view where available. Reader view can open first at the applet text size. Changing the size on a page leaves the applet setting alone. PDF handling depends on the browser and available viewer. Eligible public links offer an archived copy from the story menu.
 
 ### Waiting and recovery
 
@@ -108,7 +108,7 @@ Replies groups direct responses with the reader's own comment and available stor
 
 Account settings display available time limits, comment delay and hidden-post preferences. Change these and the profile on Hacker News. Password changes stay on its own page. Retry a failed settings read.
 
-Start on Top, New, Best, Ask, Show or Saved. A previously selected list can remain available. Choose small, medium or large text and the Moksha, Classic Light or Classic Dark theme. Set the link destination, story panel and text-post reader preference. Toggle read dimming and new counts. Add or remove muted people, domains and title words. Muted comments fold. Matching stories disappear. Clearing reading history resets visits and folds.
+Start on Top, New, Best, Ask, Show or Saved. A previously selected list can remain available. Choose small, medium or large text and the Moksha, Classic Light or Classic Dark theme. Set the link destination and story panel. Choose whether reader view opens first for linked articles and text posts independently. Toggle read dimming and new counts. Add or remove muted people, domains and title words. Muted comments fold. Matching stories disappear. Clearing reading history resets visits and folds.
 
 Choose checks for replies, comments on submissions and saved searches. Set opening only, hourly or every four hours. An older interval can remain selected. Checks use a baseline and recent results while the applet is open. They do not provide system notifications or continuous background coverage.
 

@@ -45,7 +45,7 @@ internal class ArticlePanel(
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
         setContent {
             NewsStyle(settings) {
-                if (reader.searcher == owner) CompositionLocalProvider(LocalProof provides owner) { Content() }
+                if (reader.searcher == owner) CompositionLocalProvider(LocalProof provides owner) { StoryPanel() }
                 else Label("Return to Hacker News to check your account.", Modifier.padding(Gutter))
             }
         }
@@ -74,7 +74,7 @@ internal class ArticlePanel(
     }
 
     @Composable
-    private fun Content() {
+    private fun StoryPanel() {
         val scroll = rememberLazyListState()
         val tucked = mode == ArticleSize.LINE
         val expanded = mode == ArticleSize.DISCUSSION
