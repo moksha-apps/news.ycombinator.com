@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.compose.runtime.*
 import kotlinx.coroutines.*
 import org.json.JSONObject
-import java.util.UUID
 
 /** Something new on the person's own stories or saved searches. Two of them can have the same [name], never the same [row]. */
 internal data class ActivityNotice(val row: String, val name: String, val detail: String, val symbol: String, val open: () -> Unit)
@@ -268,7 +267,7 @@ internal class ActivityChecks(private val reader: Reader, private val context: C
             // It can be deleted or silenced while an earlier one is still being looked up.
             if (!reader.mayLook(history, entry)) continue
             val asked = System.currentTimeMillis() / 1000
-            val hits = reader.archivePage(search.copy(sort = "byDate", page = 0), UUID.randomUUID().toString()) { reader.mayLook(history, entry) }
+            val hits = reader.archivePage(search.copy(sort = "byDate", page = 0)) { reader.mayLook(history, entry) }
             // Changed or silenced while it was looked up. The next look asks again.
             if (!reader.mayLook(history, entry)) continue
             hits ?: throw LibraryError("Couldn’t check a saved search")

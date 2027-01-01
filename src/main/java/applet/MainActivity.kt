@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.toArgb
 import computer.nirvana.moksha.runtime.DebugControls
 import computer.nirvana.moksha.sdk.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 open class MainActivity : ComponentActivity() {
     protected open val configurationHash: String get() = Bindings.CONFIG
@@ -25,6 +26,7 @@ open class MainActivity : ComponentActivity() {
     internal val files = LibraryPicker(this)
     private val drafts by lazy { androidx.lifecycle.ViewModelProvider(this)[DraftStore::class.java] }
     internal val reader by lazy { Reader(drafts, packageName) }
+    private val settings by lazy { Appearance(getSharedPreferences("appearance", MODE_PRIVATE)) }
     private var started = false
     private var foreground: Job? = null
 
@@ -32,7 +34,8 @@ open class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val restored = savedInstanceState?.getBundle("reader")
         files.recall(savedInstanceState?.getBundle("files"))
-        val settings = Appearance(getSharedPreferences("appearance", MODE_PRIVATE))
+        reader.articlePanel = { story, identity, leave -> ArticlePanel(this, reader, settings, story, identity, leave) }
+        reader.articleTextSize = { when (settings.size) { "Small" -> 18; "Large" -> 24; else -> 20 } }
         reader.activityChecks = ActivityChecks(reader, applicationContext)
         reader.siteLists = SiteLists(reader, getSharedPreferences("site-lists", MODE_PRIVATE))
         reader.preferences = Reading(getSharedPreferences("reading", MODE_PRIVATE))
@@ -47,9 +50,11 @@ open class MainActivity : ComponentActivity() {
         else {
             reader.search = reader.searchDefault
             reader.home = settings.openingList
-            reader.sharedPost = sharedPost(intent)
-            val destination = publicDestination(intent) ?: reader.home
-            if (destination != "/") reader.startAt(destination)
+            sharedPost(intent)?.let(::offerShare)
+            val destination = publicDestination(intent)
+            val start = destination ?: reader.home
+            if (start != "/") reader.startAt(start)
+            if (destination != null) intent.data?.fragment?.let(reader::seekComment)
         }
         // An update, or a link from another app, goes straight to what the person came for.
         reader.onWelcomed = { settings.welcomed = true }
@@ -218,19 +223,48 @@ open class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val shared = sharedPost(intent)
-        // A shared link only opens a question. Nothing on the screen changes until it is answered.
-        if (shared != null) { reader.sharedPost = shared; return }
+        sharedPost(intent)?.let { offerShare(it); return }
         val destination = publicDestination(intent) ?: return
+        val fragment = intent.data?.fragment
+        if (limited()) {
+            android.widget.Toast.makeText(this, "Finish the break or close Time limit before opening a link.",
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         incoming?.cancel()
         incoming = scope.launch {
+            snapshotFlow { reader.foreground() }.first { it != null }
             val source = reader.path
-            if (reader.canFollowLink() && drafts.flush() && reader.path == source && reader.canFollowLink()) {
-                if (source != destination) reader.followLink(destination)
+            val foreground = reader.foreground()
+            fun ready() = foreground === reader.foreground() && reader.path == source && !limited() && reader.canFollowLink()
+            if (ready() && drafts.flush() && ready() && reader.closePublisher() && ready()) {
+                reader.followLink(destination)
+                fragment?.let(reader::seekComment)
             } else if (!isFinishing && !isDestroyed) {
                 android.widget.Toast.makeText(this@MainActivity, "Finish the current edit or action before opening this link.",
                     android.widget.Toast.LENGTH_LONG).show()
             }
+        }
+    }
+
+    private fun limited() = reader.siteBreak || settings.limit.resumesAt != 0L || settings.limit.editing
+
+    /** Hold only the parsed suggestion in memory. The reader still decides what to do with it. */
+    private fun offerShare(shared: SharedPost) {
+        incoming?.cancel()
+        incoming = scope.launch {
+            fun ready() = reader.canOfferShare && !limited()
+            snapshotFlow { ready() }.first { it }
+            val source = reader.path
+            if (reader.closePublisher() && reader.path == source) {
+                snapshotFlow { ready() }.first { it }
+                if (reader.path == source) {
+                    reader.sharedPost = shared
+                    return@launch
+                }
+            }
+            if (!isFinishing && !isDestroyed) android.widget.Toast.makeText(this@MainActivity,
+                "Close the current page and share the link again.", android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
@@ -252,12 +286,14 @@ open class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        settings.limit.visible(scope)
         started = true
         resumeReader()
     }
 
     override fun onStop() {
         started = false
+        settings.limit.visible(null)
         foreground?.cancel()
         foreground = null
         reader.detach()

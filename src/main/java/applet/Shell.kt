@@ -27,6 +27,16 @@ import androidx.compose.ui.platform.LocalWindowInfo
 
 @Composable
 fun News(reader: Reader, settings: Appearance) = CompositionLocalProvider(LocalProof provides reader.searcher) {
+    // A site break takes precedence over the tab bar, earlier previews and local controls.
+    if (reader.siteBreak) {
+        Column(Modifier.fillMaxSize().background(page).safeDrawingPadding()) {
+            Bar("Hacker News", detail = "Account time limit")
+            Notice(reader.notice.isNotEmpty(), reader.notice)
+            Interruption(reader)
+        }
+        Asking(reader.asking, reader.questions::tap) { reader.asking = null }
+        return@CompositionLocalProvider
+    }
     val density = LocalDensity.current
     val keyboard = WindowInsets.ime
     val bars = WindowInsets.navigationBars
@@ -48,7 +58,7 @@ fun News(reader: Reader, settings: Appearance) = CompositionLocalProvider(LocalP
     Overlays(reader)
     PageOptions(reader)
     Folds(reader)
-    LaunchedEffect(reader.rows, reader.partsLoaded, reader.path) { reader.land() }
+    LaunchedEffect(reader.landing, reader.rows, reader.partsLoaded, reader.path) { reader.land() }
 }
 
 /**
@@ -70,8 +80,11 @@ private fun Places(reader: Reader, settings: Appearance, modifier: Modifier, roo
         Box { if (under != null || places) Seen(places) { Navigation(reader, under.takeIf { !root } ?: reader.path) } }
         Box { if (under == null || covered) Column(above.fillMaxSize()) { Screen(reader, settings, end) } }
         Box(above) {
-            Passing(reader.said, reader.said?.text.orEmpty(), { reader.said = null }, reader.said?.offer.orEmpty(),
-                Modifier.align(Alignment.BottomCenter).padding(bottom = end + 14.dp).unpictured()) { reader.said = null; it.act() }
+            val message = reader.said
+            Passing(message, message?.text.orEmpty(), { if (reader.said === message) reader.said = null }, message?.offer.orEmpty(),
+                Modifier.align(Alignment.BottomCenter).padding(bottom = end + 14.dp).unpictured()) {
+                if (reader.said === it) { reader.said = null; it.act() }
+            }
         }
     }, modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) { parts, room ->
         val foot = parts[1].measure(room.copy(minWidth = room.maxWidth, minHeight = 0))
@@ -150,7 +163,7 @@ private fun Top(reader: Reader) {
 /** What is going on with the page or the account, directly under the header. While [quiet] it is another page's to say. */
 @Composable
 internal fun Status(reader: Reader, quiet: Boolean = false) {
-    Working(!quiet && (reader.refreshing || reader.previewAge != null && reader.failure.isEmpty()), rail = false)
+    Working(!quiet && (reader.openingLink.isNotEmpty() || reader.refreshing || reader.previewAge != null && reader.failure.isEmpty()), rail = false)
     if (!quiet) ActionStatus(reader)
     Notice(!quiet && reader.accountUnavailable, "Couldn’t check your account.") {
         Action("Try again", tone = Tone.PLAIN) { reader.retryAccount() }
@@ -159,6 +172,13 @@ internal fun Status(reader: Reader, quiet: Boolean = false) {
     Notice(notice.isNotEmpty(), notice) {
         Action("Dismiss", tone = Tone.PLAIN) { reader.notice = "" }
         if (reader.offerReload) Action("Refresh", tone = Tone.PLAIN) { reader.refresh() }
+        val id = reader.offerDiscussion
+        if (id.isNotEmpty()) Action("Discussion", tone = Tone.PLAIN) {
+            if (reader.offerDiscussion == id) {
+                reader.notice = ""
+                if (reader.threadStory?.text("id") != id) reader.item(id)
+            }
+        }
     }
     val arrivals = if (quiet) null else reader.arrivals
     var last by remember { mutableIntStateOf(0) }

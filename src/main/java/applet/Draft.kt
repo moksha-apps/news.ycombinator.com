@@ -92,6 +92,12 @@ internal fun wordsOf(draft: JSONObject) = fieldsOf(draft).apply {
 private fun written(draft: JSONObject) = WORDS.any { draft.text(it).isNotBlank() }
 private fun kept(draft: JSONObject) = written(draft) || draft.optJSONObject("sent") != null || draft.optBoolean("reviewed")
 
+internal enum class ReplyTarget(val title: String, val place: String) {
+    STORY("Comment", "Comment on this same story"),
+    COMMENT("Reply", "Reply on this same comment"),
+    UNKNOWN("Draft", "The original item")
+}
+
 /**
  * The words someone is working on, and beside them the one attempt to send them that has no known end. They are kept
  * in one record so that one write can settle both, but nothing done to the words ever removes the attempt.
@@ -378,8 +384,12 @@ class Draft(private val address: String) {
         save()
     }
 
-    /** Whom these words, or the ones that were sent, answer. Empty for a comment on a story. */
+    /** Older drafts without an author can belong to either a story or a comment. */
     val whom get() = (leaving ?: if (words) value else sent ?: value).text("to").ifEmpty { value.text("to") }
+
+    /** The matching item page tells this editor what it answers. Keep the existing storage format. */
+    internal var parent by mutableStateOf(ReplyTarget.UNKNOWN)
+    internal val replyTarget get() = if (parent == ReplyTarget.UNKNOWN && whom.isNotEmpty()) ReplyTarget.COMMENT else parent
 
     /** Remembers whom a reply is for, so the list of drafts can say it. */
     fun address(author: String) {

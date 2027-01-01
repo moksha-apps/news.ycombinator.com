@@ -163,12 +163,6 @@ fun Head(story: JSONObject, head: JSONObject?, reader: Reader) {
     if (story.isJob && head != null) return Job(story, head, reader)
     val killed = story.text("killed").isNotEmpty()
     val closed = head?.opt("canComment") == false
-    if (closed) Note(when {
-        killed -> "Readers flagged this story. New votes and replies are off."
-        System.currentTimeMillis() / 1000 - story.optLong("publishedAt", Long.MAX_VALUE) > TWO_WEEKS ->
-            "This thread is older than two weeks, so replies are closed."
-        else -> "Replies are closed on this thread."
-    }, symbol = if (killed) "Flag" else "Lock")
     Column(Modifier.fillMaxWidth().background(card).padding(top = 4.dp)) {
         Column(Modifier.padding(horizontal = Gutter)) {
             Label(story.text("title"), 21f, Modifier.semantics { heading() }, weight = FontWeight.Bold, height = 1.25f)
@@ -200,6 +194,13 @@ fun Head(story: JSONObject, head: JSONObject?, reader: Reader) {
         }
         Spacer(Modifier.fillMaxWidth().height(1.dp).background(edge))
     }
+    // The reply status arrives after the story. Keep it below the controls a reader can already tap.
+    if (closed) Note(when {
+        killed -> "Readers flagged this story. New votes and replies are off."
+        System.currentTimeMillis() / 1000 - story.optLong("publishedAt", Long.MAX_VALUE) > TWO_WEEKS ->
+            "This thread is older than two weeks, so replies are closed."
+        else -> "Replies are closed on this thread."
+    }, symbol = if (killed) "Flag" else "Lock")
 }
 
 @Composable
@@ -207,7 +208,7 @@ private fun Writer(story: JSONObject, reader: Reader) {
     val author = story.text("submitter")
     val line = buildAnnotatedString {
         if (author.isNotEmpty()) { append("by "); withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(author) } }
-        val age = compactAge(story.text("age")).let { if (it.isEmpty() || it == "now") it else "$it ago" }
+        val age = ageInSentence(story.text("age"))
         if (age.isNotEmpty()) append((if (author.isEmpty()) "" else " · ") + age)
     }
     if (line.isEmpty()) return Spacer(Modifier.height(10.dp))
@@ -256,7 +257,7 @@ private fun Choice(option: JSONObject, on: Boolean, enabled: Boolean, label: Str
 private fun Job(story: JSONObject, head: JSONObject, reader: Reader) {
     Column(Modifier.fillMaxWidth().padding(horizontal = Gutter).padding(top = 10.dp, bottom = 24.dp)) {
         Label(story.text("title"), 22f, Modifier.semantics { heading() }, weight = FontWeight.Bold, height = 1.25f)
-        Label(listOf(story.text("domain"), compactAge(story.text("age")).let { if (it.isEmpty()) it else "$it ago" }).filter { it.isNotEmpty() }.joinToString(" · "), 13.5f, Modifier.padding(top = 6.dp), muted)
+        Label(listOf(story.text("domain"), ageInSentence(story.text("age"))).filter { it.isNotEmpty() }.joinToString(" · "), 13.5f, Modifier.padding(top = 6.dp), muted)
         Rich(head.optJSONArray("text"), reader, Modifier.fillMaxWidth().padding(top = 14.dp), 16f, 1.55f)
         Spacer(Modifier.height(14.dp))
         if (story.text("articleUrl").isNotEmpty())

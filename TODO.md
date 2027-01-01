@@ -1,25 +1,29 @@
 # Hacker News delivery and checks
 
-The [product spec](SPEC.md) describes what readers can do. This list compares the applet at `b88f38d` with the full design. A screen can be built while an older draft takes the wrong label or a gesture still needs a phone check.
+The [product spec](SPEC.md) describes what readers can do. The [interaction priorities](docs/interaction-priorities.md) rank the 93 journeys. The screen and flow tables compare the current source with the full design. A screen can be built while a gesture or a recovery path still needs a phone check.
 
 ## Work in priority order
 
 ### 1. Protect existing writing and private data
 
-- [ ] Fix the older reply label before the next phone check or draft pull request. In [You.kt](src/main/java/applet/You.kt) an empty saved author produces "Comment". In [Composer.kt](src/main/java/applet/Composer.kt) `answering` also defaults to "Comment" until the matching parent comment loads. Opening alone cannot fix the label if the parent is unavailable. Text, account and target remain intact. Use a neutral label for an unknown parent in the list, editor, Keep question and notices. Show Comment only for a known story and Reply for a known comment. Reopen offline, then load the parent. Keep the storage key and route unchanged.
+- [ ] Reopen an older reply without a saved author while offline. Confirm that [You.kt](src/main/java/applet/You.kt), [Composer.kt](src/main/java/applet/Composer.kt) and the Keep question call it a draft. Load the parent. A story should produce Comment and a comment should produce Reply. The editor retains that distinction in memory. Recheck the words and target after eviction.
 - [ ] Check [Draft.kt](src/main/java/applet/Draft.kt) and [DraftIndex.kt](src/main/java/applet/DraftIndex.kt) with controlled old records, damaged copies, a concurrent first save, disk failure and eviction. Test both sides of the 1 MiB repair limit. Interrupt Keep, Repair, discard, Undo and publication checks before and after each write. Recover the right words by reopening the same parent even when the list lost the entry. Verify that failed saves stay visible, newer edits survive and an interrupted delete cannot silently resurrect or erase another draft.
 - [ ] Change account proof before and after a delayed result in [Reader.kt](src/main/java/applet/Reader.kt) and [Stage.kt](src/main/java/applet/Stage.kt). Repeat during Back, a tab swipe, rotation, a lookup, an import and a return from a page without an account header. No private row, badge, preview, action or draft should cross accounts. Public reading and local Saved should still work.
 - [ ] Exercise [Posting.kt](src/main/java/applet/Posting.kt), Composer and [Actions.kt](src/main/java/applet/Actions.kt) with delayed, identical, edited, missing and truncated candidates. Kill the process during dispatch, lookup, review and acknowledgement. Require explicit review of uncertain results. Never resend or clear changed or unproven words.
 
 ### 2. Finish the editor and check input
 
-- [ ] Under a comment card with the keyboard open, scrolling to the top by hand hides the box's lower edge. In landscape at 200% text with the keyboard open, even one line cannot be shown whole. Adjust the space for the card, editor, hint and format bar in Composer. Keep a complete editable line and the cursor reachable after manual scroll, rotation and keyboard changes.
+- [ ] Open a thread URL with a numeric comment fragment from another app and from a comment. Check a later part, a missing comment, a drag interruption, Back, and a second link to the open thread. Follow an archive link with type, order, page and dates. On controlled pages, return to an unresolved submission after reviewing submissions. Change the owner while a form is open and verify that no review carries over.
+- [ ] Tap Top, Show, Best and Top consecutively. Check that distant taps go directly to the selected list. Swipe one tab and reverse the swipe. Load three pages and return to the same row. Open another list during a page request and check that it cannot append to the new list. Verify that an older discussion and job display an absolute date without a second "ago".
+- [ ] Repeat an archive search after changing its words and filters. Confirm that only the final attempt supplies suggestions, results and errors. Leave during Show more, return within two minutes and verify the same page and position. Try a site filter that excludes every result from one page. Change accounts during a pending search and check that no earlier rows or words reappear.
+
+- [ ] In landscape at 200% text with the keyboard open, confirm that the reply editor shows a full editable line after scrolling to the top. Tap the shortened parent row and return. In very short windows check the parent and formatting controls below the field. Return to portrait and check selection and cursor position.
 - [ ] Confirm on a phone that a swipe starting on the fixed hint scrolls the words. Check short and long text, paste near the limit, whole parent, Keep and View at 88%, 100%, 130% and 200% in portrait and landscape. Verify the bottom edge, focus, selection, keyboard dismissal and hardware keys. The source fixes for the hint and Keep wording have only host evidence.
 - [ ] In [Gestures.kt](src/main/java/applet/Gestures.kt), [Overlays.kt](src/main/java/applet/Overlays.kt) and Stage, try double taps on More, delayed sheets, a missing opening control, taps on the shade during entry, drags, interrupted turns and predictive Back. Check short pages and pages with a keyboard. Only the intended control should fire. Check TalkBack focus after movement, accessible exits and individual fades with motion off.
 
-### 3. Finish the five partial screens
+### 3. Verify the reading sheet, leaders and alerts
 
-- [ ] **02/07 and 05/13.** Show HN rules and Guidelines pass their own titles to the platform website sheet. The SDK needs a Done footer. Verify it returns to Show, About or the same unfinished submission without a spurious leave question. See [Feed.kt](src/main/java/applet/Feed.kt), [Submit.kt](src/main/java/applet/Submit.kt) and [Settings.kt](src/main/java/applet/Settings.kt).
+- [ ] **02/07 and 05/13.** Use Done, Close and Back on the [reading sheet](src/main/java/applet/ReadingSheet.kt). Verify that each returns to Show, About or the same unfinished submission without a leave question. Interrupt a long comment read and try the original page when no text is available. See [Feed.kt](src/main/java/applet/Feed.kt), [Submit.kt](src/main/java/applet/Submit.kt) and [Settings.kt](src/main/java/applet/Settings.kt).
 - [ ] **03/15.** Capture one completed phone reading of Leaders with points for all ten leading rows together. An earlier observation described ten but the available image showed four during loading. Check the missing count and ten-minute pause after a failed read in [People.kt](src/main/java/applet/People.kt).
 - [ ] **09/08 and 09/09.** [ActivityChecks.kt](src/main/java/applet/ActivityChecks.kt) and Settings offer checks while open. System notification permission is missing. Verify the Android request, denial, later grant and revocation before claiming system alerts. Separately demonstrate delivery with the applet closed, cancellation on account loss and no repeated alerts for the baseline.
 
@@ -27,7 +31,18 @@ The [product spec](SPEC.md) describes what readers can do. This list compares th
 
 - [ ] Keep every site write on Hacker News until its exact markup and result have been observed and reviewed, one operation and direction at a time. Record only structural evidence. Require a current owner, document, target, visible unique control, attempt and positive result. Exercise duplicates, delayed dispatch, missing rows and account changes on controlled pages. The [site notes](docs/site.md) explain why even Hide stays off.
 - [ ] Reconcile the [Android interaction suite](src/androidTest/java/applet/InteractionTest.kt) with the disabled Hide and vote paths before treating it as acceptance evidence. Decide whether those cases should assert website handoff or run against separately enabled fixtures. Keep account creation, recovery, challenges, submissions, edits and deletions on the visible site. Check real eligibility through supplied controls, never assumed karma or time limits.
-- [ ] For **02/19 to 02/30 and 09/05**, the platform would need to host a persistent, expandable story with its original target over articles, archives, reader pages and PDFs. Verify tuck, expand, reader-first entry and return without changing the subject. For **09/10 and 09/11**, report reader storage only if the platform actually keeps and measures those pages.
+- [ ] For **2.3** on a controlled article, check that one tap shows Saved and Add to category in the panel. Open the category picker, check a stored membership and repeat while offline. A failed save should explain the problem there. No receipt for another story should appear.
+- [ ] For **4.9**, open a comment menu over the article and in the full discussion. Copy text, cancel Android sharing and reopen the same menu. Check that the private category picker leaves the article open. Open the same comment or its parent in the full discussion. Use a controlled page to check the public favourite handoff.
+- [ ] Open an outside article from Stories and Search with the panel on, then off. Send a public item link or share plain text containing one link to the applet. Confirm the outside page disappears before the destination or suggestion opens. Repeat while the page is opening. Back or Stop should leave no failure notice. After changing the article target, verify the earlier request cannot cover the new screen.
+- [ ] Reopen an older search result and tap the publisher while the discussion loads. The reply notice should appear below the story actions without moving the link. Check the notice with TalkBack and confirm Reply stays disabled for closed discussions.
+- [ ] Open a public article while the first account check is pending. On a controlled fixture, confirm the first guest or verified account can expand the panel and open the full discussion. Lose proof, then verify a different account. The new account must reopen the article to see controls. Check that the first account check leaves an open public guide in place. Send a link to the current item while a guide or whole comment covers it. The sheet should close without adding another Back step.
+- [ ] Interrupt a slow article with Back or Stop and repeat with a failed load. Check that Read the discussion opens the right item only when tapped. There should be no second discussion offer when the original discussion is already on screen.
+- [ ] Retry a failed article and tap Read the discussion before the page appears. Check the same thread stays in front after the retry settles. Fail two articles in quick succession and check only the second shortcut remains. Changing articles must leave unrelated save confirmations alone.
+- [ ] In a controlled account check, open a public article while the previous account is being verified again. Confirm the public discussion shortcut works during the check. Interrupt an action in the panel by losing proof while it closes. The applet should wait for proof before accepting another account action and report a changed account only after confirming a different reader.
+- [ ] Repeat the same Top, Show, Rules, Back and Top route twice. On the second pass check the complete guide without a loading frame. Check Guidelines and FAQ, then repeat after five minutes, a change of account, an interruption from the site and Clear these pages. Dismiss a delayed response and open another guide. No text or link from the previous one should appear.
+- [ ] Leave during the initial load of Rules and a whole comment. Return and check that the read finishes or offers Retry. Scroll the article preview, leave the applet briefly and verify that account checks hide the controls until the original reader returns. With a different reader keep them hidden.
+- [ ] Share to the applet while editing a phone limit or during a timed break. Close the settings page or wait for the break. Confirm the latest suggestion appears once, nothing is submitted and any existing draft stays in place.
+- [ ] For **02/19 to 02/30 and 09/05**, check [the story panel](src/main/java/applet/ArticlePanel.kt) on a linked page, an archive, a reader page and a PDF offer. Follow a publisher link before opening the comments, then confirm the original story is still the target. Check Fold, expand, Save, Share, the full thread and Back. Repeat the upward grip gesture while expanded and tap the title to collapse. Exercise an interrupted preview and a failed page. Check that the story shows progress on a slow open and still offers the discussion on failure. Try reader view first with and without the story. Check the initial text size and return from an unreadable page. For **09/10 and 09/11**, report reader storage only if the platform actually keeps and measures those pages.
 - [ ] For **03/16, 08/01, 08/11 and 08/15**, show totals only if the site supplies reliable counts. A page of results cannot establish lifetime submissions, comments or accounts per colour.
 
 ## Decisions for the developer
@@ -38,9 +53,9 @@ The [product spec](SPEC.md) describes what readers can do. This list compares th
 
 ## Screen and flow inventory
 
-Each screen number follows its area number. ✅ means the screen is implemented in source. Partial means one of the five gaps above. Website means the applet prepares or displays the action and the reader finishes it on the site. Blocked means the design requires a site-owned step, unavailable data or a platform capability. A working list can contain a website button. A menu specifically offering that action counts as Website.
+Each screen number follows its area number. ✅ means the screen is implemented in source. Partial means a remaining limitation described in the row. Website means the applet prepares or displays the action and the reader finishes it on the site. Blocked means the design requires a site-owned step, unavailable data or a platform capability. A working list can contain a website button. A menu specifically offering that action counts as Website.
 
-Of 246 screens, 164 are built, 5 partial, 41 website handoffs and 36 blocked. Of 93 flows, 57 have the requested route, 27 require a website step and 9 have a remaining limitation. Flows count the final action once. Authentication and owner edits therefore count as website journeys even where their native screens are blocked. A draft flow covers keeping or reopening local words. Posting is a separate flow.
+Of 246 screens, 173 are built, 8 partial, 42 website handoffs and 23 blocked. Of 93 flows, 60 have the requested route, 27 require a website step and 6 have a remaining limitation. Flows count the final action once. Authentication and owner edits therefore count as website journeys even where their native screens are blocked. A draft flow covers keeping or reopening local words. Posting is a separate flow.
 
 ### 01 Start and account
 
@@ -86,7 +101,7 @@ See [Shell.kt](src/main/java/applet/Shell.kt), [Feed.kt](src/main/java/applet/Fe
 | 02/04 | Ask | ✅ |
 | 02/05 | Show | ✅ |
 | 02/06 | Jobs | ✅ |
-| 02/07 | Show HN rules | Partial · Missing Done footer. |
+| 02/07 | Show HN rules | ✅ · Native reading sheet with Done. |
 | 02/08 | Story menu | Website |
 | 02/09 | Upvoted | Website · Points change only on site evidence. |
 | 02/10 | Vote taken back | Website |
@@ -98,25 +113,25 @@ See [Shell.kt](src/main/java/applet/Shell.kt), [Feed.kt](src/main/java/applet/Fe
 | 02/16 | Share | ✅ |
 | 02/17 | Copied | ✅ |
 | 02/18 | More from a site | ✅ |
-| 02/19 | Page with the story | Blocked · Platform link panel without a story dock. |
-| 02/20 | Pulled up for the comments | Blocked · Platform link panel without a story dock. |
-| 02/21 | Tucked while reading | Blocked · Platform link panel without a story dock. |
-| 02/22 | Page loading | Blocked · Platform link panel without a story dock. |
-| 02/23 | Upvoted from the page | Blocked · Platform link panel without a story dock. |
-| 02/24 | Saved from the page | Blocked · Platform link panel without a story dock. |
-| 02/25 | Page options | Blocked · Platform link panel without a story dock. |
-| 02/26 | Page won’t open | Blocked · Platform link panel without a story dock. |
-| 02/27 | Reader view | Blocked · Platform link panel without a story dock. |
-| 02/28 | Text size | Blocked · Platform link panel without a story dock. |
-| 02/29 | Archived copy | Blocked · Platform link panel without a story dock. |
-| 02/30 | PDF | Blocked · Platform link panel without a story dock. |
+| 02/19 | Page with the story | ✅ · The original story stays over the linked page. |
+| 02/20 | Pulled up for the comments | ✅ · Expand for a public preview and open the full thread. |
+| 02/21 | Tucked while reading | ✅ · A tap on the line restores story actions. |
+| 02/22 | Page loading | Partial · The applet marks a slow open on the story. The browser handles Stop. |
+| 02/23 | Upvoted from the page | Website · The site must confirm a vote. |
+| 02/24 | Saved from the page | ✅ · Uses the local library. |
+| 02/25 | Page options | Partial · Archive lookup is in the story menu. |
+| 02/26 | Page won’t open | Partial · Failed opens offer the discussion. The story menu offers an archive. |
+| 02/27 | Reader view | ✅ · Available where the platform finds an article. |
+| 02/28 | Text size | Partial · Reader starts at the preferred size. Page changes do not update the applet. |
+| 02/29 | Archived copy | ✅ · The original story stays with the archive. |
+| 02/30 | PDF | Partial · File details and viewer handoff depend on the browser. |
 | 02/31 | Loading | ✅ |
 | 02/32 | Refreshed | ✅ |
 | 02/33 | End of the list | ✅ |
 | 02/34 | No connection | ✅ · Connection and site failures can look alike. |
 | 02/35 | Couldn’t load | ✅ |
 | 02/36 | Asked to slow down | ✅ |
-| 02/37 | Time’s up | ✅ |
+| 02/37 | Time’s up | ✅ · Site and phone breaks show separate notices. Only a known return time starts a countdown. |
 | 02/38 | Applet needs an update | ✅ |
 | 02/39 | Original page | ✅ |
 
@@ -130,10 +145,10 @@ See [Shell.kt](src/main/java/applet/Shell.kt), [Feed.kt](src/main/java/applet/Fe
 | 2.6 | Flag a story | Website |
 | 2.7 | Share a story or its discussion | ✅ |
 | 2.8 | See more from the same site | ✅ |
-| 2.9 | Read the linked page with the story at hand | Partial · No docked story. |
-| 2.10 | Read in reader view and change text size | Partial · Reader controls belong to the link panel. |
-| 2.11 | Find an archived copy | Partial · Open the archive from the menu. No dock. |
-| 2.12 | Read the rules for Show HN | Partial · No Done footer. |
+| 2.9 | Read the linked page with the story at hand | ✅ · Preview up to 14 comments, then open the thread. |
+| 2.10 | Read in reader view and change text size | Partial · Reader can open first at the applet size. Page adjustments stay local. |
+| 2.11 | Find an archived copy | Partial · Use the story menu to open an archive with the same story. |
+| 2.12 | Read the rules for Show HN | ✅ · Done returns to the same screen. |
 
 ### 03 More lists
 
@@ -201,7 +216,7 @@ See [Thread.kt](src/main/java/applet/Thread.kt), [Comment.kt](src/main/java/appl
 | 04/19 | Earlier discussions | ✅ · Up to 50 results per query. |
 | 04/20 | Search this thread | ✅ |
 | 04/21 | No match in thread | ✅ |
-| 04/22 | Comment menu | Website |
+| 04/22 | Comment menu | Website · Local copy, share and save. Votes, flags and public favourites open the site. |
 | 04/23 | Comment upvoted | Website |
 | 04/24 | Downvoted | Website |
 | 04/25 | Flag a comment | Website |
@@ -231,11 +246,11 @@ See [Thread.kt](src/main/java/applet/Thread.kt), [Comment.kt](src/main/java/appl
 | 4.2 | Jump between top comments | ✅ |
 | 4.3 | Change the order of comments | ✅ |
 | 4.4 | Search inside a thread | ✅ |
-| 4.5 | Open one comment in context | ✅ |
+| 4.5 | Open one comment in context | ✅ · Follow a comment link in its thread or open it separately. |
 | 4.6 | See earlier discussions of a story | ✅ |
 | 4.7 | Vote in a poll | Website |
 | 4.8 | Upvote or downvote a comment | Website |
-| 4.9 | Copy, share, save or favorite a comment | Website · Only the favourite needs the site. |
+| 4.9 | Copy, share, save or favorite a comment | Website · Copy text or link, share with Android and save locally without leaving an article. Only a public favourite needs Hacker News. |
 | 4.10 | Flag a comment | Website |
 | 4.11 | Vouch for a hidden comment | Website |
 | 4.12 | Reply to a comment or story | Website |
@@ -258,13 +273,13 @@ See [Submit.kt](src/main/java/applet/Submit.kt), [Posting.kt](src/main/java/appl
 | 05/04 | Title too long | ✅ |
 | 05/05 | Already here | Website |
 | 05/06 | Submitted | Website |
-| 05/07 | Couldn’t submit | Website |
+| 05/07 | Couldn’t submit | Website · Review your submissions within the applet. Submit on the site. |
 | 05/08 | Leave the form | ✅ |
 | 05/09 | Shared from another app | ✅ |
 | 05/10 | Your story | Website |
 | 05/11 | Edit | Blocked · Site form and result. |
 | 05/12 | Delete story | Blocked · Site form and result. |
-| 05/13 | Guidelines | Partial · Missing Done footer. |
+| 05/13 | Guidelines | ✅ · Native reading sheet with Done. |
 
 | Flow | Journey | Delivery |
 | --- | --- | --- |
@@ -274,7 +289,7 @@ See [Submit.kt](src/main/java/applet/Submit.kt), [Posting.kt](src/main/java/appl
 | 5.4 | Share a link in from another app | ✅ |
 | 5.5 | Edit a story's title | Website |
 | 5.6 | Delete a story | Website |
-| 5.7 | Read the guidelines | Partial · No Done footer. |
+| 5.7 | Read the guidelines | ✅ · Done returns to the same screen. |
 
 ### 06 Search
 
@@ -319,7 +334,7 @@ See [SearchScreen.kt](src/main/java/applet/SearchScreen.kt), [ArchiveFilters.kt]
 
 | Flow | Journey | Delivery |
 | --- | --- | --- |
-| 6.1 | Search Hacker News | ✅ |
+| 6.1 | Search Hacker News | ✅ · Supported archive links open in Search. |
 | 6.2 | Choose what kind of thing to search | ✅ |
 | 6.3 | Change order or dates | ✅ |
 | 6.4 | Add more filters | ✅ |
@@ -417,7 +432,7 @@ See [You.kt](src/main/java/applet/You.kt), [Person.kt](src/main/java/applet/Pers
 | 08/06 | Favorites | ✅ |
 | 08/07 | Favorite options | Website |
 | 08/08 | Hidden stories | Website |
-| 08/09 | Drafts | ✅ · Older replies can have the wrong label. |
+| 08/09 | Drafts | ✅ · A draft with an unknown parent uses a neutral label. |
 | 08/10 | No drafts | ✅ |
 | 08/11 | User | Blocked · No submission or comment totals. |
 | 08/12 | Submissions | ✅ |
@@ -446,15 +461,15 @@ See [You.kt](src/main/java/applet/You.kt), [Person.kt](src/main/java/applet/Pers
 
 ### 09 Settings
 
-See [Settings.kt](src/main/java/applet/Settings.kt), [Reading.kt](src/main/java/applet/Reading.kt), [Appearance.kt](src/main/java/applet/Appearance.kt).
+See [Settings.kt](src/main/java/applet/Settings.kt), [VisitLimit.kt](src/main/java/applet/VisitLimit.kt), [Reading.kt](src/main/java/applet/Reading.kt), [Appearance.kt](src/main/java/applet/Appearance.kt).
 
 | Screen | Name | Delivery |
 | --- | --- | --- |
 | 09/01 | Settings | ✅ |
-| 09/02 | Time limit | Website |
+| 09/02 | Time limit | Website · The account limit changes on the site. A separate applet timer works on this phone. |
 | 09/03 | Comment delay | Website |
 | 09/04 | Start on | ✅ |
-| 09/05 | Open links | Blocked · No automatic article reader or dock. |
+| 09/05 | Open links | ✅ · Article reader view, the story panel and text posts have separate settings. |
 | 09/06 | Muted | ✅ |
 | 09/07 | Mute a word | ✅ |
 | 09/08 | Reply alerts | Partial · No system permission. |
@@ -465,7 +480,7 @@ See [Settings.kt](src/main/java/applet/Settings.kt), [Reading.kt](src/main/java/
 
 | Flow | Journey | Delivery |
 | --- | --- | --- |
-| 9.1 | Limit your time on Hacker News | Website |
+| 9.1 | Limit your time on Hacker News | Website · Account settings stay on Hacker News. The optional local timer pauses reading without a website step. |
 | 9.2 | Mute words, or unmute anything | ✅ |
 | 9.3 | Free up space | Partial · No reader files to clear. |
 | 9.4 | Check for an update, or contact the site | ✅ |
@@ -517,14 +532,21 @@ See [Settings.kt](src/main/java/applet/Settings.kt), [Reading.kt](src/main/java/
 ### 9. Site and phone preferences
 
 - [ ] Restart the app after changing the theme. Check that Settings, Stories and Search retain the selected background.
-- [ ] Verify timed breaks, retry after expiry and delayed comment visibility on controlled pages.
+- [ ] On a controlled installation turn on Time limit on this phone for one minute with one minute away. Leave briefly and return. Check the remaining visit, automatic pause over a list, an editor and an article, Back during the pause, editing and cancelling, restart during a break and automatic return. Restore the prior preference.
+- [ ] On controlled pages verify the account limit with and without a known return time. Try a second tab and a link during an account break. Changing the phone timer must leave the site notice in place. Check recovery on the website and delayed comment visibility.
 - [ ] Verify populated results, repeat checks, new matches and cancellation on account loss.
 
 ## What has and has not run on a device
 
+- [x] ✅ On the same Samsung phone, `47b4826` retained results after the same search, exact suggestion, first discussion, Fold all and Back journey. Android reported 141 janky frames of 259, compared with 199 of 294 on `5ae92d5`. The median was 17 ms and the 95th percentile was 150 ms on this run. Tapping the domain left the article in place. The comment count expanded the panel with the toolbar visible. Comment options included Save, Copy text, Copy link and Share. Back dismissed the menu, collapsed the discussion and returned through the same article to the same folded thread. No menu effect was selected. These results precede panel save confirmations and guide reuse.
+- [x] ✅ On the same Samsung phone, `2d44f24` showed separate account and phone time limits. Both were off. Reader-first opened from a discussion with the story and toolbar in view. Show original page, manual Reader and two Back presses returned through the article to the discussion. After reopening the article, Return to applet went directly to the same discussion and Back kept the search. Restored the Reader preference. The warm Top, Show, Rules, Back and Top route measured 99 janky frames of 111. The original run measured 157 of 192. The route still drops frames. These checks preceded changes to incoming links, guide recovery and comment preview restoration.
+- [x] ✅ On the same Samsung phone, `f3138d6` kept search results through opening a discussion and following its article. The panel tucked on scroll, restored on tap, opened public comments and collapsed on Back. Opening the full discussion kept the fold state. Reader-first displayed the article with its original story controls. Restored the previous preference. The native Show HN rules sheet returned through Done and Back. About's Guidelines and FAQ sheets returned through Close and Back.
+- [x] ✅ One warm run of Top, Show, Rules, Back and Top on `5ae92d5` recorded 157 janky frames out of 192. The same route on `f3138d6` recorded 75 of 111. From a settled Top to a submitted archive search, the same query recorded 105 of 148 and 80 of 119 respectively. These are Android frame counter differences on one phone. They do not measure network latency or establish a typical speedup.
+- [x] ✅ On `0706254` the settled Reader view no longer listed the covered Search field and Back button. The same older discussion showed the absolute date correctly. The same search, first discussion, Fold all and Back route measured 209 janky frames of 282 against 199 of 294 on `5ae92d5`. The warm rules route measured 95 of 117. Continue measuring search and tab changes. These samples still show substantial jank.
+
 - [x] ✅ On December 29, `6ee5a3b` showed lists, rules, Back, Saved and You. At `03215fa`, Show rules and About Guidelines fit and closed to their starting pages. The dated front page and calendar worked. These checks predate the new sheet titles.
 - [x] ✅ On December 30, `8d12cc3` kept and deleted a local submission draft and offered Undo. Public search worked. The first launch of `a23a49e` was reclaimed under memory pressure. A restart worked.
-- [x] ✅ The last phone build checked here was `231806e`. Sign-in survived the upgrade. First display took 3,564 ms immediately after installation. The keyboard left the hint visible. A story comment was kept, listed, reopened and deleted with Undo offered. Three consecutive searches returned the expected results. No comment was sent. The short editor clipped and the list said Reply while the editor said Comment.
+- [x] ✅ An earlier phone check used `231806e`. Sign-in survived the upgrade. First display took 3,564 ms immediately after installation. The keyboard left the hint visible. A story comment was kept, listed, reopened and deleted with Undo offered. Three consecutive searches returned the expected results. No comment was sent. The short editor clipped and the list said Reply while the editor said Comment.
 - [x] ✅ The build report for `b88f38d` records 33 passing page tests, TypeScript, the applet check, the default build and simulated input and layout checks. Seven sampled layouts still hid the editor edge after scrolling back to the top. Host samples do not measure Android touch dispatch, real keyboard space or frame times.
 - [ ] Run the final code on an authorised device after correcting the older draft label. Check the new titles, short editor, Keep wording, hint swipe and large type. Repeat with both a story and a nested reply. Verify the right target after Keep, View, reopen, delete and Undo.
 - [ ] Check New comments pagination without a header, short and repeated pages, a shorter refreshed thread, final counts and deep jumps cancelled by dragging. Verify the hiring post jump, other months, dead-comment explanation, formatting sheet, search Type and Order, saved search menu, deleted saved copy and profile options.

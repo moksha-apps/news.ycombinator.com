@@ -71,13 +71,6 @@ internal fun SearchTop(reader: Reader) {
     LaunchedEffect(request.query, reader.typing) {
         if (!reader.typing) { words = request.query; focus.clearFocus() }
     }
-    LaunchedEffect(words, reader.typing) {
-        if (!reader.typing || words.trim() == reader.search.query) return@LaunchedEffect
-        delay(320)
-        // The keyboard's Search key may have sent this very query during the pause.
-        if (reader.typing && words.trim() != reader.search.query)
-            reader.searchFor(reader.search.copy(query = words.trim(), page = 0, prefix = true))
-    }
     Column(Modifier.fillMaxWidth()) {
         Reveal(home) {
             Bar("Search", big = true, divided = false) { IconAction("Settings", "Search settings") { reader.open("@search-settings") } }
@@ -92,7 +85,9 @@ internal fun SearchTop(reader: Reader) {
             Input(words, "Stories, comments, people", Modifier.weight(1f)
                 .padding(start = if (home) Gutter else 4.dp, end = if (more) 0.dp else Gutter)
                 .caret(field).onFocusChanged { if (it.isFocused) reader.typing = true }, "Search",
-                submit = { reader.submit(reader.search.copy(query = words), history) }, clear = { reader.clearSearch() }) { words = fitting(words, it, 200) }
+                submit = { reader.submit(reader.search.copy(query = words), history) }, clear = { reader.clearSearch() }) {
+                reader.editSearch(fitting(words, it, 200))
+            }
             AnimatedVisibility(more, enter = expandHorizontally(Motion.quick()) + fadeIn(Motion.quick()),
                 exit = shrinkHorizontally(Motion.quick()) + fadeOut(Motion.quickOut())) { Leaving(more) { IconAction("More", "This search") { sheet = "This search" } } }
         }
@@ -269,7 +264,7 @@ private fun NewMatches(reader: Reader, history: SearchHistory) = LaunchedEffect(
         val place = history.owner to entry.row
         val looked = looks[place] ?: 0
         if (System.currentTimeMillis() - looked < 1_800_000 || !reader.mayLook(history, entry)) continue
-        val hits = reader.archivePage(entry.search.copy(sort = "byDate"), entry.seen.toString()) { reader.mayLook(history, entry) }
+        val hits = reader.archivePage(entry.search.copy(sort = "byDate")) { reader.mayLook(history, entry) }
         if (hits == null) { if (reader.mayLook(history, entry)) return@LaunchedEffect else continue }
         looks[place] = System.currentTimeMillis()
         history.found(entry) { now -> now.copy(fresh = hits.count { it.optLong("publishedAt") > now.seen }) }
@@ -344,6 +339,11 @@ internal fun NoResults(reader: Reader) {
     val request = reader.search
     val history = searchesOf(reader)
     val kind = when (request.type) { "comment" -> "comments"; "all" -> "posts"; "job" -> "jobs"; "poll" -> "polls"; else -> "stories" }
+    if (reader.moreResults) return Empty(Art.STILL, "No matching $kind on these pages", "Try the next page or widen the filters.") {
+        Action(if (reader.extending) "Loading…" else "Check next page", tone = Tone.MAIN, enabled = !reader.extending) {
+            reader.showMoreResults()
+        }
+    }
     val narrowed = request.period != "all" || request.limits().isNotEmpty()
     Empty(Art.STILL, "No $kind match", if (narrowed) "Check the spelling, try fewer words, or widen the filters."
         else "Check the spelling, try fewer words, or look in " + if (request.type == "comment") "stories." else "comments.") {
@@ -468,7 +468,7 @@ private fun SaveSearch(reader: Reader, edit: SearchEdit, history: SearchHistory?
     val was = edit.was
     val next = edit.entry.search.copy(query = edit.query.trim())
     val changed = was != null && next.archiveKey != was.search.archiveKey
-    val taken = if (changed) history?.matching(next)?.firstOrNull { it.row != was?.row }?.name else null
+    val taken = if (changed) history?.matching(next)?.firstOrNull { it.row != was.row }?.name else null
     val clash = history?.clash(edit.entry.copy(search = next, name = edit.name.trim()), was)
     // The choice stays the stored one until it is changed here, also while the switch for all of them is off.
     val shown = was != null && history != null && reader.looksFor(history, was)

@@ -122,7 +122,7 @@ internal fun JobHead(comment: JSONObject, reader: Reader) {
     val split = post.structured
     Column(Modifier.fillMaxWidth().padding(Gutter)) {
         if (split) Label(text.substringBefore('\n').replace(webAddress, "").trim(' ', '|'), 18f, Modifier.semantics { heading() }, weight = FontWeight.Bold, height = 1.35f)
-        val age = compactAge(comment.text("age")).let { if (it.isEmpty() || it == "now") it else "$it ago" }
+        val age = ageInSentence(comment.text("age"))
         Box(Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClickLabel = "Open the person") { reader.user(comment.text("author")) },
             Alignment.CenterStart) {
             Label(listOf(comment.text("author"), age).filter { it.isNotEmpty() }.joinToString(" · "), 13.5f, color = muted)

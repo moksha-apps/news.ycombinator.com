@@ -194,7 +194,9 @@ private const val SHEET_ROWS = 16
  * which press opened it, if one did.
  */
 @Composable
-internal fun <T : Any> Sheet(value: T?, close: () -> Unit, by: () -> Tap?, content: @Composable ColumnScope.(T) -> Unit) {
+internal fun <T : Any> Sheet(value: T?, close: () -> Unit, by: () -> Tap?,
+                             header: (@Composable (T) -> Unit)? = null, footer: (@Composable (T) -> Unit)? = null,
+                             content: @Composable ColumnScope.(T) -> Unit) {
     val open = remember { Animatable(0f) }
     var speed by remember { mutableFloatStateOf(0f) }
     val current by rememberUpdatedState(value)
@@ -319,7 +321,9 @@ internal fun <T : Any> Sheet(value: T?, close: () -> Unit, by: () -> Tap?, conte
                 fill.open = Int.MAX_VALUE
             }
             if (begun) CompositionLocalProvider(LocalFill provides fill, LocalSteady provides remember { { steady && !closing && current != null && rest() } }) {
+                header?.invoke(shown)
                 Column(Modifier.weight(1f, false).pressedAt(rest).verticalScroll(rememberScrollState()).onPlaced { fill.rows = it }.onSizeChanged { shifts[0]++ }.padding(bottom = 18.dp)) { content(shown) }
+                footer?.invoke(shown)
             }
         }
     }

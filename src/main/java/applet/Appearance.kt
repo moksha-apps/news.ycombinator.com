@@ -19,6 +19,7 @@ private val black = Palette(true, 0xff1b1b1d, 0xff121214, 0xff2a2a2e, 0xfff3f3f1
 internal val themes = linkedMapOf("Moksha theme" to moksha, "Classic Light" to light, "Classic Dark" to black)
 internal val readingScale = staticCompositionLocalOf { 1f }
 class Appearance(private val prefs: SharedPreferences) {
+    internal val limit = VisitLimit(prefs)
     var theme by mutableStateOf(when (val saved = prefs.text("theme")) {
         "Light" -> "Classic Light"
         "Lights out", "Dimmed" -> "Classic Dark"
@@ -42,15 +43,23 @@ class Appearance(private val prefs: SharedPreferences) {
 @Composable
 internal fun ComponentActivity.ThemedNews(reader: Reader, settings: Appearance) {
     val palette = settings.palette
-    val scale = when (settings.size) { "Large" -> 1.2f; "Small" -> 0.9f; else -> 1f }
     LaunchedEffect(palette) {
         val bars = if (palette.dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
         enableEdgeToEdge(bars, bars)
     }
     SideEffect { reader.look = palette }
+    NewsStyle(settings) {
+        News(reader, settings)
+        VisitLimitScreen(settings.limit) { moveTaskToBack(true) }
+    }
+}
+
+@Composable
+internal fun NewsStyle(settings: Appearance, content: @Composable () -> Unit) {
+    val scale = when (settings.size) { "Large" -> 1.2f; "Small" -> 0.9f; else -> 1f }
     val density = LocalDensity.current
-    Themed(palette) {
+    Themed(settings.palette) {
         CompositionLocalProvider(readingScale provides if (settings.everywhere) 1f else scale,
-            LocalDensity provides if (settings.everywhere) Density(density.density, density.fontScale * scale) else density) { News(reader, settings) }
+            LocalDensity provides if (settings.everywhere) Density(density.density, density.fontScale * scale) else density, content = content)
     }
 }

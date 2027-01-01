@@ -1,9 +1,9 @@
 import { ORIGIN } from "../model.ts";
 
 /** The texts Hacker News keeps as plain files. They have no top bar, no form and no viewport tag. */
-const PATHS = ["/newsguidelines.html", "/newsfaq.html", "/formatdoc", "/newswelcome.html", "/showhn.html", "/security.html", "/bookmarklet.html"];
+export const fixedTexts = ["/newsguidelines.html", "/newsfaq.html", "/formatdoc", "/newswelcome.html", "/showhn.html", "/security.html", "/bookmarklet.html"];
 
-export const isFixedText = (doc: Document) => doc.location.origin === ORIGIN && PATHS.includes(doc.location.pathname);
+export const isFixedText = (doc: Document) => doc.location.origin === ORIGIN && fixedTexts.includes(doc.location.pathname);
 
 /** Whether words can stand on this page in a place that its fields don't show: a frame, an editor or an element of its own. */
 export const hidesWords = (doc: Document) => doc.designMode === "on" ||

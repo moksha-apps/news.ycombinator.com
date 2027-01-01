@@ -64,6 +64,31 @@ data class Search(val query: String = "", val type: String = "story", val sort: 
 /** Its own days, if it has any, are days that a calendar can show. */
 internal val Search.dated get() = period != "custom" || start in 0 until end && end <= LAST_SECOND
 
+/** Read links from the archive's search screen, without opening an unrelated page for a partial match. */
+internal fun archiveSearch(url: java.net.URI): Search? {
+    if (!url.host.equals("hn.algolia.com", ignoreCase = true) || url.rawPath !in setOf("", "/") ||
+        url.rawUserInfo != null || url.rawFragment != null || url.port != -1 || url.scheme !in setOf("http", "https")) return null
+    val raw = url.rawQuery ?: return Search()
+    val allowed = setOf("query", "type", "sort", "dateRange", "dateStart", "dateEnd", "page", "prefix")
+    val params = mutableMapOf<String, String>()
+    for (part in raw.split('&')) {
+        val key = part.substringBefore('=')
+        if (key !in allowed || key in params || '=' !in part) return null
+        params[key] = Uri.decode(part.substringAfter('=').replace('+', ' '))
+    }
+    val words = params["query"]?.takeIf { it.length <= 200 && it.none(Char::isISOControl) } ?: return null
+    val type = params["type"] ?: "story"
+    val order = params["sort"] ?: "byPopularity"
+    val period = params["dateRange"] ?: "all"
+    if (type !in searchTypes || order !in searchOrders || period !in searchDates) return null
+    if (period != "custom" && ("dateStart" in params || "dateEnd" in params)) return null
+    val start = if (period == "custom") params["dateStart"]?.toLongOrNull() ?: return null else 0L
+    val end = if (period == "custom") params["dateEnd"]?.toLongOrNull() ?: return null else 0L
+    val page = (params["page"] ?: "0").toIntOrNull()?.takeIf { it in 0..10_000 } ?: return null
+    val prefix = (params["prefix"] ?: "true").toBooleanStrictOrNull() ?: return null
+    return Search(words, type, order, period, page, prefix && words.isNotBlank(), start, end).takeIf { it.dated }
+}
+
 /** The chosen days of a search, first and last included. */
 internal fun Search.days(): ClosedRange<LocalDate>? {
     if (period != "custom" || !dated) return null

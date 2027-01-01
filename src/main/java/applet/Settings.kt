@@ -74,7 +74,11 @@ private fun ColumnScope.Settings(reader: Reader, settings: Appearance, body: Mod
                     val there = "Finish on Hacker News"
                     fun form() = reader.site("/user?id=$owner", "Change it here, then save it")
                     Entry("Edit profile", there, arrow = true) { form() }
-                    Entry("Time limit", there, arrow = true, value = when (people.setting("noprocrast")) { null -> ""; "yes" -> "On"; else -> "Off" }) { form() }
+                    val limiting = people.setting("noprocrast")
+                    val visit = people.setting("maxvisit")?.toIntOrNull()
+                    val away = people.setting("minaway")?.toIntOrNull()
+                    val times = if (limiting == "yes" && visit != null && away != null) "$visit min per visit, $away min away. " else ""
+                    Entry("Time limit", times + there, arrow = true, value = when (limiting) { null -> ""; "yes" -> "On"; else -> "Off" }) { form() }
                     val delay = people.setting("delay")
                     Entry("Wait before my comments show", there, arrow = true, value = delay?.let { "${it.ifEmpty { "0" }} min" }.orEmpty()) { form() }
                     val hidden = people.setting("showdead")
@@ -91,6 +95,9 @@ private fun ColumnScope.Settings(reader: Reader, settings: Appearance, body: Mod
                 Entry("Start on", value = startName(settings.openingList), arrow = true) { choice = Choice.START }
                 Entry("Text size", value = sizeName(settings.size), arrow = true) { choice = Choice.SIZE }
                 Entry("Theme", value = themeName(settings.theme), arrow = true) { choice = Choice.THEME }
+                val limit = settings.limit
+                Entry("Time limit on this phone", if (limit.enabled) "${limit.visit} min per visit, ${limit.away} min away" else "Only in this applet",
+                    value = if (limit.enabled) "On" else "Off", arrow = true) { limit.editing = true }
                 if (rules != null) {
                     Entry("Open links", value = if (rules.external) "In your browser" else "In the applet", arrow = true) { choice = Choice.LINKS }
                     Entry("Dim stories I’ve read", on = rules.dim) { rules.dim = !rules.dim; rules.persist() }
@@ -112,7 +119,7 @@ private fun ColumnScope.Settings(reader: Reader, settings: Appearance, body: Mod
                 Entry("Search settings", arrow = true) { reader.open("@search-settings") }
                 Entry("Saved and categories", arrow = true) { reader.open("@saved-settings") }
                 // Only what is saved has a size on this phone. The other pages are in memory, and they are counted.
-                Entry("Space used", "Threads and lists: " + pages(reader.previewCount()), value = if (size.isEmpty()) "" else "Saved $size", arrow = true) { reader.open("@settings/space") }
+                Entry("Space used", pages(reader.previewCount()) + " in memory", value = if (size.isEmpty()) "" else "Saved $size", arrow = true) { reader.open("@settings/space") }
                 if (activity != null) Entry("Browser and Moksha settings", arrow = true) { MokshaSettings.show(activity) }
                 Entry("About", arrow = true) { reader.open("@settings/about") }
             }
@@ -147,7 +154,11 @@ internal fun ColumnScope.ChoicePage(shown: Choice, reader: Reader, settings: App
             Entry("In the applet", chosen = !rules.external) { rules.external = false; rules.persist() }
             Entry("In your browser", chosen = rules.external) { rules.external = true; rules.persist() }
             Heading("While a page is open")
-            Entry("Keep the story’s name on top", on = rules.showSource, enabled = !rules.external) { rules.showSource = !rules.showSource; rules.persist() }
+            Entry("Keep the story on the page", "Show its actions and pull up the comments", on = rules.showSource, enabled = !rules.external) { rules.showSource = !rules.showSource; rules.persist() }
+            Entry("Open articles in reader view", "When the page has readable article text", on = rules.articleReader, enabled = !rules.external) {
+                rules.articleReader = !rules.articleReader
+                rules.persist()
+            }
             Heading("Text posts")
             Entry("Open in reader view first", "Ask HN and other posts without a link", on = rules.readerFirst) { rules.readerFirst = !rules.readerFirst; rules.persist() }
         }
@@ -247,9 +258,9 @@ private fun ColumnScope.Space(reader: Reader, body: Modifier, end: Dp) {
     Rows("Space used", reader, body, end) {
         item("space") {
             Column {
-                Entry("Threads and lists", value = pages(pages))
+                Entry("Threads, lists and guides", value = pages(pages))
                 Entry("Saved stories and notes", value = size, arrow = true) { reader.open("@saved-settings") }
-                Action(if (pages == 0) "Nothing to clear" else "Clear threads and lists", Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 14.dp), enabled = pages > 0) {
+                Action(if (pages == 0) "Nothing to clear" else "Clear these pages", Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 14.dp), enabled = pages > 0) {
                     val before = pages
                     reader.clearPreviews()
                     pages = reader.previewCount()
@@ -280,8 +291,8 @@ private fun ColumnScope.About(reader: Reader, body: Modifier, end: Dp) {
             Column {
                 Entry("Version", value = version)
                 Entry("Check for update", symbol = "Refresh") { reader.browse(releases) }
-                Entry("Hacker News FAQ", symbol = "Info") { reader.open("/newsfaq.html") }
-                Entry("Guidelines", symbol = "Info") { reader.site("/newsguidelines.html") }
+                Entry("Hacker News FAQ", symbol = "Info") { reader.guide("/newsfaq.html") }
+                Entry("Guidelines", symbol = "Info") { reader.guide("/newsguidelines.html") }
                 Entry("Contact Hacker News", "Opens your email app", "Mail") {
                     try { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:hn@ycombinator.com"))) }
                     catch (_: ActivityNotFoundException) { reader.say("No email app on this phone") }

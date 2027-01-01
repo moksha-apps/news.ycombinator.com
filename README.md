@@ -19,6 +19,10 @@ On first launch, read as a guest or sign in on Hacker News. An upgrade opens dir
 - **Saved.** Tap the bookmark or hold it for categories and a note. Search notes offline. Guests and signed-in readers share this installation's library. Saving does not vote or add a public favourite. Export a backup before uninstalling. Include notes explicitly to keep them in the file.
 - **You.** Open replies, personal lists, drafts and settings. Private controls depend on a current account check. Opening discussions and replies changes local visits and unread counts. The site can also mark pages seen.
 
+Tap the story title under an article to preview the discussion. Pull up the grip for the same view. Copy a comment link or save it to a category without closing the page. Back collapses the preview. Settings lets you open articles in reader view and show the story controls independently.
+
+To pause reading after a set time, open Settings and choose **Time limit on this phone**. Set minutes per visit and minutes away. This optional timer works for guests, too. Only Hacker News can change a separate limit on your account.
+
 Opening the applet can update its local library and run previously enabled imports and checks for replies, submission activity and saved searches. These checks run while open. Leaders reads public profiles for points. Opening Drafts can reconcile readable lists. Repair asks before replacing a damaged list.
 
 ## Writing and site actions
@@ -45,6 +49,7 @@ The [manifest](moksha.json), [Android build](build.gradle.kts) and [page entry](
 | [Shell](src/main/java/applet/Shell.kt), [Feed](src/main/java/applet/Feed.kt), [Thread](src/main/java/applet/Thread.kt), [Discussion](src/main/java/applet/Discussion.kt), [DiscussionTools](src/main/java/applet/DiscussionTools.kt) | Display stories, threads and hiring filters. |
 | [Lists](src/main/java/applet/Lists.kt), [Hiring](src/main/java/applet/Hiring.kt), [You](src/main/java/applet/You.kt), [Person](src/main/java/applet/Person.kt) | Browse special lists, hiring months, personal lists and public profiles. |
 | [SearchScreen](src/main/java/applet/SearchScreen.kt), [Search](src/main/java/applet/Search.kt), [Algolia reader](src/page/search.ts) | Keep the query, filters and result page together in a separate search context. |
+| [ArticlePanel](src/main/java/applet/ArticlePanel.kt), [ReadingSheet](src/main/java/applet/ReadingSheet.kt), [public reader](src/page/reading.ts), [VisitLimit](src/main/java/applet/VisitLimit.kt) | Present article discussions and public texts. Track optional reading breaks on this phone. |
 | [Draft](src/main/java/applet/Draft.kt), [DraftIndex](src/main/java/applet/DraftIndex.kt), [Posting](src/main/java/applet/Posting.kt) | Store words and targets separately and check publication on return. |
 | [Composer](src/main/java/applet/Composer.kt), [Actions](src/main/java/applet/Actions.kt), [page module](src/page/module.ts) | Preserve drafts, check the site controls and reconcile action receipts. |
 | [Library](src/main/java/applet/Library.kt), [LibraryFiles](src/main/java/applet/LibraryFiles.kt) | Store bookmarks, folders and notes locally. Export or restore through Android's file picker. |
@@ -70,7 +75,7 @@ This runs TypeScript, the Node tests and the manifest and page checks. It needs 
 
 ### Prepare the APK inputs
 
-The current Android code uses newer Moksha APIs, including object feeds and browser settings. The npm source check alone cannot establish Android compatibility. Use a matching [Moksha checkout](https://github.com/nirvanacp/moksha), JDK 17, Android SDK Platform 37 and Go 1.26.2. Set `ANDROID_HOME` to the Android SDK directory. Follow the platform's build guide for the native toolchain.
+The Android build needs Moksha's object feeds, browser settings, `BatchReader`, `reconcileLatest`, `ExpandableLinkPanel.isExpanded` and the five-argument `Session.openLink`. The npm source check alone cannot establish Android compatibility. Use a matching [Moksha checkout](https://github.com/nirvanacp/moksha), JDK 17, Android SDK Platform 37 and Go 1.26.2. Set `ANDROID_HOME` to the Android SDK directory. Follow the platform's build guide for the native toolchain.
 
 In the Moksha root, run setup on first use and rebuild local packages after SDK changes. Build the Moksha (Dev) APK there to supply the signing certificate for GeckoView trust. This step requires no installation.
 

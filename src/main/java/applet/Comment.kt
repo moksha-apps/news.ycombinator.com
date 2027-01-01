@@ -79,8 +79,8 @@ fun Comment(row: JSONObject, reader: Reader, head: Boolean = false) {
                 Personal(downvoted && !faded, Modifier.fillMaxWidth(), { Rich(parts, reader, Modifier, 15.5f, color = ink) }) {
                     Rich(parts, reader, Modifier, 15.5f, color = words)
                 }
-                if (row.optBoolean("tooLong")) Action("Read the whole comment on Hacker News", Modifier.padding(top = 4.dp), Tone.PLAIN,
-                    "Website", small = true) { reader.fullComment(id) }
+                if (row.optBoolean("tooLong")) Action("Read the whole comment", Modifier.padding(top = 4.dp), Tone.PLAIN,
+                    "Discussion", small = true) { reader.fullComment(id) }
                 Vouch(row, reader)
                 if (thread) Answers(row, reader) else Belongs(row, reader)
             } }
@@ -150,7 +150,7 @@ private fun Answers(row: JSONObject, reader: Reader) {
 
 /** A small action under a comment. The touch target is taller than the text. */
 @Composable
-private fun Small(text: String, symbol: String, on: Boolean = false, enabled: Boolean = true, description: String = text, sure: Boolean = true, action: () -> Unit) {
+internal fun Small(text: String, symbol: String, on: Boolean = false, enabled: Boolean = true, description: String = text, sure: Boolean = true, action: () -> Unit) {
     val tint = shade(if (on) up else muted, sure)
     val lift = animateFloatAsState(if (on) 1f else 0f, if (sure) Motion.pop() else snap(), label = "lift")
     Row(Modifier.heightIn(min = 44.dp).clip(Corner).opener().clickable(enabled, role = Role.Button, onClick = action)
@@ -173,13 +173,50 @@ private fun Belongs(row: JSONObject, reader: Reader) {
 }
 
 @Composable
-internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.commentMenu = null }, reader.commentMenus::tap) { row ->
+internal fun CommentTools(reader: Reader, row: JSONObject, leave: LeaveArticle? = null, close: () -> Unit) {
     val context = LocalContext.current
     val id = row.text("id")
     val author = row.text("author")
     val link = "https://news.ycombinator.com/item?id=$id"
     val own = author.isNotEmpty() && author == reader.account
     val body = remember(row) { row.commentText().trim() }
+    fun copy(text: String, message: String) {
+        close()
+        context.copy(text)
+        if (leave == null) reader.say(message)
+        else if (android.os.Build.VERSION.SDK_INT < 33)
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+    }
+    if (body.isNotEmpty()) Entry(if (reader.library.has(id)) "Saved, change categories" else "Save", symbol = "Saved") {
+        close()
+        val comment = JSONObject().put("id", id).put("submitter", author).put("publishedAt", row.optLong("publishedAt"))
+            .put("title", body.take(1400)).put("comment", true)
+        // The quick-save message would sit behind an article. Offer its category picker directly.
+        if (leave == null) reader.keep(comment) else reader.save(comment)
+    }
+    if (!own) {
+        val favorite = reader.actions.favoriteOf(row)
+        FavoriteEntry(reader.actions, row, favorite, "Public") {
+            close()
+            fun go() = reader.actions.favorite(row, !favorite)
+            if (leave == null) go() else leave.open(::go)
+        }
+    }
+    if (body.isNotEmpty()) {
+        val partial = row.optBoolean("tooLong")
+        Entry(if (partial) "Copy visible text" else "Copy text", symbol = "Copy") {
+            copy(body, if (partial) "Visible text copied" else "Comment copied")
+        }
+    }
+    Entry("Copy link", symbol = "Link") { copy(link, "Link copied") }
+    if (!own) Entry("Share", symbol = "Share") { close(); share(context, link) }
+}
+
+@Composable
+internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.commentMenu = null }, reader.commentMenus::tap) { row ->
+    val id = row.text("id")
+    val author = row.text("author")
+    val own = author.isNotEmpty() && author == reader.account
     val actions = reader.actions
     val sure = actions.proven(row)
     val left = 7200 - (System.currentTimeMillis() / 1000 - row.optLong("publishedAt"))
@@ -200,18 +237,7 @@ internal fun CommentMenu(reader: Reader) = Sheet(reader.commentMenu, { reader.co
         }
         if (reader.route != "/item" && row.optBoolean("canReply")) Entry("Reply", symbol = "Reply") { close(); reader.answer(id) }
     }
-    if (body.isNotEmpty()) Entry(if (reader.library.has(id)) "Saved, change categories" else "Save", symbol = "Saved") {
-        close()
-        reader.keep(JSONObject().put("id", id).put("submitter", author).put("publishedAt", row.optLong("publishedAt"))
-            .put("title", body.take(1400)).put("comment", true))
-    }
-    if (!own) {
-        val favorite = actions.favoriteOf(row)
-        FavoriteEntry(actions, row, favorite, "Public") { close(); actions.favorite(row, !favorite) }
-    }
-    if (body.isNotEmpty()) Entry("Copy text", symbol = "Copy") { close(); context.copy(body); reader.say("Comment copied") }
-    Entry("Copy link", symbol = "Link") { close(); context.copy(link); reader.say("Link copied") }
-    if (!own) Entry("Share", symbol = "Share") { close(); share(context, link) }
+    CommentTools(reader, row, close = ::close)
     val parent = row.text("parent")
     if (parent.isNotBlank()) Entry("Go to parent", symbol = "Parent") { close(); if (!reader.revealComment(parent)) reader.item(parent) }
     if (reader.route == "/item" && reader.path != "/item?id=$id") Entry("Open on its own", symbol = "Discussion") { close(); reader.item(id) }

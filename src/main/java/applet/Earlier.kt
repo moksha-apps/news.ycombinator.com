@@ -16,7 +16,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
-import java.util.UUID
 
 // The times a story was posted before, by its link or by its title.
 
@@ -47,8 +46,9 @@ internal suspend fun Reader.postsLike(words: String, matches: (JSONObject) -> Bo
     // The title of a post can be a draft of whoever is here, so the question goes out only while they are.
     val owner = withTimeoutOrNull(15000) { snapshotFlow { searcher }.first { it != null } } ?: return null
     mountArchive()
-    return archivePage(Search(words.take(200), prefix = false, size = 50, body = false, usernames = false, typo = false),
-        UUID.randomUUID().toString()) { searcher == owner }?.filter(matches)
+    return archivePage(Search(words.take(200), prefix = false, size = 50, body = false, usernames = false, typo = false)) {
+        searcher == owner
+    }?.filter(matches)
 }
 
 internal fun Reader.openEarlier(story: JSONObject) {

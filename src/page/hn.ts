@@ -84,7 +84,9 @@ export function siteNotice(doc: Document) {
   const box = doc.querySelector("#bigbox") ?? doc.body;
   const text = (box.textContent ?? "").slice(0, 1200).replace(/\s+/g, " ").trim();
   if (/\bget back to work\b|\byou(?:'ve| have) been on (?:hacker news|here) (?:for )?too long\b/i.test(text)) {
-    const match = /\b(\d{1,4}) (minute|second)s?\b/i.exec(text);
+    // A notice can also mention how many minutes the visit lasted. Only show a remaining wait.
+    const match = /\b(?:(?:try again|come back|return|back) in|wait(?: another)?) (\d{1,5}) (minute|second)s?\b/i.exec(text)
+      ?? /\b(\d{1,5}) (minute|second)s? (?:left|remaining)\b/i.exec(text);
     const seconds = match ? Number(match[1]) * (match[2]?.toLowerCase() === "minute" ? 60 : 1) : 0;
     return { kind: "break", until: seconds ? Date.now() + seconds * 1000 : 0 };
   }
