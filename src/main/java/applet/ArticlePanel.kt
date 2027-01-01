@@ -20,7 +20,7 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import computer.nirvana.moksha.runtime.LinkPanel
+import computer.nirvana.moksha.runtime.ExpandableLinkPanel
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
@@ -33,7 +33,7 @@ private enum class ArticleSize { LINE, STORY, DISCUSSION }
 internal class ArticlePanel(
     context: Context, private val reader: Reader, settings: Appearance,
     private val story: JSONObject, private val leave: LeaveArticle
-) : LinkPanel {
+) : ExpandableLinkPanel {
     private val owner = reader.searcher
     private val id = story.text("id")
     private var mode by mutableStateOf(ArticleSize.STORY)
@@ -61,12 +61,12 @@ internal class ArticlePanel(
         return true
     }
 
-    private fun expand() {
-        mode = when {
-            mode == ArticleSize.LINE -> ArticleSize.STORY
-            mode == ArticleSize.DISCUSSION -> ArticleSize.STORY
-            else -> ArticleSize.DISCUSSION
-        }
+    override fun expand() {
+        if (reader.searcher == owner) mode = ArticleSize.DISCUSSION
+    }
+
+    private fun tapTitle() {
+        if (mode == ArticleSize.STORY) expand() else mode = ArticleSize.STORY
     }
 
     private fun full() = leave.open {
@@ -85,7 +85,7 @@ internal class ArticlePanel(
                 detectVerticalDragGestures(
                     onDragStart = { dy = 0f },
                     onDragEnd = {
-                        if (dy < -threshold) mode = ArticleSize.DISCUSSION
+                        if (dy < -threshold) expand()
                         if (dy > threshold) mode = if (mode == ArticleSize.DISCUSSION) ArticleSize.STORY else ArticleSize.LINE
                     }
                 ) { change, distance ->
@@ -96,7 +96,7 @@ internal class ArticlePanel(
                 tucked -> "Show story actions"
                 expanded -> "Collapse discussion"
                 else -> "Show discussion"
-            }) { expand() }.heightIn(min = 44.dp).padding(horizontal = Gutter, vertical = 5.dp),
+            }) { tapTitle() }.heightIn(min = 44.dp).padding(horizontal = Gutter, vertical = 5.dp),
                 Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 if (tucked) Symbol("Discussion", muted, 18)
                 Column(Modifier.weight(1f)) {
@@ -111,7 +111,7 @@ internal class ArticlePanel(
             }
             if (tucked) return@Column
             Box(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp)) {
-                Marks(story, reader, null, leave) { mode = ArticleSize.DISCUSSION }
+                Marks(story, reader, null, leave, ::expand)
             }
             if (!expanded) return@Column
             Divider()

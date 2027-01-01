@@ -470,8 +470,8 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     internal var browse: (String) -> Unit = {}
     internal var articlePanel: ((JSONObject, LeaveArticle) -> LinkPanel)? = null
     internal var articleTextSize: () -> Int = { 20 }
-    internal var openingLink by mutableStateOf("")
-        private set
+    private var opening by mutableStateOf<Pair<Job, String>?>(null)
+    internal val openingLink get() = opening?.second.orEmpty()
     internal var offerDiscussion by mutableStateOf("")
         private set
     private var firstTextPost = false
@@ -1522,7 +1522,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
             }
             val progress = launch {
                 delay(300)
-                if (current()) openingLink = id
+                if (id.isNotEmpty() && current()) opening = visit to id
             }
             // The browser itself explains a page that cannot be reached.
             try {
@@ -1548,7 +1548,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 failed()
             } finally {
                 progress.cancel()
-                if (openingLink == id) openingLink = ""
+                if (opening?.first === visit) opening = null
             }
         }
         leaving = request
@@ -1558,6 +1558,7 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
     /** Close the same publisher page before navigating the applet. A second tap cannot run another action. */
     private fun returnFromLink(context: String, source: String, owner: String?, action: () -> Unit) {
         val scope = active ?: return
+        val panel = leaving ?: return
         val returning = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 if (!session.showWebsite(context, false)) return@launch
@@ -1567,6 +1568,10 @@ class Reader(private val drafts: DraftStore = DraftStore(), private val debugOwn
                 if (owner == searcher) action() else say("Your account changed. Open the story again.")
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { recordFailure(error) }
+            finally {
+                // A failed close leaves the same panel on the screen. Its next tap must still work.
+                if (isActive && leaving === coroutineContext.job && path == source && owner == searcher) leaving = panel
+            }
         }
         leaving = returning
         returning.start()
